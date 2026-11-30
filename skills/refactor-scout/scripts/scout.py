@@ -9,7 +9,8 @@ import time
 
 sys.path.insert(0, os.environ["MEASURED_TOOLS_DIR"])
 from measured_tools import (CRAP_LIMIT, DRY_THRESHOLD, TOOL_EXTS, check_tools, coverage_flag,  # noqa: E402
-                            has_report, mutator_mode, run_crapper, run_dirs_cleaned, run_dryer, run_mutator)
+                            has_report, mutator_files, mutator_mode, run_crapper, run_dirs_cleaned, run_dryer,
+                            run_mutator)
 
 BUDGET_S = int(os.environ.get("SCOUT_BUDGET_S", "480"))  # the override is test-only
 CRAPPER_FILE_S = 60
@@ -308,9 +309,10 @@ def run_tools(ready, runnable, files, deadline, notes):
         if "dryer" in runnable:
             results["dryer"] = dryer_pairs(ready["dryer"], tool_files("dryer", files), deadline, notes)
         if "mutator" in runnable:
-            measured = tool_files("mutator", files)
+            measured = mutator_files(tool_files("mutator", files), notes)
             mode = mutator_mode(measured)
-            survivors = run_mutator(ready["mutator"], measured, mode, lambda: deadline - time.time(), notes)
+            survivors = run_mutator(ready["mutator"], measured, mode, lambda: deadline - time.time(),
+                                    notes) if measured else None
             results["mutator"] = [dict(s, mode=mode) for s in survivors or []]
     return results
 

@@ -66,8 +66,8 @@ import time
 
 sys.path.insert(0, os.environ["MEASURED_TOOLS_DIR"])
 from measured_tools import (CRAP_LIMIT, TOOLS, SUPPORTED, check_tools, coverage_flag, find_line, has_report,  # noqa: E402
-                            mutator_backups_left, mutator_mode, run_crapper, run_dirs_cleaned, run_dryer,
-                            run_mutator, USE_COVERAGE)
+                            mutator_backups_left, mutator_files, mutator_mode, run_crapper, run_dirs_cleaned,
+                            run_dryer, run_mutator, USE_COVERAGE)
 
 TOTAL_BUDGET_S = int(os.environ.get("MEASURED_GATE_BUDGET_S", "540"))  # the override is test-only
 CRAPPER_BUDGET_S = 90
@@ -161,7 +161,9 @@ def main():
 
         if "mutator" in ready:
             ran.append("mutator")
-            survivors = run_mutator(ready["mutator"], paths, mutator_mode(paths), lambda: remaining(deadline), notes)
+            testable = mutator_files(paths, notes)
+            survivors = run_mutator(ready["mutator"], testable, mutator_mode(testable), lambda: remaining(deadline),
+                                    notes) if testable else None
             if survivors:
                 lines = ["#### Measured / Surviving mutants — mutator"]
                 for row in survivors[:MAX_FINDINGS]:

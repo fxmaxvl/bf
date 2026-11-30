@@ -267,6 +267,31 @@ def run_dryer(path, files, limit_for, notes):
     return dryer_rows(result[1])
 
 
+def has_pom(file_):
+    """True when a pom.xml sits in the file's directory or a parent, up to the repository root. mutator looks the
+    same way and tests Java only with mvn, so without one its baseline fails with no reason given."""
+    root = os.path.realpath(".")
+    folder = os.path.dirname(os.path.realpath(file_))
+    while True:
+        if os.path.isfile(os.path.join(folder, "pom.xml")):
+            return True
+        parent = os.path.dirname(folder)
+        if folder == root or parent == folder:
+            return False
+        folder = parent
+
+
+def mutator_files(files, notes):
+    """The files mutator can test: a Java file without a pom.xml (a Bazel or Gradle project) is left out with a note.
+    Callers pick the coverage mode from the files this returns."""
+    dropped = [f for f in files if os.path.splitext(f)[1] == ".java" and not has_pom(f)]
+    if dropped:
+        shown = ", ".join(dropped[:3]) + (" and %d more" % (len(dropped) - 3) if len(dropped) > 3 else "")
+        notes.append("mutator left out %s: no pom.xml from the file up to the repository root, and mutator tests "
+                     "Java only with mvn." % shown)
+    return [f for f in files if f not in dropped]
+
+
 def mutator_mode(files):
     return coverage_flag(all(has_report(f) for f in files))
 

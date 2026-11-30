@@ -138,6 +138,26 @@ reset; install_tool mutator; install_tool crapper
 STUB_MUTATOR_HELP='  --verbose   Print each mutant.' STUB_MUTATOR_RC=3 run src/demo/board.py >/dev/null
 lacks "an older mutator without --max-workers gets no such option" "$(calls)" '--max-workers'
 
+reset; install_tool mutator
+printf 'class Board {}\n' > "$T/proj/src/demo/Board.java"
+out=$(STUB_MUTATOR_RC=3 run src/demo/Board.java)
+has "Java without a pom.xml is left out with the reason" "$out" 'Measured note: mutator left out src/demo/Board.java: no pom.xml from the file up to the repository root, and mutator tests Java only with mvn.'
+lacks "mutator is not called when every file is left out" "$(calls)" 'mutator'
+out=$(STUB_MUTATOR_RC=3 run src/demo/Board.java src/demo/board.py)
+has "a mixed list still mutates the other files" "$(calls)" 'mutator|--no-coverage|src/demo/board.py'
+lacks "the left-out Java file never reaches mutator" "$(calls)" 'Board.java'
+: > "$STUB_LOG"; mkdir -p "$T/proj/target/coverage/python"; echo "TN:" > "$T/proj/target/coverage/python/lcov.info"
+STUB_MUTATOR_RC=3 run src/demo/Board.java src/demo/board.py >/dev/null
+has "a left-out Java file does not force --no-coverage on the rest" "$(calls)" 'mutator|--use-existing-coverage|src/demo/board.py'
+rm -rf "$T/proj/target"
+: > "$STUB_LOG"; printf '<project/>\n' > "$T/proj/src/pom.xml"
+out=$(STUB_MUTATOR_RC=3 run src/demo/Board.java)
+has "Java under a parent pom.xml goes to mutator" "$(calls)" 'mutator|--no-coverage|src/demo/Board.java'
+lacks "Java under a parent pom.xml gets no note" "$out" 'left out'
+: > "$STUB_LOG"; rm "$T/proj/src/pom.xml"; printf '<project/>\n' > "$T/proj/pom.xml"
+out=$(STUB_MUTATOR_RC=3 run src/demo/Board.java)
+has "a pom.xml at the repository root counts" "$(calls)" 'mutator|--no-coverage|src/demo/Board.java'
+
 reset; install_tool mutator; install_tool crapper
 mkdir -p "$T/proj/target/mutation-workers/run-old/src"; echo stale > "$T/proj/target/mutation-workers/run-old/src/board.test.ts"
 STUB_SEE_WORKERS=$T/seen.log STUB_MUTATOR_RC=3 run src/demo/board.py >/dev/null
