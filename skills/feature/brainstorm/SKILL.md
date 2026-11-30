@@ -30,6 +30,10 @@ If `jira.enabled` is `true`, you will receive a pre-synthesized description buil
 
 If `github_issue.enabled` is `true`, you will receive the issue title and body as the description. This gives you a richer starting point — you may need fewer clarifying questions, but still ask if anything is ambiguous or underspecified.
 
+## Doc-sourced ideas
+
+`bf:design` and `bf:gather` hand off with a `(Design doc: <path>)` or `(Requirements doc: <path>)` line at the end of the idea. When the idea has such a line, read that file before the first question. Treat what it settles as answered and ask only about gaps or conflicts in it. When the file is missing, say so and ask the user for the content (one question).
+
 ## Knowing when to stop
 
 Stop asking questions when you have enough information to hand off to spec generation:
