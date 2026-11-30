@@ -33,7 +33,7 @@ Every call to `scout.sh scan` and `scout.sh check` passes `timeout: 600000` on t
 
 ## Scan
 
-1. Restate the effect in one line before the run: the tools write `.metrics`, `target` and `coverage` at the repository root while they run, and remove the ones they created. The report goes to `.bf/refactor-scout/<run>/`. With `--mutate`, also say that mutator runs the test suite once per mutant and can take up to 8 minutes.
+1. Restate the effect in one line before the run: the tools write `.metrics`, `target` and `coverage` at the repository root while they run, and remove the ones they created. With `--mutate`, a `target/mutation-workers` left by a mutator run that died goes first. The report goes to `.bf/refactor-scout/<run>/`. With `--mutate`, also say that mutator runs the test suite once per mutant and can take up to 8 minutes.
 2. Write the scope paths with the Write tool to `<working directory>/.bf/tmp/refactor-scout-args.txt`, one path per line, exactly as the user gave them. Write an empty file when no path was given. That means the whole repository. Flags (`--only crapper`, `--only dryer`, `--mutate`) stay on the command line:
 
    ```bash

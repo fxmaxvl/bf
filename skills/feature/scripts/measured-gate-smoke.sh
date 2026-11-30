@@ -215,6 +215,8 @@ rm -f "$T/seen.log"
 reset; install_tool mutator; install_tool crapper
 out=$(STUB_MUTATOR_EDN=$fx/mutator-snapshot.edn STUB_MUTATOR_RC=2 STUB_MUTATOR_ERR="baseline tests fail" run src/demo/board.py)
 has "mutator exit 2 gives the first stderr line" "$out" 'Measured note: mutator skipped: baseline tests fail'
+out=$(STUB_MUTATOR_RC=2 STUB_MUTATOR_ERR=$'WARNING: 60 covered mutations selected in src/demo/board.py.\nBaseline failed for src/demo/board.py' run src/demo/board.py)
+has "a leading mutator WARNING line does not hide the reason" "$out" 'Measured note: mutator skipped: Baseline failed for src/demo/board.py'
 out=$(STUB_MUTATOR_RC=2 STUB_MUTATOR_ERR="cannot import crapper" run src/demo/board.py)
 has "mutator exit 2 does not claim the tests fail" "$out" 'Measured note: mutator skipped: cannot import crapper'
 lacks "mutator exit 2 for a missing crapper says nothing about baseline tests" "$out" 'baseline tests'

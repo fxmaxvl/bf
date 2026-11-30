@@ -40,13 +40,17 @@ RUN_DIRS = (".metrics", WORKERS_DIR, "target", "coverage")
 # so one worker per core runs out of memory. A low cap trades wall time for memory.
 MUTATOR_WORKERS = "2"
 HELP_LIMIT_S = 30
+# mutator prints a site-count warning before the line that says why it skipped, so the notes look past it.
+MUTATOR_WARNING = ("WARNING:",)
 
 
-def first_line(text):
-    for line in text.splitlines():
-        if line.strip():
-            return line.strip()[:200]
-    return "no output"
+def first_line(text, skip=()):
+    """The first non-empty line that does not start with one of skip, else the first non-empty line."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for line in lines:
+        if not line.startswith(skip):
+            return line[:200]
+    return lines[0][:200] if lines else "no output"
 
 
 def signal_group(proc, sig):
@@ -367,10 +371,10 @@ def run_mutator(path, files, mode, limit_for, notes):
         notes.append(budget_note)
         return None
     if result[0] == 2:
-        notes.append("mutator skipped: %s" % first_line(result[2] or result[1]))
+        notes.append("mutator skipped: %s" % first_line(result[2] or result[1], MUTATOR_WARNING))
         return None
     if result[0] not in (0, 3):
-        notes.append("mutator failed: %s" % first_line(result[2] or result[1]))
+        notes.append("mutator failed: %s" % first_line(result[2] or result[1], MUTATOR_WARNING))
         return None
     return mutator_rows(parse_mutator_snapshots(files))
 
