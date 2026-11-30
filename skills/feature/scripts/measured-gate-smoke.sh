@@ -27,7 +27,7 @@ reset() {
   rm -rf "$T/home" "$T/proj"; mkdir -p "$T/home" "$T/proj/src/demo" "$T/proj/src/my dir"
   : > "$STUB_LOG"
   unset STUB_CRAPPER_OUT STUB_CRAPPER_RC STUB_CRAPPER_ERR STUB_CRAPPER_METRICS STUB_CRAPPER_SLEEP
-  unset STUB_MUTATOR_HELP STUB_SEE_WORKERS STUB_MUTATOR_BACKUP STUB_DRYER_OUT STUB_DRYER_RC STUB_MUTATOR_EDN STUB_MUTATOR_RC STUB_MUTATOR_ERR MEASURED_GATE_BUDGET_S
+  unset STUB_MUTATOR_HELP STUB_MUTATOR_HELP_RC STUB_HELP_LOG STUB_SEE_WORKERS STUB_MUTATOR_BACKUP STUB_DRYER_OUT STUB_DRYER_RC STUB_MUTATOR_EDN STUB_MUTATOR_RC STUB_MUTATOR_ERR MEASURED_GATE_BUDGET_S
   printf 'import os\ndef place(x):\n    return x\n\ndef clear(x):\n    return x\n' > "$T/proj/src/demo/board.py"
   printf 'def helper():\n    return 1\n' > "$T/proj/src/my dir/x.py"
   printf '# notes\n' > "$T/proj/NOTES.md"; printf '#!/bin/sh\n' > "$T/proj/run.sh"
@@ -41,7 +41,7 @@ install_tool() {
   mkdir -p "$d/.venv/bin"
   cat > "$d/$n" <<STUB
 #!/bin/bash
-[ "\${1:-}" = --help ] && { [ -n "\${STUB_${u}_HELP:-}" ] && echo "\$STUB_${u}_HELP"; exit 0; }
+[ "\${1:-}" = --help ] && { [ -n "\${STUB_HELP_LOG:-}" ] && echo help >> "\$STUB_HELP_LOG"; [ -n "\${STUB_${u}_HELP:-}" ] && echo "\$STUB_${u}_HELP"; exit "\${STUB_${u}_HELP_RC:-0}"; }
 [ -n "\${STUB_SEE_WORKERS:-}" ] && { [ -e target/mutation-workers ] && echo seen || echo absent; } >> "\${STUB_SEE_WORKERS:-/dev/null}"
 printf '%s' "$n" >> "\$STUB_LOG"; for a in "\$@"; do printf '|%s' "\$a" >> "\$STUB_LOG"; done; echo >> "\$STUB_LOG"
 [ -n "\${STUB_${u}_WORKERS:-}" ] && mkdir -p target/mutation-workers/run-1/src
@@ -93,10 +93,27 @@ out=$(STUB_CRAPPER_OUT=$fx/crapper-nocoverage.txt run src/demo/board.py)
 has "crapper without a report reports CC" "$out" '- `src/demo/board.py:2`: `place` scores CC 12, no coverage report. **Suggestion:**'
 has "the no-coverage flag is passed" "$(calls)" 'crapper|--no-coverage|src/demo/board.py'
 lacks "no crapper finding below CC 10" "$out" '`clear`'
-has "a run without a coverage report says what it missed" "$out" 'Measured note: no coverage report for `src/demo/board.py`, so crapper flagged by complexity alone and an untested function with CC under 10 was not flagged.'
+has "a run without a coverage report says what it missed" "$out" 'Measured note: no coverage report for `src/demo/board.py`, so crapper flagged by complexity alone and did not flag an untested function with CC under 10.'
 has "the note names the command that writes coverage" "$out" "run \`$T/home/.bf/tools/crapper/crapper src/demo/board.py\` once"
 out=$(STUB_CRAPPER_OUT=$fx/crapper-nocoverage.txt run "src/my dir/x.py")
 has "the note quotes a path with a space" "$out" "crapper 'src/my dir/x.py'\` once"
+printf 'package demo\n' > "$T/proj/src/demo/b.go"; printf 'class Board {}\n' > "$T/proj/src/demo/Board.java"
+printf 'module demo\n' > "$T/proj/go.mod"
+out=$(STUB_CRAPPER_OUT=$fx/crapper-nocoverage.txt run src/demo/b.go src/demo/board.py src/demo/Board.java)
+has "the command covers every file crapper can make coverage for" "$out" "crapper src/demo/b.go src/demo/board.py\` once"
+has "Java without a pom.xml is named as having no coverage tool" "$out" 'crapper cannot make coverage for `src/demo/Board.java`'
+lacks "Java without a pom.xml is not put in the command" "$out" "board.py src/demo/Board.java\`"
+rm -f "$T/proj/go.mod"
+for n in 1 2 3; do printf 'def f():\n    return 1\n' > "$T/proj/src/demo/m$n.py"; done
+out=$(STUB_CRAPPER_OUT=$fx/crapper-nocoverage.txt run src/demo/board.py src/demo/m1.py src/demo/m2.py src/demo/m3.py)
+has "a long file list ends with the count of the rest" "$out" '`src/demo/m2.py` and 1 more, so crapper'
+out=$(STUB_CRAPPER_RC=1 STUB_CRAPPER_ERR="boom" run src/demo/board.py)
+lacks "a file crapper failed on gets no coverage note" "$out" 'no coverage report for'
+mkdir -p "$T/proj/sub/pkg" "$T/proj/target/coverage/python/sub"; printf '[project]\n' > "$T/proj/sub/pyproject.toml"
+printf 'def g():\n    return 1\n' > "$T/proj/sub/pkg/g.py"; echo "TN:" > "$T/proj/target/coverage/python/sub/lcov.info"
+: > "$STUB_LOG"; out=$(STUB_CRAPPER_OUT=$fx/crapper-nocoverage.txt run sub/pkg/g.py)
+has "a module report below the root counts as coverage" "$(calls)" 'crapper|--use-existing-coverage|sub/pkg/g.py'
+lacks "a module with its report gets no coverage note" "$out" 'no coverage report for'
 
 reset; install_tool crapper
 mkdir -p "$T/proj/target/coverage/python"; echo "TN:" > "$T/proj/target/coverage/python/lcov.info"
@@ -141,7 +158,7 @@ lacks "an older mutator without --max-workers gets no such option" "$(calls)" '-
 reset; install_tool mutator
 printf 'class Board {}\n' > "$T/proj/src/demo/Board.java"
 out=$(STUB_MUTATOR_RC=3 run src/demo/Board.java)
-has "Java without a pom.xml is left out with the reason" "$out" 'Measured note: mutator left out src/demo/Board.java: no pom.xml from the file up to the repository root, and mutator tests Java only with mvn.'
+has "Java without a pom.xml is left out with the reason" "$out" 'Measured note: mutator left out `src/demo/Board.java`: no pom.xml from the file up to the repository root, and mutator tests Java only with mvn.'
 lacks "mutator is not called when every file is left out" "$(calls)" 'mutator'
 out=$(STUB_MUTATOR_RC=3 run src/demo/Board.java src/demo/board.py)
 has "a mixed list still mutates the other files" "$(calls)" 'mutator|--no-coverage|src/demo/board.py'
@@ -157,6 +174,33 @@ lacks "Java under a parent pom.xml gets no note" "$out" 'left out'
 : > "$STUB_LOG"; rm "$T/proj/src/pom.xml"; printf '<project/>\n' > "$T/proj/pom.xml"
 out=$(STUB_MUTATOR_RC=3 run src/demo/Board.java)
 has "a pom.xml at the repository root counts" "$(calls)" 'mutator|--no-coverage|src/demo/Board.java'
+
+reset; install_tool mutator
+printf 'class Board {}\n' > "$T/proj/src/demo/Board.java"
+out=$(run src/demo/Board.java)
+has "every file left out: the summary says mutator tested nothing" "$out" "Measured: ran no tool. mutator had no file it can test."
+
+reset; install_tool mutator
+out=$(MEASURED_GATE_BUDGET_S=1 STUB_HELP_LOG=$T/help.log run src/demo/board.py)
+[ ! -s "$T/help.log" ] && ok "no budget left: mutator --help is not run" || bad "no budget left: mutator --help is not run"
+has "no budget left gives the budget note" "$out" 'mutator hit the time budget'
+rm -f "$T/help.log"
+reset; install_tool mutator
+out=$(STUB_MUTATOR_HELP_RC=1 STUB_MUTATOR_RC=3 run src/demo/board.py)
+has "a failed --help says the worker cap is off" "$out" 'Measured note: mutator --help gave no answer, so mutator runs with one worker per core.'
+reset; install_tool mutator
+out=$(STUB_MUTATOR_HELP='  --verbose' STUB_MUTATOR_RC=3 run src/demo/board.py)
+has "an older mutator is named, with the fix" "$out" 'this mutator has no --max-workers, so it runs with one worker per core. Run /bf:setup to update it.'
+
+reset; install_tool mutator; rm -rf "$T/outside"; mkdir -p "$T/outside/mutation-workers/run-x"; echo keep > "$T/outside/mutation-workers/run-x/f"
+ln -s "$T/outside" "$T/proj/target"
+out=$(STUB_MUTATOR_RC=3 run src/demo/board.py)
+[ -f "$T/outside/mutation-workers/run-x/f" ] && ok "a symlinked target keeps the tree it points to" || bad "a symlinked target keeps the tree it points to"
+has "a symlinked target is named in a note" "$out" 'left target/mutation-workers from an earlier run in place: it or target is a symlink.'
+rm -rf "$T/outside"
+reset; install_tool crapper; mkdir -p "$T/proj/target/mutation-workers/run-old"
+STUB_CRAPPER_OUT=$fx/crapper-nocoverage.txt run src/demo/board.py >/dev/null
+[ -d "$T/proj/target/mutation-workers/run-old" ] && ok "without mutator, a worker tree is left alone" || bad "without mutator, a worker tree is left alone"
 
 reset; install_tool mutator; install_tool crapper
 mkdir -p "$T/proj/target/mutation-workers/run-old/src"; echo stale > "$T/proj/target/mutation-workers/run-old/src/board.test.ts"

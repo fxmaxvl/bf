@@ -9,7 +9,7 @@ import time
 
 sys.path.insert(0, os.environ["MEASURED_TOOLS_DIR"])
 from measured_tools import (CRAP_LIMIT, DRY_THRESHOLD, TOOL_EXTS, check_tools, coverage_flag,  # noqa: E402
-                            has_report, mutator_files, mutator_mode, run_crapper, run_dirs_cleaned, run_dryer,
+                            has_report, mutate, mutator_testable, run_crapper, run_dirs_cleaned, run_dryer,
                             run_mutator)
 
 BUDGET_S = int(os.environ.get("SCOUT_BUDGET_S", "480"))  # the override is test-only
@@ -110,10 +110,13 @@ def tool_status(tools, files, ready):
     status = {}
     for tool in tools:
         measured = tool_files(tool, files)
+        left_out = []
+        if tool == "mutator":
+            measured, left_out = mutator_testable(measured)
         others = collections.Counter(ext(f) for f in files if ext(f) in SOURCE_EXTS and ext(f) not in TOOL_EXTS[tool])
         state = "not_installed" if tool not in ready else ("no_files" if not measured else "ready")
         status[tool] = {"state": state, "measured": len(measured), "skipped": dict(others.most_common()),
-                        "rev": tool_rev(ready[tool]) if tool in ready else None}
+                        "left_out": len(left_out), "rev": tool_rev(ready[tool]) if tool in ready else None}
     return status
 
 
@@ -121,7 +124,13 @@ def why_not(tool, entry):
     if entry["state"] == "not_installed":
         return "%s is not installed. Run /bf:setup." % tool
     found = ", ".join("%d %s" % (n, e) for e, n in entry["skipped"].items()) or "no source files"
-    return "%s reads none of the files in scope (found %s)." % (tool, found)
+    return "%s reads none of the files in scope (found %s).%s" % (tool, found, left_out_text(entry))
+
+
+def left_out_text(entry):
+    n = entry.get("left_out", 0)
+    return (" Left out %d Java %s with no pom.xml, because mutator tests Java only with mvn."
+            % (n, "file" if n == 1 else "files")) if n else ""
 
 
 def span_name(path, start):
@@ -301,7 +310,7 @@ def parse_scan_args(argv):
 def run_tools(ready, runnable, files, deadline, notes):
     """Run each runnable tool on the files it reads. Returns the candidate rows per tool."""
     results = {}
-    with run_dirs_cleaned():
+    with run_dirs_cleaned(clear_workers="mutator" in runnable, notes=notes):
         if "crapper" in runnable:
             reserve = (DRYER_S if "dryer" in runnable else 0) + (BUDGET_S // 3 if "mutator" in runnable else 0)
             results["crapper"] = score_crapper(ready["crapper"], tool_files("crapper", files),
@@ -309,10 +318,8 @@ def run_tools(ready, runnable, files, deadline, notes):
         if "dryer" in runnable:
             results["dryer"] = dryer_pairs(ready["dryer"], tool_files("dryer", files), deadline, notes)
         if "mutator" in runnable:
-            measured = mutator_files(tool_files("mutator", files), notes)
-            mode = mutator_mode(measured)
-            survivors = run_mutator(ready["mutator"], measured, mode, lambda: deadline - time.time(),
-                                    notes) if measured else None
+            testable = mutator_testable(tool_files("mutator", files))[0]
+            survivors, mode, _ = mutate(ready["mutator"], testable, lambda: deadline - time.time(), notes)
             results["mutator"] = [dict(s, mode=mode) for s in survivors or []]
     return results
 
@@ -415,7 +422,8 @@ def measured_line(tool, entry):
     if entry["state"] != "ready":
         return "- %s: not run. %s" % (tool, why_not(tool, entry))
     skipped = ", ".join("%d %s" % (n, e) for e, n in entry["skipped"].items())
-    return "- %s: measured %d files.%s" % (tool, entry["measured"], " Skipped %s." % skipped if skipped else "")
+    return "- %s: measured %d files.%s%s" % (tool, entry["measured"], " Skipped %s." % skipped if skipped else "",
+                                             left_out_text(entry))
 
 
 def crapper_row(c):
@@ -602,7 +610,7 @@ def check(argv):
         notes.append("%s changed since the scan (%s, now %s). Scores can move for that reason alone."
                      % (tool, data["tools"][tool]["rev"], rev))
     touched = touched_files(data["head"], tool)
-    with run_dirs_cleaned():
+    with run_dirs_cleaned(clear_workers=tool == "mutator", notes=notes):
         verdict, after, details = CHECKS[tool](ready[tool], data, cand, touched, notes)
     before = {"score": cand["score"]} if tool != "dryer" else {"cluster_pairs": len(cand["pairs"]), "score": cand["score"]}
     result = {"run": data["run"], "id": cand["id"], "verdict": verdict, "done_when": cand["done_when"],

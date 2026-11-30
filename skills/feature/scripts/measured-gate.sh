@@ -14,7 +14,8 @@
 #   Measured: skipped. The tool check failed: <error>. Run /bf:setup to add them.
 #   Measured: skipped. crapper, dryer and mutator are not installed. Run /bf:setup to add them.
 #   Measured: skipped. No changed file is in a supported language.
-#   Measured: ran <tools>.[ <tool> not installed, run /bf:setup.]
+#   Measured: ran <tools>.[ mutator had no file it can test.][ <tool> not installed, run /bf:setup.]
+#   Measured: ran no tool. mutator had no file it can test.
 #   Measured note: <one line per problem>
 #   Measured note: no coverage report for <files>, so crapper flagged by complexity alone ... run `<crapper> <file>` ...
 #   #### Measured / High CRAP score — crapper
@@ -41,8 +42,9 @@
 #
 # Side effect: the tools write .metrics, target and coverage in the current directory, and mutator
 # writes target/mutation-workers. After the run the wrapper removes each of them that did not exist
-# before it started, even when target itself did. A target/mutation-workers left by a run that died
-# is removed before the tools start. mutator runs with --max-workers 2 when its --help lists the option.
+# before it started, even when target itself did. When mutator is installed, a target/mutation-workers
+# left by a run that died is removed before the tools start, unless it or target is a symlink. mutator
+# runs with --max-workers 2 when its --help lists the option.
 #
 # Why it passes explicit paths: all three tools implement --changed as `git status`, which sees
 # the working tree only. A committed branch or a PR would show no change.
@@ -65,9 +67,9 @@ import sys
 import time
 
 sys.path.insert(0, os.environ["MEASURED_TOOLS_DIR"])
-from measured_tools import (CRAP_LIMIT, TOOLS, SUPPORTED, check_tools, coverage_flag, find_line, has_report,  # noqa: E402
-                            mutator_backups_left, mutator_files, mutator_mode, run_crapper, run_dirs_cleaned,
-                            run_dryer, run_mutator, USE_COVERAGE)
+from measured_tools import (CRAP_LIMIT, TOOLS, SUPPORTED, check_tools, coverage_flag, coverage_module,  # noqa: E402
+                            find_line, has_report, mutate, mutator_backups_left, run_crapper, run_dirs_cleaned,
+                            run_dryer, shown_list, USE_COVERAGE)
 
 TOTAL_BUDGET_S = int(os.environ.get("MEASURED_GATE_BUDGET_S", "540"))  # the override is test-only
 CRAPPER_BUDGET_S = 90
@@ -82,11 +84,17 @@ out_lines = []
 
 def uncovered_note(crapper, files):
     """CRAP is at least CC, so scoring by CC never flags too much. It misses untested functions under the limit."""
-    shown = ", ".join("`%s`" % f for f in files[:3]) + (" and %d more" % (len(files) - 3) if len(files) > 3 else "")
-    return ("no coverage report for %s, so crapper flagged by complexity alone and an untested function with CC "
-            "under %d was not flagged. To score with coverage, run `%s %s` once (it runs the tests with coverage "
-            "and writes the report), then run the gate again." % (shown, CRAP_LIMIT, shlex.quote(crapper),
-                                                                  shlex.quote(files[0])))
+    note = ("no coverage report for %s, so crapper flagged by complexity alone and did not flag an untested function "
+            "with CC under %d." % (shown_list(files), CRAP_LIMIT))
+    buildable = [f for f in files if coverage_module(f) is not None]
+    if buildable:
+        note += (" To score with coverage, run `%s` once (it runs the tests with coverage and writes the report), "
+                 "then run the gate again." % " ".join(shlex.quote(a) for a in [crapper] + buildable))
+    unbuildable = [f for f in files if f not in buildable]
+    if unbuildable:
+        note += (" crapper cannot make coverage for %s: it finds no build file it knows (such as pom.xml, go.mod "
+                 "or package.json) from the file up to the repository root." % shown_list(unbuildable))
+    return note
 
 
 def emit(line):
@@ -116,13 +124,14 @@ def main():
     def remaining(cap_deadline):
         return min(cap_deadline, deadline) - time.time()
 
-    with run_dirs_cleaned():
+    with run_dirs_cleaned(clear_workers="mutator" in ready, notes=notes):
         if "crapper" in ready:
             ran.append("crapper")
             cap = time.time() + CRAPPER_BUDGET_S
+            scored = []
             rows = run_crapper(ready["crapper"], paths, lambda p: coverage_flag(has_report(p)),
-                               lambda: remaining(cap), notes)
-            uncovered = [p for p in paths if not has_report(p)]
+                               lambda: remaining(cap), notes, scored)
+            uncovered = [p for p in scored if not has_report(p)]
             if uncovered:
                 notes.append(uncovered_note(ready["crapper"], uncovered))
             if rows:
@@ -160,10 +169,9 @@ def main():
                 groups.append(lines)
 
         if "mutator" in ready:
-            ran.append("mutator")
-            testable = mutator_files(paths, notes)
-            survivors = run_mutator(ready["mutator"], testable, mutator_mode(testable), lambda: remaining(deadline),
-                                    notes) if testable else None
+            survivors, _, kept = mutate(ready["mutator"], paths, lambda: remaining(deadline), notes)
+            if kept:
+                ran.append("mutator")
             if survivors:
                 lines = ["#### Measured / Surviving mutants — mutator"]
                 for row in survivors[:MAX_FINDINGS]:
@@ -181,7 +189,12 @@ def main():
                        "**Suggestion:** run mutator once to restore them."])
 
     missing = [t for t in TOOLS if t not in ready]
-    summary = "Measured: ran %s." % (ran[0] if len(ran) == 1 else ", ".join(ran[:-1]) + " and " + ran[-1])
+    if ran:
+        summary = "Measured: ran %s." % (ran[0] if len(ran) == 1 else ", ".join(ran[:-1]) + " and " + ran[-1])
+    else:
+        summary = "Measured: ran no tool."
+    if "mutator" in ready and "mutator" not in ran:
+        summary += " mutator had no file it can test."
     for tool in missing:
         summary += " %s not installed, run /bf:setup." % tool
     emit(summary)

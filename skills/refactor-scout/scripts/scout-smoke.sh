@@ -157,6 +157,17 @@ out=$(SCOPE="nope/missing" scan)
 expect "a missing scope path is an error" "$(jq -r .error <<<"$out")" "missing_path"
 
 reset; install_tool crapper; install_tool mutator
+mkdir -p "$P/jv"; printf 'class Board {}\n' > "$P/jv/Board.java"; commit "java"
+out=$(SCOPE=jv scan --only crapper --mutate)
+report=$(jq -r .report <<<"$out")
+lacks "Java without a pom.xml never reaches mutator" "$(calls)" "mutator|"
+has "the Measured line says the Java file was left out and why" "$(cat "$report")" "Left out 1 Java file with no pom.xml, because mutator tests Java only with mvn."
+lacks "a scope of only left-out Java does not count as measured" "$(cat "$report")" "mutator: measured"
+printf 'def hot():\n    return 1\n' > "$P/jv/hot.py"; commit "mixed"
+out=$(SCOPE=jv scan --only crapper --mutate)
+has "a mixed scope counts only the files mutator tests" "$(cat "$(jq -r .report <<<"$out")")" "mutator: measured 1 files. Left out 1 Java file"
+
+reset; install_tool crapper; install_tool mutator
 printf '{:source "src/hot.py" :forms [{:id "demo/hot" :file "src/hot.py" :line 1 :survived 2}]}\n' > "$T/snap.edn"
 out=$(STUB_MUTATOR_EDN=$T/snap.edn STUB_MUTATOR_RC=3 SCOPE=src/hot.py scan --only crapper --mutate)
 data=$P/.bf/refactor-scout/$(jq -r .run <<<"$out")/candidates.json
