@@ -449,7 +449,10 @@ Print banner: `── bf:feature | Finalize ────────────
    bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/finalize-git.sh" \
      --commit-msg "<commit message>" \
      --pr-title "<pr title>" \
-     --pr-body "<pr body text>" \
+     --pr-body "$(cat <<'PRBODY'
+   <pr body text>
+   PRBODY
+   )" \
      --baseline <paths.untracked_baseline> \
      [--commit-only]                          # only if state commit_only is true \
      [--add <path>]...                        # only on a rerun after exit 3 \
@@ -457,6 +460,7 @@ Print banner: `── bf:feature | Finalize ────────────
      [--closes-issue <github_issue.number>]   # only if github_issue.enabled \
      [--jira-url <jira.ticket_url>]           # only if jira.enabled
    ```
+   Pass the body in the quoted heredoc above, never in plain double quotes: inside double quotes, backticks in the body run as commands.
    The script stages tracked edits, every untracked file made since the session started (anything not in `paths.untracked_baseline`), the `--add` files and `.bf/conventions/`. It commits if there are changes, pushes, creates the PR, and outputs the PR URL. When the branch already has an open PR, it keeps that PR's title and description, posts the body as a PR comment (once), and adds only a missing closing line for `--closes-issue` to the description.
    On exit 1, 3, 4, 5 or 6, read the header of `finalize-git.sh`, which owns each exit's meaning and recovery. Show the stderr, follow that recovery, then rerun. Under `/bf:autopilot`, rerun after exit 3 with `--leave-untracked`.
 6. **If `jira.enabled` is `true` and state `commit_only` is not `true`:**

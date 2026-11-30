@@ -5,7 +5,10 @@
 #   bash finalize-git.sh \
 #     --commit-msg "<message>" \
 #     --pr-title "<title>" \
-#     --pr-body "<body text>" \
+#     --pr-body "$(cat <<'PRBODY'
+#   <body text>
+#   PRBODY
+#   )" \
 #     [--commit-only] \
 #     [--baseline <file>] \
 #     [--add <path>]... \
