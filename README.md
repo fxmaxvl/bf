@@ -395,20 +395,19 @@ Three third-party tools by [Robert C. Martin (unclebob)](https://github.com/uncl
 | Tool | Measures | Reported when |
 |------|----------|---------------|
 | [crapper](https://github.com/unclebob/crapper) | CRAP score per function, from cyclomatic complexity and test coverage | CRAP is 10 or more. With no coverage report on disk, or no coverage data for a function, the gate reports a cyclomatic complexity of 10 or more instead, as "scores CC n, no coverage report" or "scores CC n, no coverage data for this function" |
-| [dryer](https://github.com/unclebob/dryer) | Structural duplication between functions in the changed files | The similarity score is 0.82 or more |
+| [dryer](https://github.com/unclebob/dryer) | Structural duplication between functions in the changed files | The similarity score is 0.82 or more. That catches near copies, but it misses a family of functions that share one shape, which scores lower (seen at 0.65 to 0.80). To explore one class or module, run dryer by hand with a lower threshold: `~/.bf/tools/dryer/dryer --threshold 0.65 <files>` |
 | [mutator](https://github.com/unclebob/mutator) | Mutation testing: changes the code and checks that a test fails | A mutant survives |
 
 Things to know before you install:
 
 - Findings are advisory. They appear under `### Advisory Issues` as should-consider items and never block or start a fix loop.
 - The gate looks at the changed files only. It passes their paths to the tools.
-- Coverage is read from a report that already exists on disk, one path per language. The gate never regenerates it. Without the report for a file's language, the file gets a score from complexity alone.
+- Coverage is read from a report that already exists on disk, at the path crapper writes it for the file's module. The module is the nearest folder with the language's build file. The gate never regenerates it. Without the report, the file gets a score from complexity alone, and a note gives the `crapper <files>` command that writes it.
   - Clojure: `target/coverage/`
-  - Java: `target/site/jacoco/jacoco.xml`
-  - Go: `target/coverage/go/coverage.out`
-  - Rust: `target/coverage/rust/lcov.info`
-  - Python: `target/coverage/python/lcov.info`
-  - TypeScript and JavaScript: `coverage/lcov.info` or `target/coverage/typescript/lcov.info`
+  - Java: `<module>/target/site/jacoco/jacoco.xml`, from the nearest `pom.xml`
+  - Go: `<module>/target/coverage/go/coverage.out`, from the nearest `go.mod`
+  - Rust, Python, TypeScript and JavaScript: `target/coverage/<language>/lcov.info` for a module at the root, `target/coverage/<language>/<module path with __ for />/lcov.info` for one below it. TypeScript also reads `coverage/lcov.info`
+- mutator runs with at most 2 workers when it has `--max-workers`. It skips a Java file with no `pom.xml`, because it tests Java only with mvn, and says so in a note.
 - mutator runs your project tests once per mutant. A run can take minutes. The gate stops all three tools after 540 seconds and reports a note.
 - `/bf:setup` installs the three tools under `~/.bf/tools`, each with its own Python environment. They need Python 3.11 or newer. On macOS `/bf:setup` installs it with brew. On Linux it installs the distro's `python3` and `python3-venv`, which is 3.11 or newer on Debian 12 and Ubuntu 24.04 but 3.10 on Ubuntu 22.04. There you install Python 3.11 or newer yourself.
 - Without the tools, the gate prints one line that points to `/bf:setup`.

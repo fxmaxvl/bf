@@ -46,6 +46,7 @@ install_tool() {
   mkdir -p "$d/.venv/bin"
   cat > "$d/$n" <<STUB
 #!/bin/bash
+[ "\${1:-}" = --help ] && exit 0
 printf '%s' "$n" >> "\$STUB_LOG"; for a in "\$@"; do printf '|%s' "\$a" >> "\$STUB_LOG"; done; echo >> "\$STUB_LOG"
 [ -n "\${STUB_${u}_SLEEP:-}" ] && sleep "\$STUB_${u}_SLEEP"
 mkdir -p .metrics
@@ -154,6 +155,18 @@ out=$(SCOPE="$WEIRD" scan --only crapper)
 has "a path with a space, parentheses, a quote and a leading # reaches crapper as one argument" "$(calls)" "|$WEIRD/#lead.py"
 out=$(SCOPE="nope/missing" scan)
 expect "a missing scope path is an error" "$(jq -r .error <<<"$out")" "missing_path"
+
+reset; install_tool crapper; install_tool mutator
+mkdir -p "$P/jv"; printf 'class Board {}\n' > "$P/jv/Board.java"; commit "java"
+out=$(SCOPE=jv scan --only crapper --mutate)
+report=$(jq -r .report <<<"$out")
+lacks "Java without a pom.xml never reaches mutator" "$(calls)" "mutator|"
+has "the Measured line says the Java file was left out and why" "$(cat "$report")" "Left out 1 Java file with no pom.xml, because mutator tests Java only with mvn."
+has "a scope of only left-out Java says only why mutator did not run" "$(cat "$report")" "- mutator: not run. Left out 1 Java file with no pom.xml, because mutator tests Java only with mvn."
+lacks "a scope of only left-out Java makes no false claim about the scope" "$(cat "$report")" "mutator reads none"
+printf 'def hot():\n    return 1\n' > "$P/jv/hot.py"; commit "mixed"
+out=$(SCOPE=jv scan --only crapper --mutate)
+has "a mixed scope counts only the files mutator tests" "$(cat "$(jq -r .report <<<"$out")")" "mutator: measured 1 file. Left out 1 Java file"
 
 reset; install_tool crapper; install_tool mutator
 printf '{:source "src/hot.py" :forms [{:id "demo/hot" :file "src/hot.py" :line 1 :survived 2}]}\n' > "$T/snap.edn"

@@ -22,7 +22,8 @@
 # every scan and check call. scout-smoke.sh checks that the three add up to less than that value.
 #
 # Side effect: the tools write .metrics, target and coverage at the repository root. Each run removes the
-# ones it created, as measured-gate.sh does.
+# ones it created, as measured-gate.sh does. A run with mutator first removes a target/mutation-workers left by a
+# run that died, unless it or target is a symlink.
 set -uo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
