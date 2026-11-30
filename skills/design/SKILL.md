@@ -219,8 +219,8 @@ Print banner: `── bf:design | Handoff ────────────�
    a. Ask a **separate** one-question prompt (inline, wait for response):
       ```
       Full mode or quick mode?
-        - full  = brainstorm + review-design + plan + execute + verify + review-impl + finalize
-        - quick = plan + execute + verify + review-impl + finalize (no brainstorm, no review-design)
+        - full  = brainstorm + review-design + research + plan + execute + verify + audit + review-impl + finalize
+        - quick = refine + research + plan + execute + verify + audit + review-impl + finalize (no brainstorm, no review-design)
       ```
       Accept "full" or "quick" (case-insensitive).
 
