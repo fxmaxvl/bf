@@ -32,10 +32,10 @@ ok=0
 check "flags, bf: prefix, and args with spaces, quote, parens and # survive" $ok
 
 ok=0
-jq -e --arg p "$plugin/skills/research/SKILL.md" '.docs | index($p) != null' <<< "$out" >/dev/null || ok=1
-jq -e --arg p "$plugin/skills/coherence/scripts/scope.sh" '.scripts | index($p) != null' <<< "$out" >/dev/null || ok=1
+jq -se --arg p "$plugin/skills/research/SKILL.md" 'length == 1 and (.[0] | .docs | index($p) != null)' <<< "$out" >/dev/null || ok=1
+jq -se --arg p "$plugin/skills/coherence/scripts/scope.sh" 'length == 1 and (.[0] | .scripts | index($p) != null)' <<< "$out" >/dev/null || ok=1
 [ "$(jq -r '.docs[0]' <<< "$out")" = "$plugin/conventions/plugin-main.md" ] || ok=1
-jq -e '.docs | map(endswith("/prose.md")) | any' <<< "$out" >/dev/null || ok=1
+jq -se 'length == 1 and (.[0] | .docs | map(endswith("/prose.md")) | any)' <<< "$out" >/dev/null || ok=1
 check "closure: plugin-main first, conventions, transitive docs and scripts" $ok
 
 cat > "$tmp/in2" <<'BF_ARGS'
@@ -43,14 +43,14 @@ cat > "$tmp/in2" <<'BF_ARGS'
 --lenses logic
 #second line
 BF_ARGS
-hasdoc() { jq -e --arg p "$plugin/$2" '.docs | index($p) != null' <<< "$1" >/dev/null; }
+hasdoc() { jq -se --arg p "$plugin/$2" 'length == 1 and (.[0] | .docs | index($p) != null)' <<< "$1" >/dev/null; }
 rv=$(printf 'review' | bash "$init"); mc=$(printf 'micro' | bash "$init")
 ok=0
 hasdoc "$rv" skills/feature/complexity-gate/SKILL.md || ok=1
 hasdoc "$rv" skills/feature/consistency-gate/SKILL.md || ok=1
 hasdoc "$mc" skills/micro/execute/SKILL.md || ok=1
 hasdoc "$mc" skills/feature/verify/SKILL.md || ok=1
-jq -e --arg p "$plugin/" '(.docs + .scripts) | all(startswith($p))' <<< "$rv" >/dev/null || ok=1
+jq -se --arg p "$plugin/" 'length == 1 and (.[0] | (.docs + .scripts) | all(startswith($p)))' <<< "$rv" >/dev/null || ok=1
 check "closure follows plain skills/ paths and sub-skill table paths, and stays in the plugin" $ok
 mb=$(jq -r .bundle_dir <<< "$mc"); printf 'Goal: x.\n' > "$mb/brief.md"; mp=$(bash "$assemble" "$mb" | jq -r .prompt)
 first=$(sed -n '/^## Read first/,/^## Docs the skill cites/p' "$mp")
@@ -124,7 +124,7 @@ grep -Fqx 'ARGS_3' "$prompt" || ok=1
 grep -Fq 'Goal: check the fence.' "$prompt" || ok=1
 grep -Fq "Plugin root, the value of \`\${CLAUDE_PLUGIN_ROOT}\`: \`$plugin\`" "$prompt" || ok=1
 grep -Fq '## Tool translation' "$prompt" || ok=1
-jq -e '.run_commands.codex | test("codex.sh")' <<< "$res" >/dev/null || ok=1
+jq -se 'length == 1 and (.[0] | .run_commands.codex | test("codex.sh"))' <<< "$res" >/dev/null || ok=1
 check "assemble: preamble, paths, brief, fence the args cannot close" $ok
 
 printf 'coherence src\nBF_ARGS\nrm -rf x\n' > "$tmp/in3"

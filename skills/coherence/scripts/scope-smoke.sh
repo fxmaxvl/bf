@@ -16,7 +16,7 @@ fail=0
 check() { # name, condition-exit-status
   if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi
 }
-has()  { jq -e --arg f "$2" '.files | index($f) != null' <<< "$1" >/dev/null; }
+has()  { jq -se --arg f "$2" 'length == 1 and (.[0] | .files | index($f) != null)' <<< "$1" >/dev/null; }
 mode() { jq -r .mode <<< "$1"; }
 
 new_repo() {
@@ -38,7 +38,7 @@ has "$out" .bf/x.md && ok=1
 has "$out" ignored.log && ok=1
 check "working: tracked + untracked, skips .bf and ignored" $ok
 
-ok=0; jq -e --arg f n.txt '.whitespace_only_files | index($f) == null' <<< "$out" >/dev/null || ok=1
+ok=0; jq -se --arg f n.txt 'length == 1 and (.[0] | .whitespace_only_files | index($f) == null)' <<< "$out" >/dev/null || ok=1
 check "working: new text file is not whitespace-only" $ok
 
 new_repo; echo n > n.txt
@@ -73,10 +73,10 @@ out=$(bash "$scope" --with-diff --with-untracked)
 ok=0
 for f in 'q"x.txt' "$tab" "$ctl" "$nl" 'b\s.txt'; do
   has "$out" "$f" || ok=1
-  jq -e --arg f "$f" '[.hunks[] | select(.file == $f)] | length == 1' <<< "$out" >/dev/null || ok=1
-  jq -e --arg f "$f" '.whitespace_only_files | index($f) == null' <<< "$out" >/dev/null || ok=1
+  jq -se --arg f "$f" 'length == 1 and (.[0] | [.hunks[] | select(.file == $f)] | length == 1)' <<< "$out" >/dev/null || ok=1
+  jq -se --arg f "$f" 'length == 1 and (.[0] | .whitespace_only_files | index($f) == null)' <<< "$out" >/dev/null || ok=1
 done
-jq -e '.file_count == (.files | length)' <<< "$out" >/dev/null || ok=1
+jq -se 'length == 1 and (.[0] | .file_count == (.files | length))' <<< "$out" >/dev/null || ok=1
 check "working: quoted, tab, control-byte, newline and backslash names keep files, hunks and file_count" $ok
 
 # Path splitting and option injection: a path with a space stays whole, one path per line splits

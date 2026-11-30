@@ -11,8 +11,8 @@ fails=0
 run() { jq -cn --arg c "$1" '{tool_name:"Bash", tool_input:{command:$c}}' | env "${@:2}" bash "$hook"; }
 fires() {
   local out; out=$(run "$@")
-  if jq -e '.hookSpecificOutput.hookEventName == "PreToolUse" and (.hookSpecificOutput.additionalContext | test("git fetch"))
-            and (.hookSpecificOutput | has("permissionDecision") | not)' <<< "$out" >/dev/null 2>&1
+  if jq -se 'length == 1 and (.[0] | .hookSpecificOutput.hookEventName == "PreToolUse" and (.hookSpecificOutput.additionalContext | test("git fetch"))
+            and (.hookSpecificOutput | has("permissionDecision") | not))' <<< "$out" >/dev/null 2>&1
   then echo "PASS fires: $1"; else echo "FAIL fires: $1: got [$out]"; fails=$((fails+1)); fi
 }
 quiet() {

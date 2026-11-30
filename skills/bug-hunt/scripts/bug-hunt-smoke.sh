@@ -18,7 +18,7 @@ fail=0
 check() { # name, condition-exit-status
   if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi
 }
-q() { jq -e "$2" <<< "$1" >/dev/null; echo $?; }
+q() { jq -se "length == 1 and (.[0] | $2)" <<< "$1" >/dev/null; echo $?; }
 same() { [ "$1" = "$2" ]; echo $?; }
 
 mkdir -p "$tmp/origin" && cd "$tmp/origin" && git init -q -b main . && git config user.email t@t && git config user.name t
@@ -349,7 +349,7 @@ jq -nc --arg a "$pa" --arg b "$pb" '{groups:[{id:"G1",kind:"duplicate",title:"t"
 pa_out=$(bash "$findings" analyze "$pl")
 check "pipeline: merge, resolve and analyze compose; a duplicate folds out" "$(q "$pa_out" '.counts.groups == 1 and .counts.folded == 1 and ([.findings[] | select(.folded_into)] | length) == 1 and (.groups[0].folded | length) == 1')"
 check "pipeline: group severity is the max member severity (critical and high members)" "$(q "$pa_out" '.groups[0].severity == "critical"')"
-check "pipeline: analyzed.json is written and matches the output" "$(jq -e --argjson o "$pa_out" '. == $o' "$pl/analyzed.json" >/dev/null; echo $?)"
+check "pipeline: analyzed.json is written and matches the output" "$(jq -se --argjson o "$pa_out" 'length == 1 and (.[0] | . == $o)' "$pl/analyzed.json" >/dev/null; echo $?)"
 echo '{"groups":[],"links":[]}' > "$pl/analysis.json"
 pe=$(bash "$findings" analyze "$pl")
 check "pipeline: an empty analysis passes through with no groups or folds" "$(q "$pe" '.counts.groups == 0 and .counts.folded == 0 and .groups == [] and .links == [] and ([.findings[] | select(.group != null or .folded_into != null)] | length) == 0')"

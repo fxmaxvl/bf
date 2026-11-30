@@ -53,12 +53,12 @@ cat > "$tmp/findings.json" <<'JSON'
 JSON
 
 out=$(bash "$build" "$tmp/findings.json" "$tmp/diff" abc123 REQUEST_CHANGES)
-inline() { jq -e --arg id "$1" '.comments | map(select(.body | startswith("**\($id)**"))) | length == 1' <<< "$out" >/dev/null; }
-in_body() { jq -e --arg id "$1" '.body | contains("**\($id)**")' <<< "$out" >/dev/null; }
+inline() { jq -se --arg id "$1" 'length == 1 and (.[0] | .comments | map(select(.body | startswith("**\($id)**"))) | length == 1)' <<< "$out" >/dev/null; }
+in_body() { jq -se --arg id "$1" 'length == 1 and (.[0] | .body | contains("**\($id)**"))' <<< "$out" >/dev/null; }
 
-ok=0; jq -e '.commit_id == "abc123" and .event == "REQUEST_CHANGES"' <<< "$out" >/dev/null || ok=1
+ok=0; jq -se 'length == 1 and (.[0] | .commit_id == "abc123" and .event == "REQUEST_CHANGES")' <<< "$out" >/dev/null || ok=1
 check "commit_id and event carried through" $ok
-ok=0; inline C1 && jq -e '.comments[] | select(.body | startswith("**C1**")) | .line == 11 and .side == "RIGHT"' <<< "$out" >/dev/null || ok=1
+ok=0; inline C1 && jq -se 'length == 1 and (.[0] | .comments[] | select(.body | startswith("**C1**")) | .line == 11 and .side == "RIGHT")' <<< "$out" >/dev/null || ok=1
 check "added line goes inline on the RIGHT side" $ok
 ok=0; inline C2 || ok=1
 check "context line goes inline" $ok
@@ -68,15 +68,15 @@ ok=0; in_body X1 && ! inline X1 || ok=1
 check "file not in the diff goes to the body" $ok
 ok=0; in_body Y1 && ! inline Y1 || ok=1
 check "finding without a line goes to the body" $ok
-ok=0; jq -e '.comments[] | select(.body | startswith("**C4**")) | .start_line == 10 and .line == 12' <<< "$out" >/dev/null || ok=1
+ok=0; jq -se 'length == 1 and (.[0] | .comments[] | select(.body | startswith("**C4**")) | .start_line == 10 and .line == 12)' <<< "$out" >/dev/null || ok=1
 check "range in one hunk anchors start_line..line" $ok
 ok=0; in_body C5 && ! inline C5 || ok=1
 check "range across hunks goes to the body" $ok
-ok=0; inline C6 && jq -e '.comments[] | select(.body | startswith("**C6**")) | .line == 13' <<< "$out" >/dev/null || ok=1
+ok=0; inline C6 && jq -se 'length == 1 and (.[0] | .comments[] | select(.body | startswith("**C6**")) | .line == 13)' <<< "$out" >/dev/null || ok=1
 check "removed line starting with --- is not read as a header" $ok
-ok=0; jq -e '.comments[] | select(.body | startswith("**C7**")) | .start_line == 10 and .line == 12' <<< "$out" >/dev/null || ok=1
+ok=0; jq -se 'length == 1 and (.[0] | .comments[] | select(.body | startswith("**C7**")) | .start_line == 10 and .line == 12)' <<< "$out" >/dev/null || ok=1
 check "reversed range is sorted to start_line..line" $ok
-ok=0; jq -e '.body | startswith("bf:review: 9 finding(s), 5 inline.")' <<< "$out" >/dev/null || ok=1
+ok=0; jq -se 'length == 1 and (.[0] | .body | startswith("bf:review: 9 finding(s), 5 inline."))' <<< "$out" >/dev/null || ok=1
 check "body counts findings and inline comments" $ok
 
 repo="$tmp/repo"; mkdir "$repo"
@@ -103,7 +103,7 @@ ok=0; inline C1 || ok=1
 check "a quoted newline in another path does not break the payload" $ok
 
 err=$(bash "$build" "$tmp/findings.json" "$tmp/diff" abc123 APPROVE); rc=$?
-ok=0; [ $rc = 1 ] && jq -e '.error == "bad_event"' <<< "$err" >/dev/null || ok=1
+ok=0; [ $rc = 1 ] && jq -se 'length == 1 and (.[0] | .error == "bad_event")' <<< "$err" >/dev/null || ok=1
 check "rejects an event other than COMMENT or REQUEST_CHANGES" $ok
 
 exit $fail

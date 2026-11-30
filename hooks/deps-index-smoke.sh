@@ -295,7 +295,7 @@ EOF
   eq "file deleted in the work tree: build exits 0" "$rc" 0
   eq "file deleted in the work tree: entry dropped" "$(deps_of sub/package.json)" missing
   eq "file deleted in the work tree: other entry kept" "$(deps_of package.json)" "false a=1"
-  eq "index parses with jq" "$(jq -e '.schema == 1' "$repo/.bf/cache/deps.json" >/dev/null 2>&1 && echo yes)" yes
+  eq "index parses with jq" "$(jq -se 'length == 1 and (.[0] | .schema == 1)' "$repo/.bf/cache/deps.json" >/dev/null 2>&1 && echo yes)" yes
   eq "no temp file remains" "$(ls "$repo/.bf/cache" | grep -c 'deps.json.tmp')" 0
   eq "cache .gitignore holds *" "$(cat "$repo/.bf/cache/.gitignore")" '*'
   eq "no work dir remains after a build" "$(ls -A "$repo/.bf/cache" | grep -c 'deps[.]work')" 0

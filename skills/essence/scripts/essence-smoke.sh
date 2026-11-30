@@ -17,7 +17,7 @@ fail=0
 check() { # name, condition-exit-status
   if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi
 }
-q() { jq -e "$2" <<< "$1" >/dev/null; echo $?; }
+q() { jq -se "length == 1 and (.[0] | $2)" <<< "$1" >/dev/null; echo $?; }
 
 mkdir -p "$tmp/r" && cd "$tmp/r" && git init -q -b main .
 printf '# My PRD\n\n## Goals\n- one\n' > "My PRD.md"
