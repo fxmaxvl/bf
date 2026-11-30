@@ -92,7 +92,7 @@ case "$ACTION" in
 
     # Step 1: Migrate old-format (singleton) state.json BEFORE collision check.
     if [[ -f "$GLOBAL_STATE_FILE" ]]; then
-      if jq -e 'has("active")' "$GLOBAL_STATE_FILE" >/dev/null 2>&1; then
+      if jq -se 'length == 1 and (.[0] | has("active"))' "$GLOBAL_STATE_FILE" >/dev/null 2>&1; then
         echo '{"entries":{}}' > "$GLOBAL_STATE_FILE"
         echo "bf:autopilot: migrated legacy state.json format" >&2
       fi
@@ -103,7 +103,7 @@ case "$ACTION" in
       registry_hit=false
       repo_hit=false
       if [[ -f "$GLOBAL_STATE_FILE" ]]; then
-        if jq -e --arg pid "$PROJECT_ID" '.entries[$pid] != null' "$GLOBAL_STATE_FILE" >/dev/null 2>&1; then
+        if jq -se --arg pid "$PROJECT_ID" 'length == 1 and (.[0] | .entries[$pid] != null)' "$GLOBAL_STATE_FILE" >/dev/null 2>&1; then
           registry_hit=true
         fi
       fi
@@ -169,12 +169,12 @@ case "$ACTION" in
     # Remove entries[PROJECT_ID] from global registry; delete the file when empty.
     # See the two-step write invariant comment in 'on' Step 3.
     if [[ -f "$GLOBAL_STATE_FILE" ]]; then
-      if jq -e 'has("entries")' "$GLOBAL_STATE_FILE" >/dev/null 2>&1; then
+      if jq -se 'length == 1 and (.[0] | has("entries"))' "$GLOBAL_STATE_FILE" >/dev/null 2>&1; then
         tmp=$(mktemp)
         jq --arg pid "$PROJECT_ID" 'del(.entries[$pid])' \
           "$GLOBAL_STATE_FILE" > "$tmp" && mv "$tmp" "$GLOBAL_STATE_FILE"
         # Delete the global file once all sessions are gone.
-        if jq -e '.entries == {}' "$GLOBAL_STATE_FILE" >/dev/null 2>&1; then
+        if jq -se 'length == 1 and (.[0] | .entries == {})' "$GLOBAL_STATE_FILE" >/dev/null 2>&1; then
           rm -f "$GLOBAL_STATE_FILE"
         fi
       else

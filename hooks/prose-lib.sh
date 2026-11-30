@@ -18,7 +18,7 @@ prose_off() { [ "${BF_PROSE_HOOK:-}" = off ]; }
 prose_read_raw() { PROSE_INPUT=$(cat); }
 
 # Input that is not JSON, or a missing jq, ends the hook with exit 0.
-prose_validate_input() { printf '%s' "$PROSE_INPUT" | jq -e . >/dev/null 2>&1 || exit 0; }
+prose_validate_input() { printf '%s' "$PROSE_INPUT" | jq -se 'length == 1 and (.[0] | .)' >/dev/null 2>&1 || exit 0; }
 
 prose_read_input() {
   prose_read_raw

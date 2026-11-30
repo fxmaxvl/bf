@@ -331,7 +331,7 @@ list_manifests() {
 # changed_manifests <old>: copies the old index to $work/old.json, or an empty one when it is missing or has
 # another schema. Then it writes $work/changed.tsv, a "path<TAB>hash" line per manifest whose hash changed.
 changed_manifests() {
-  if jq -e '.schema == 1' "$1" >/dev/null 2>&1; then cp "$1" "$work/old.json"; else echo '{}' > "$work/old.json"; fi
+  if jq -se 'length == 1 and (.[0] | .schema == 1)' "$1" >/dev/null 2>&1; then cp "$1" "$work/old.json"; else echo '{}' > "$work/old.json"; fi
   jq -n -r --slurpfile old "$work/old.json" --slurpfile cur "$work/cur.json" '
     ($old[0].manifests // {}) as $o
     | $cur[0] | to_entries[] | select(($o[.key].hash // "") != .value) | "\(.key)\t\(.value)"' > "$work/changed.tsv"

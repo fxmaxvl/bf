@@ -97,8 +97,8 @@ merge() {
   for f in "$run_dir"/hunters/*.json; do
     [ -e "$f" ] || continue
     b=$(basename "$f" .json)
-    if ! jq -e 'type == "object"' "$f" >/dev/null 2>&1; then invalid+=("$b")
-    elif jq -e --arg b "$b" '.hunter_id == $b' "$f" >/dev/null 2>&1; then valid+=("$f"); hids+=("$b")
+    if ! jq -se 'length == 1 and (.[0] | type == "object")' "$f" >/dev/null 2>&1; then invalid+=("$b")
+    elif jq -se --arg b "$b" 'length == 1 and (.[0] | .hunter_id == $b)' "$f" >/dev/null 2>&1; then valid+=("$f"); hids+=("$b")
     else ignored+=("hunters/$b.json"); fi
   done
   local invalid_json='[]' ignored_json='[]'
@@ -181,7 +181,7 @@ resolve() {
 analyze() {
   [ -f "$run_dir/final.json" ] || die no_final "run findings.sh resolve first"
   [ -f "$run_dir/analysis.json" ] || die no_analysis "analysis.json is missing"
-  jq -e 'type == "object"' "$run_dir/analysis.json" >/dev/null 2>&1 || die invalid_analysis "analysis.json is not a JSON object"
+  jq -se 'length == 1 and (.[0] | type == "object")' "$run_dir/analysis.json" >/dev/null 2>&1 || die invalid_analysis "analysis.json is not a JSON object"
   local out t0
   t0=$(now)
   out=$(jq --slurpfile a "$run_dir/analysis.json" "$RANK"'
@@ -247,7 +247,7 @@ analyze() {
         | if ($errs | length) > 0 then {error: "invalid_analysis", detail: ($errs | join("; "))}
           else apply($gs; $ls; $into) end
       end' "$run_dir/final.json" 2>/dev/null) || die analyze_failed "jq could not apply analysis.json"
-  if jq -e 'has("error")' <<< "$out" >/dev/null; then die "$(jq -r .error <<< "$out")" "$(jq -r .detail <<< "$out")"; fi
+  if jq -se 'length == 1 and (.[0] | has("error"))' <<< "$out" >/dev/null 2>&1; then die "$(jq -r .error <<< "$out")" "$(jq -r .detail <<< "$out")"; fi
   echo "$out" > "$run_dir/analyzed.json"
   stamp analyze "" script "$t0" "$(now)"
   cat "$run_dir/analyzed.json"

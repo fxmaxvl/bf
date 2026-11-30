@@ -89,7 +89,7 @@ query($owner:String!,$repo:String!,$num:Int!){
   esac
 }
 
-printf '%s' "$RAW" | jq -e '.data.repository.pullRequest' >/dev/null 2>&1 \
+printf '%s' "$RAW" | jq -se 'length == 1 and (.[0] | .data.repository.pullRequest)' >/dev/null 2>&1 \
   || die pr_not_found "no PR #$NUM in $OWNER/$REPO"
 
 # GraphQL has no push time (Commit.pushedDate is deprecated and null); the REST activity log has it.

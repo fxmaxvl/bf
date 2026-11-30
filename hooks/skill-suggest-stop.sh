@@ -170,7 +170,7 @@ suggest_ask() {
   s=$(mktemp "${TMPDIR:-/tmp}/bf-suggest.XXXXXX" 2>/dev/null) || { rm -f "$q"; printf 'silent\n'; return 0; }
   suggest_build_questions "$1" > "$q" 2>/dev/null
   suggest_build_state "$2" "$3" > "$s" 2>/dev/null
-  if jq -e . "$q" >/dev/null 2>&1 && jq -e . "$s" >/dev/null 2>&1; then
+  if jq -se 'length == 1 and (.[0] | .)' "$q" >/dev/null 2>&1 && jq -se 'length == 1 and (.[0] | .)' "$s" >/dev/null 2>&1; then
     ans=$(bash "$SUGGEST_TS_ASK" --questions "$q" --state "$s" --timeout "$SUGGEST_ASK_TIMEOUT" 2>/dev/null) || rc=$?
   else
     rc=2
@@ -178,7 +178,7 @@ suggest_ask() {
   rm -f "$q" "$s"
   case $rc in
     0) # jq 1.6 -e exits 0 on empty input, so test for empty output first.
-       if [ -n "$ans" ] && printf '%s' "$ans" | jq -e 'type == "object" and has("helps") and has("skill")' >/dev/null 2>&1
+       if [ -n "$ans" ] && printf '%s' "$ans" | jq -se 'length == 1 and (.[0] | type == "object" and has("helps") and has("skill"))' >/dev/null 2>&1
        then printf 'answer\t%s\n' "$ans"; else printf 'silent\n'; fi ;;
     3) printf 'fallback\n' ;;
     *) printf 'silent\n' ;;

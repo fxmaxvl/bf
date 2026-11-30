@@ -57,12 +57,12 @@ _lead_alive() {
 # A prompt over 1000 characters is clipped there and ends in "… [+N chars]", so a clipped one
 # matches on its prefix.
 _is_cron_turn() {
-  jq -e --arg p "$2" '
+  jq -se --arg p "$2" 'length == 1 and (.[0] |
     (.cron_prompts // []) | any(
       if test("… \\[\\+[0-9]+ chars\\]$")
       then . as $c | ($c | sub("… \\[\\+[0-9]+ chars\\]$"; "")) as $head | ($p | startswith($head))
       else . == $p end)
-  ' "$1" >/dev/null 2>&1
+  )' "$1" >/dev/null 2>&1
 }
 
 # The hook input has no field for the source of a turn. Task notifications and messages from

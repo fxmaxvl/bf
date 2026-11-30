@@ -20,7 +20,7 @@ if [[ -n "$SESSION_ID" && -f "$STATE_FILE" ]] && ! _owns_run "$STATE_FILE" "$SES
   exit 0
 fi
 
-if ! PROMPT=$(printf '%s' "$INPUT" | jq -er '.prompt' 2>/dev/null); then
+if ! PROMPT=$(printf '%s' "$INPUT" | jq -ser 'if length == 1 then .[0].prompt else error("not one JSON document") end' 2>/dev/null); then
   bash "$SCRIPT_DIR/install.sh" off >/dev/null 2>&1 || true
   exit 0
 fi

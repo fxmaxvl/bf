@@ -32,7 +32,7 @@ for a in "$@"; do
 done
 
 [[ -n "$PLAN" && -f "$PLAN" ]] || die no_plan "plan file not found: ${PLAN:-<missing>}"
-jq -e 'type == "array"' "$PLAN" >/dev/null 2>&1 || die bad_plan "plan must be a JSON array"
+jq -se 'length == 1 and (.[0] | type == "array")' "$PLAN" >/dev/null 2>&1 || die bad_plan "plan must be a JSON array"
 
 if [[ "$ARG" =~ ^https?://[^/]+/([^/]+)/([^/]+)/pull/([0-9]+) ]]; then
   OWNER="${BASH_REMATCH[1]}"; REPO="${BASH_REMATCH[2]}"; NUM="${BASH_REMATCH[3]}"
