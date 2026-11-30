@@ -42,7 +42,7 @@
 #
 # Side effect: the tools write .metrics, target and coverage in the current directory, and mutator
 # writes target/mutation-workers. After the run the wrapper removes each of them that did not exist
-# before it started, even when target itself did. When mutator is installed, a target/mutation-workers
+# before it started, even when target itself did. When mutator will run, a target/mutation-workers
 # left by a run that died is removed before the tools start, unless it or target is a symlink. mutator
 # runs with --max-workers 2 when its --help lists the option.
 #
@@ -68,8 +68,8 @@ import time
 
 sys.path.insert(0, os.environ["MEASURED_TOOLS_DIR"])
 from measured_tools import (CRAP_LIMIT, TOOLS, SUPPORTED, check_tools, coverage_flag, coverage_module,  # noqa: E402
-                            find_line, has_report, mutate, mutator_backups_left, run_crapper, run_dirs_cleaned,
-                            run_dryer, shown_list, USE_COVERAGE)
+                            find_line, has_report, mutate, mutator_backups_left, mutator_testable, run_crapper,
+                            run_dirs_cleaned, run_dryer, shown_list, USE_COVERAGE)
 
 TOTAL_BUDGET_S = int(os.environ.get("MEASURED_GATE_BUDGET_S", "540"))  # the override is test-only
 CRAPPER_BUDGET_S = 90
@@ -92,8 +92,8 @@ def uncovered_note(crapper, files):
                  "then run the gate again." % " ".join(shlex.quote(a) for a in [crapper] + buildable))
     unbuildable = [f for f in files if f not in buildable]
     if unbuildable:
-        note += (" crapper cannot make coverage for %s: it finds no build file it knows (such as pom.xml, go.mod "
-                 "or package.json) from the file up to the repository root." % shown_list(unbuildable))
+        note += (" crapper cannot make coverage for %s: it finds no build file it knows for it (pom.xml, go.mod "
+                 "or package.json from the file up, or deps.edn at the repository root)." % shown_list(unbuildable))
     return note
 
 
@@ -124,7 +124,8 @@ def main():
     def remaining(cap_deadline):
         return min(cap_deadline, deadline) - time.time()
 
-    with run_dirs_cleaned(clear_workers="mutator" in ready, notes=notes):
+    testable = mutator_testable(paths)[0] if "mutator" in ready else []
+    with run_dirs_cleaned(clear_workers=bool(testable), notes=notes):
         if "crapper" in ready:
             ran.append("crapper")
             cap = time.time() + CRAPPER_BUDGET_S

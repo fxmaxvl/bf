@@ -123,8 +123,10 @@ def tool_status(tools, files, ready):
 def why_not(tool, entry):
     if entry["state"] == "not_installed":
         return "%s is not installed. Run /bf:setup." % tool
+    if entry.get("left_out"):
+        return left_out_text(entry).strip()
     found = ", ".join("%d %s" % (n, e) for e, n in entry["skipped"].items()) or "no source files"
-    return "%s reads none of the files in scope (found %s).%s" % (tool, found, left_out_text(entry))
+    return "%s reads none of the files in scope (found %s)." % (tool, found)
 
 
 def left_out_text(entry):
@@ -318,6 +320,7 @@ def run_tools(ready, runnable, files, deadline, notes):
         if "dryer" in runnable:
             results["dryer"] = dryer_pairs(ready["dryer"], tool_files("dryer", files), deadline, notes)
         if "mutator" in runnable:
+            # Filtered here because the Measured line already names the left-out files, so mutate adds no note.
             testable = mutator_testable(tool_files("mutator", files))[0]
             survivors, mode, _ = mutate(ready["mutator"], testable, lambda: deadline - time.time(), notes)
             results["mutator"] = [dict(s, mode=mode) for s in survivors or []]
@@ -422,8 +425,9 @@ def measured_line(tool, entry):
     if entry["state"] != "ready":
         return "- %s: not run. %s" % (tool, why_not(tool, entry))
     skipped = ", ".join("%d %s" % (n, e) for e, n in entry["skipped"].items())
-    return "- %s: measured %d files.%s%s" % (tool, entry["measured"], " Skipped %s." % skipped if skipped else "",
-                                             left_out_text(entry))
+    noun = "file" if entry["measured"] == 1 else "files"
+    return "- %s: measured %d %s.%s%s" % (tool, entry["measured"], noun, " Skipped %s." % skipped if skipped else "",
+                                         left_out_text(entry))
 
 
 def crapper_row(c):

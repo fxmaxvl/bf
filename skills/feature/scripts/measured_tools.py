@@ -342,7 +342,7 @@ def worker_flags(path, limit, notes):
     an option it does not know."""
     result = run_tool([path, "--help"], limit)
     if result is None or result[0] != 0:
-        notes.append("mutator --help gave no answer, so mutator runs with one worker per core.")
+        notes.append("mutator --help failed or timed out, so mutator runs with one worker per core.")
         return []
     if "--max-workers" not in result[1] + result[2]:
         notes.append("this mutator has no --max-workers, so it runs with one worker per core. "
@@ -413,18 +413,19 @@ def clear_stale_workers(notes):
             not os.path.realpath(WORKERS_DIR).startswith(root + os.sep):
         notes.append("left %s from an earlier run in place: it or target is a symlink." % WORKERS_DIR)
         return
-    failed = []
-    shutil.rmtree(WORKERS_DIR, onerror=lambda *args: failed.append(args[1]))
-    if failed:
+    try:
+        shutil.rmtree(WORKERS_DIR)
+    except OSError:
         notes.append("could not remove all of %s from an earlier run, so mutator may fail its baseline." % WORKERS_DIR)
 
 
 @contextlib.contextmanager
 def run_dirs_cleaned(clear_workers=False, notes=None):
     """Record the RUN_DIRS on entry and remove the ones the block created on exit, also after an exception. With
-    clear_workers, set when mutator will run, a worker tree from a run that died goes first."""
+    clear_workers, set when mutator will run, a worker tree from a run that died goes first, and a problem with it
+    goes into notes, which the caller must then pass."""
     if clear_workers:
-        clear_stale_workers(notes if notes is not None else [])
+        clear_stale_workers(notes)
     existed = existing_run_dirs()
     try:
         yield

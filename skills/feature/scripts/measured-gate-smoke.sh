@@ -187,7 +187,7 @@ has "no budget left gives the budget note" "$out" 'mutator hit the time budget'
 rm -f "$T/help.log"
 reset; install_tool mutator
 out=$(STUB_MUTATOR_HELP_RC=1 STUB_MUTATOR_RC=3 run src/demo/board.py)
-has "a failed --help says the worker cap is off" "$out" 'Measured note: mutator --help gave no answer, so mutator runs with one worker per core.'
+has "a failed --help says the worker cap is off" "$out" 'Measured note: mutator --help failed or timed out, so mutator runs with one worker per core.'
 reset; install_tool mutator
 out=$(STUB_MUTATOR_HELP='  --verbose' STUB_MUTATOR_RC=3 run src/demo/board.py)
 has "an older mutator is named, with the fix" "$out" 'this mutator has no --max-workers, so it runs with one worker per core. Run /bf:setup to update it.'
@@ -201,6 +201,9 @@ rm -rf "$T/outside"
 reset; install_tool crapper; mkdir -p "$T/proj/target/mutation-workers/run-old"
 STUB_CRAPPER_OUT=$fx/crapper-nocoverage.txt run src/demo/board.py >/dev/null
 [ -d "$T/proj/target/mutation-workers/run-old" ] && ok "without mutator, a worker tree is left alone" || bad "without mutator, a worker tree is left alone"
+reset; install_tool mutator; mkdir -p "$T/proj/target/mutation-workers/run-old"; printf 'class Board {}\n' > "$T/proj/src/demo/Board.java"
+run src/demo/Board.java >/dev/null
+[ -d "$T/proj/target/mutation-workers/run-old" ] && ok "mutator with no file to test leaves a worker tree alone" || bad "mutator with no file to test leaves a worker tree alone"
 
 reset; install_tool mutator; install_tool crapper
 mkdir -p "$T/proj/target/mutation-workers/run-old/src"; echo stale > "$T/proj/target/mutation-workers/run-old/src/board.test.ts"

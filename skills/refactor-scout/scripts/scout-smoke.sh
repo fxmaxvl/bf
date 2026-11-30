@@ -162,10 +162,11 @@ out=$(SCOPE=jv scan --only crapper --mutate)
 report=$(jq -r .report <<<"$out")
 lacks "Java without a pom.xml never reaches mutator" "$(calls)" "mutator|"
 has "the Measured line says the Java file was left out and why" "$(cat "$report")" "Left out 1 Java file with no pom.xml, because mutator tests Java only with mvn."
-lacks "a scope of only left-out Java does not count as measured" "$(cat "$report")" "mutator: measured"
+has "a scope of only left-out Java says only why mutator did not run" "$(cat "$report")" "- mutator: not run. Left out 1 Java file with no pom.xml, because mutator tests Java only with mvn."
+lacks "a scope of only left-out Java makes no false claim about the scope" "$(cat "$report")" "mutator reads none"
 printf 'def hot():\n    return 1\n' > "$P/jv/hot.py"; commit "mixed"
 out=$(SCOPE=jv scan --only crapper --mutate)
-has "a mixed scope counts only the files mutator tests" "$(cat "$(jq -r .report <<<"$out")")" "mutator: measured 1 files. Left out 1 Java file"
+has "a mixed scope counts only the files mutator tests" "$(cat "$(jq -r .report <<<"$out")")" "mutator: measured 1 file. Left out 1 Java file"
 
 reset; install_tool crapper; install_tool mutator
 printf '{:source "src/hot.py" :forms [{:id "demo/hot" :file "src/hot.py" :line 1 :survived 2}]}\n' > "$T/snap.edn"
