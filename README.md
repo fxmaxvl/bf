@@ -395,7 +395,7 @@ Three third-party tools by [Robert C. Martin (unclebob)](https://github.com/uncl
 | Tool | Measures | Reported when |
 |------|----------|---------------|
 | [crapper](https://github.com/unclebob/crapper) | CRAP score per function, from cyclomatic complexity and test coverage | CRAP is 10 or more. With no coverage report on disk, or no coverage data for a function, the gate reports a cyclomatic complexity of 10 or more instead, as "scores CC n, no coverage report" or "scores CC n, no coverage data for this function" |
-| [dryer](https://github.com/unclebob/dryer) | Structural duplication between functions in the changed files | The similarity score is 0.82 or more |
+| [dryer](https://github.com/unclebob/dryer) | Structural duplication between functions in the changed files | The similarity score is 0.82 or more. That catches near copies, but it misses a family of functions that share one shape, which scores lower (seen at 0.65 to 0.80). To explore one class or module, run dryer by hand with a lower threshold: `~/.bf/tools/dryer/dryer --threshold 0.65 <files>` |
 | [mutator](https://github.com/unclebob/mutator) | Mutation testing: changes the code and checks that a test fails | A mutant survives |
 
 Things to know before you install:

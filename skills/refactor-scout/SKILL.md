@@ -45,6 +45,7 @@ Every call to `scout.sh scan` and `scout.sh check` passes `timeout: 600000` on t
    - Each line of its `## Measured` section, so the skipped share is visible.
    - Each group's active candidates (at most 5), with the table header. Name how many stable candidates the report holds, and do not list them.
    - The report path, and this line: `Next: /bf:refactor-scout plan <id> for one candidate.`
+5. dryer runs at a 0.82 threshold, which catches near copies and misses a family of functions that share one shape (seen at 0.65 to 0.80). When the user asks about such a family and the dryer group does not show it, give the by-hand command for the files in question: `~/.bf/tools/dryer/dryer --threshold 0.65 <files>`.
 
 ## Plan
 
