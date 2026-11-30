@@ -16,6 +16,7 @@
 #   Measured: skipped. No changed file is in a supported language.
 #   Measured: ran <tools>.[ <tool> not installed, run /bf:setup.]
 #   Measured note: <one line per problem>
+#   Measured note: no coverage report for <files>, so crapper flagged by complexity alone ... run `<crapper> <file>` ...
 #   #### Measured / High CRAP score — crapper
 #   - `<file>:<line>`: `<function>` scores CRAP <n> (CC <cc>, coverage <p>%). **Suggestion:** ...
 #   - `<file>:<line>`: `<function>` scores CC <cc>, no coverage report. **Suggestion:** ...
@@ -58,11 +59,12 @@ fi
 
 PYTHONDONTWRITEBYTECODE=1 MEASURED_TOOLS_DIR="$here" SETUP_SH="$here/../../setup/scripts/setup.sh" exec python3 - "$@" <<'PY'
 import os
+import shlex
 import sys
 import time
 
 sys.path.insert(0, os.environ["MEASURED_TOOLS_DIR"])
-from measured_tools import (TOOLS, SUPPORTED, check_tools, coverage_flag, find_line, has_report,  # noqa: E402
+from measured_tools import (CRAP_LIMIT, TOOLS, SUPPORTED, check_tools, coverage_flag, find_line, has_report,  # noqa: E402
                             mutator_backups_left, mutator_mode, run_crapper, run_dirs_cleaned, run_dryer,
                             run_mutator, USE_COVERAGE)
 
@@ -75,6 +77,15 @@ BACKUP_HEADING = "#### Measured / Backup copies left — mutator"
 
 started = time.time()
 out_lines = []
+
+
+def uncovered_note(crapper, files):
+    """CRAP is at least CC, so scoring by CC never flags too much. It misses untested functions under the limit."""
+    shown = ", ".join("`%s`" % f for f in files[:3]) + (" and %d more" % (len(files) - 3) if len(files) > 3 else "")
+    return ("no coverage report for %s, so crapper flagged by complexity alone and an untested function with CC "
+            "under %d was not flagged. To score with coverage, run `%s %s` once (it runs the tests with coverage "
+            "and writes the report), then run the gate again." % (shown, CRAP_LIMIT, shlex.quote(crapper),
+                                                                  shlex.quote(files[0])))
 
 
 def emit(line):
@@ -110,6 +121,9 @@ def main():
             cap = time.time() + CRAPPER_BUDGET_S
             rows = run_crapper(ready["crapper"], paths, lambda p: coverage_flag(has_report(p)),
                                lambda: remaining(cap), notes)
+            uncovered = [p for p in paths if not has_report(p)]
+            if uncovered:
+                notes.append(uncovered_note(ready["crapper"], uncovered))
             if rows:
                 rows.sort(key=lambda r: -r["score"])
                 if len(rows) > MAX_FINDINGS:

@@ -91,12 +91,17 @@ out=$(STUB_CRAPPER_OUT=$fx/crapper-nocoverage.txt run src/demo/board.py)
 has "crapper without a report reports CC" "$out" '- `src/demo/board.py:2`: `place` scores CC 12, no coverage report. **Suggestion:**'
 has "the no-coverage flag is passed" "$(calls)" 'crapper|--no-coverage|src/demo/board.py'
 lacks "no crapper finding below CC 10" "$out" '`clear`'
+has "a run without a coverage report says what it missed" "$out" 'Measured note: no coverage report for `src/demo/board.py`, so crapper flagged by complexity alone and an untested function with CC under 10 was not flagged.'
+has "the note names the command that writes coverage" "$out" "run \`$T/home/.bf/tools/crapper/crapper src/demo/board.py\` once"
+out=$(STUB_CRAPPER_OUT=$fx/crapper-nocoverage.txt run "src/my dir/x.py")
+has "the note quotes a path with a space" "$out" "crapper 'src/my dir/x.py'\` once"
 
 reset; install_tool crapper
 mkdir -p "$T/proj/target/coverage/python"; echo "TN:" > "$T/proj/target/coverage/python/lcov.info"
 out=$(STUB_CRAPPER_OUT=$fx/crapper-na-with-report.txt run src/demo/board.py)
 has "a function crapper cannot score, with a report on disk, says so" "$out" '- `src/demo/board.py:2`: `place` scores CC 12, no coverage data for this function. **Suggestion:**'
 lacks "a report on disk is never called missing" "$out" 'no coverage report'
+lacks "a run with a coverage report has no coverage note" "$out" 'Measured note: no coverage report'
 
 reset; install_tool crapper
 out=$(STUB_CRAPPER_RC=1 STUB_CRAPPER_ERR="boom: tree-sitter missing" run src/demo/board.py)
