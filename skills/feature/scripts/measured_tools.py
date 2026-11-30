@@ -33,8 +33,13 @@ TOOL_EXTS = {
     "dryer": {".clj", ".cljc", ".cljs", ".cljd", ".bb", ".java", ".go", ".ts", ".tsx", ".mts", ".cts", ".rs", ".py"},
     "mutator": {".clj", ".cljc", ".cljs", ".java", ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".rs", ".py"},
 }
+WORKERS_DIR = "target/mutation-workers"
 # Listed children first: mutator's worker trees hold symlinks into the project, so they go even when target stays.
-RUN_DIRS = (".metrics", "target/mutation-workers", "target", "coverage")
+RUN_DIRS = (".metrics", WORKERS_DIR, "target", "coverage")
+# Every mutator worker runs the whole test suite, and a runner such as jest starts a process per core in each one,
+# so one worker per core runs out of memory. A low cap trades wall time for memory.
+MUTATOR_WORKERS = "2"
+HELP_LIMIT_S = 30
 
 
 def first_line(text):
@@ -271,12 +276,22 @@ def mutator_rows(snapshots):
     return [{"file": f, "line": line, "survived": n, "function": name, "score": n} for f, line, n, name in snapshots]
 
 
+def worker_flags(path):
+    """--max-workers when this mutator has it. setup clones mutator's latest commit, and an older clone rejects
+    an option it does not know."""
+    result = run_tool([path, "--help"], HELP_LIMIT_S)
+    if result is not None and "--max-workers" in result[1] + result[2]:
+        return ["--max-workers", MUTATOR_WORKERS]
+    return []
+
+
 def run_mutator(path, files, mode, limit_for, notes):
     """Run mutator. limit_for() gives the seconds left. Exit code 2 means it skipped the run, 0 and 3 mean a result.
     Returns one row per function with survivors, or None after a note, so a caller can tell a skipped run from a
     clean one."""
+    flags = worker_flags(path)
     limit = limit_for()
-    result = run_tool([path, mode] + files, limit) if limit > 1 else None
+    result = run_tool([path] + flags + [mode] + files, limit) if limit > 1 else None
     if result is None:
         notes.append("mutator hit the time budget, no mutation result reported.")
         return None
@@ -304,7 +319,10 @@ def remove_created_dirs(existed):
 
 @contextlib.contextmanager
 def run_dirs_cleaned():
-    """Record the RUN_DIRS on entry and remove the ones the block created on exit, also after an exception."""
+    """Record the RUN_DIRS on entry and remove the ones the block created on exit, also after an exception.
+    A worker tree that is already there on entry was left by a run that died, and jest would load its copies as
+    tests and fail mutator's baseline, so it goes first."""
+    shutil.rmtree(WORKERS_DIR, ignore_errors=True)
     existed = existing_run_dirs()
     try:
         yield

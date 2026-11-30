@@ -41,7 +41,8 @@
 #
 # Side effect: the tools write .metrics, target and coverage in the current directory, and mutator
 # writes target/mutation-workers. After the run the wrapper removes each of them that did not exist
-# before it started, even when target itself did.
+# before it started, even when target itself did. A target/mutation-workers left by a run that died
+# is removed before the tools start. mutator runs with --max-workers 2 when its --help lists the option.
 #
 # Why it passes explicit paths: all three tools implement --changed as `git status`, which sees
 # the working tree only. A committed branch or a PR would show no change.

@@ -46,6 +46,7 @@ install_tool() {
   mkdir -p "$d/.venv/bin"
   cat > "$d/$n" <<STUB
 #!/bin/bash
+[ "\${1:-}" = --help ] && exit 0
 printf '%s' "$n" >> "\$STUB_LOG"; for a in "\$@"; do printf '|%s' "\$a" >> "\$STUB_LOG"; done; echo >> "\$STUB_LOG"
 [ -n "\${STUB_${u}_SLEEP:-}" ] && sleep "\$STUB_${u}_SLEEP"
 mkdir -p .metrics

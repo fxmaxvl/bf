@@ -27,7 +27,7 @@ reset() {
   rm -rf "$T/home" "$T/proj"; mkdir -p "$T/home" "$T/proj/src/demo" "$T/proj/src/my dir"
   : > "$STUB_LOG"
   unset STUB_CRAPPER_OUT STUB_CRAPPER_RC STUB_CRAPPER_ERR STUB_CRAPPER_METRICS STUB_CRAPPER_SLEEP
-  unset STUB_MUTATOR_BACKUP STUB_DRYER_OUT STUB_DRYER_RC STUB_MUTATOR_EDN STUB_MUTATOR_RC STUB_MUTATOR_ERR MEASURED_GATE_BUDGET_S
+  unset STUB_MUTATOR_HELP STUB_SEE_WORKERS STUB_MUTATOR_BACKUP STUB_DRYER_OUT STUB_DRYER_RC STUB_MUTATOR_EDN STUB_MUTATOR_RC STUB_MUTATOR_ERR MEASURED_GATE_BUDGET_S
   printf 'import os\ndef place(x):\n    return x\n\ndef clear(x):\n    return x\n' > "$T/proj/src/demo/board.py"
   printf 'def helper():\n    return 1\n' > "$T/proj/src/my dir/x.py"
   printf '# notes\n' > "$T/proj/NOTES.md"; printf '#!/bin/sh\n' > "$T/proj/run.sh"
@@ -41,6 +41,8 @@ install_tool() {
   mkdir -p "$d/.venv/bin"
   cat > "$d/$n" <<STUB
 #!/bin/bash
+[ "\${1:-}" = --help ] && { [ -n "\${STUB_${u}_HELP:-}" ] && echo "\$STUB_${u}_HELP"; exit 0; }
+[ -n "\${STUB_SEE_WORKERS:-}" ] && { [ -e target/mutation-workers ] && echo seen || echo absent; } >> "\${STUB_SEE_WORKERS:-/dev/null}"
 printf '%s' "$n" >> "\$STUB_LOG"; for a in "\$@"; do printf '|%s' "\$a" >> "\$STUB_LOG"; done; echo >> "\$STUB_LOG"
 [ -n "\${STUB_${u}_WORKERS:-}" ] && mkdir -p target/mutation-workers/run-1/src
 trap '[ -n "\${STUB_TERM_LOG:-}" ] && echo term >> "\$STUB_TERM_LOG"; exit 143' TERM
@@ -128,6 +130,20 @@ has "mutator group heading" "$out" '#### Measured / Surviving mutants — mutato
 lacks "a form without survivors is not reported" "$out" '_hide'
 has "mutator gets the no-coverage flag and the path" "$(calls)" 'mutator|--no-coverage|src/demo/board.py'
 expect "mutator runs once for all paths" "$(printf '%s' "$(calls)" | grep -c '^mutator')" "1"
+
+reset; install_tool mutator; install_tool crapper
+STUB_MUTATOR_HELP='  --max-workers <number>   Run at most this many mutants.' STUB_MUTATOR_RC=3 run src/demo/board.py >/dev/null
+has "a mutator that lists --max-workers runs with 2 workers" "$(calls)" 'mutator|--max-workers|2|--no-coverage|src/demo/board.py'
+reset; install_tool mutator; install_tool crapper
+STUB_MUTATOR_HELP='  --verbose   Print each mutant.' STUB_MUTATOR_RC=3 run src/demo/board.py >/dev/null
+lacks "an older mutator without --max-workers gets no such option" "$(calls)" '--max-workers'
+
+reset; install_tool mutator; install_tool crapper
+mkdir -p "$T/proj/target/mutation-workers/run-old/src"; echo stale > "$T/proj/target/mutation-workers/run-old/src/board.test.ts"
+STUB_SEE_WORKERS=$T/seen.log STUB_MUTATOR_RC=3 run src/demo/board.py >/dev/null
+expect "a worker tree left by a dead run is gone before any tool starts" "$(sort -u "$T/seen.log")" "absent"
+[ ! -e "$T/proj/target/mutation-workers" ] && [ -d "$T/proj/target" ] && ok "the stale worker tree stays gone, the target that held it stays" || bad "the stale worker tree stays gone, the target that held it stays"
+rm -f "$T/seen.log"
 
 reset; install_tool mutator; install_tool crapper
 out=$(STUB_MUTATOR_EDN=$fx/mutator-snapshot.edn STUB_MUTATOR_RC=2 STUB_MUTATOR_ERR="baseline tests fail" run src/demo/board.py)
