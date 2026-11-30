@@ -183,6 +183,8 @@ After writing, print to the conversation:
 
 A research run ends at the report. It never creates external resources: no repository, branch, PR, issue, project registration or deployment, and no scaffolded package. Only an explicit build request from the user starts that work, and then through the skill the user names or accepts.
 
+When the user replies to the report with something short or open to two readings, such as "ok", "go" or "sounds good", it could mean "explain more" or "build it". Ask one question that names both readings, for example: "Do you want more detail on option B, or should I start `/bf:feature` to build it?" Do not pick one.
+
 ## Embedded Mode
 
 When invoked by another bf skill, the argument is a labeled payload:
