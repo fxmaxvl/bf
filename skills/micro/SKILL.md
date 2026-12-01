@@ -215,16 +215,13 @@ Print banner: `── bf:micro | Finalize ────────────�
    - **Coverage note**: when the change adds logic with more than one outcome, name which branches were actually executed during verify and which were only reasoned about. Cheap-to-drive paths and paths needing conditions that do not exist in the repo right now are not the same claim, and the undriven one is where the first real-use defect lands. A body that says "verified" without that split overstates coverage. Omit the note entirely when the change has no branching behaviour of its own.
 5. **Run git finalize:**
    **Target repos first:** if `## Target Repos` is non-empty and state `commit_only` is `true`, run no push, no `gh pr create` and no `finalize-git.sh`. The commits stay in the checkouts. Go to step 6.
-   If `## Target Repos` is non-empty and `commit_only` is not `true`, skip `finalize-git.sh` (in the session repo it could push to main). Instead, per line: `git -C <checkout> push -u origin <branch>`, then `gh pr create -R <owner/repo> --head <branch> --title "<pr title>" --body-file -` with the body in a quoted heredoc (`<<'PRBODY'`), never in double quotes: backticks there run as commands. If `github_issue.enabled`, end each body with `Closes <session>#<number>` when there is one target repo, else `Refs <session>#<number>` (`<session>` from `gh repo view --json nameWithOwner -q .nameWithOwner` in the session repo). GitHub closes it when that PR merges into its default branch; with several PRs, the first merge would close it early. Collect every PR URL. With several, also run `gh issue comment <number> -R <session> --body-file -` listing the URLs and saying to close the issue after the last one merges. Go to step 6.
-   Otherwise run:
+   If `## Target Repos` is non-empty and `commit_only` is not `true`, skip `finalize-git.sh` (in the session repo it could push to main). Instead, per line: `git -C <checkout> push -u origin <branch>`, then `gh pr create -R <owner/repo> --head <branch> --title "<pr title>" --body-file <project_root>/.bf/tmp/pr-body.md`. Write that file with the Write tool first, one body per repo. Never put the body in the command: backticks in double quotes run as commands, and a body line that matches a heredoc terminator ends the heredoc. If `github_issue.enabled`, end each body with `Closes <session>#<number>` when there is one target repo, else `Refs <session>#<number>` (`<session>` from `gh repo view --json nameWithOwner -q .nameWithOwner` in the session repo). GitHub closes it when that PR merges into its default branch; with several PRs, the first merge would close it early. Collect every PR URL. With several, also run `gh issue comment <number> -R <session> --body-file -` listing the URLs and saying to close the issue after the last one merges. Go to step 6.
+   Otherwise write the PR body to `<project_root>/.bf/tmp/pr-body.md` with the Write tool, then run:
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/finalize-git.sh" \
      --commit-msg "<commit message>" \
      --pr-title "<pr title>" \
-     --pr-body "$(cat <<'PRBODY'
-   <pr body text>
-   PRBODY
-   )" \
+     --pr-body-file <project_root>/.bf/tmp/pr-body.md \
      --baseline <paths.untracked_baseline> \
      [--commit-only]                          # only if state commit_only is true \
      [--add <path>]...                        # only on a rerun after exit 3 \

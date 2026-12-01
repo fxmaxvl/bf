@@ -5,16 +5,17 @@
 #   bash finalize-git.sh \
 #     --commit-msg "<message>" \
 #     --pr-title "<title>" \
-#     --pr-body "$(cat <<'PRBODY'
-#   <body text>
-#   PRBODY
-#   )" \
+#     --pr-body-file <path> \
 #     [--commit-only] \
 #     [--baseline <file>] \
 #     [--add <path>]... \
 #     [--leave-untracked] \
 #     [--closes-issue <n>] \
 #     [--jira-url <url>]
+#
+# --pr-body-file names a file that holds the PR body. Write it with the Write tool, so no shell parses the
+# text: backticks and a line that matches a heredoc terminator stay literal. --pr-body "<text>" still works,
+# but takes the body as one shell argument. Pass one of the two, not both.
 #
 # Stages tracked edits and deletions anywhere in the repo, the untracked files named with --add,
 # and .bf/conventions/. --baseline names the NUL-delimited list of files that were untracked when
@@ -30,11 +31,11 @@
 # "Closes #<n>" to the PR body, and only when the body has no closing line for that issue.
 #
 # --commit-only skips the PR check, stages and commits as usual, then exits 0 before the push.
-# --pr-title and --pr-body are optional with it, and no PR URL is printed.
+# --pr-title and the body are optional with it, and no PR URL is printed.
 #
 # Exit codes and recovery. This header is the one place that defines them. Show the stderr to the
 # user, follow the recovery, then rerun.
-# Exit 1: an argument is invalid, or an --add path is missing, ignored, or outside the repo.
+# Exit 1: an argument is invalid, the --pr-body-file is missing or empty, or an --add path is missing, ignored, or outside the repo.
 #   These exit 1 cases come before staging: nothing is staged. Drop the bad path and rerun.
 #   Any other exit 1 is git's own error after staging (a failing pre-commit hook) or after the
 #   commit (a rejected push). Read the stderr.
@@ -64,6 +65,7 @@ set -euo pipefail
 COMMIT_MSG=""
 PR_TITLE=""
 PR_BODY=""
+PR_BODY_FILE=""
 CLOSES_ISSUE=""
 JIRA_URL=""
 ADD=()
@@ -76,6 +78,7 @@ while [[ $# -gt 0 ]]; do
         --commit-msg)   COMMIT_MSG="$2";   shift 2 ;;
         --pr-title)     PR_TITLE="$2";     shift 2 ;;
         --pr-body)      PR_BODY="$2";      shift 2 ;;
+        --pr-body-file) PR_BODY_FILE="$2"; shift 2 ;;
         --closes-issue) CLOSES_ISSUE="$2"; shift 2 ;;
         --jira-url)     JIRA_URL="$2";     shift 2 ;;
         --add)          ADD+=("$2");       shift 2 ;;
@@ -86,11 +89,24 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+if [[ -n "$PR_BODY_FILE" ]]; then
+    if [[ -n "$PR_BODY" ]]; then
+        echo "Error: pass --pr-body or --pr-body-file, not both" >&2
+        exit 1
+    fi
+    if [[ ! -s "$PR_BODY_FILE" ]]; then
+        echo "Error: --pr-body-file is missing or empty: $PR_BODY_FILE" >&2
+        exit 1
+    fi
+    PR_BODY=$(cat "$PR_BODY_FILE")
+fi
+
 REQUIRED=(COMMIT_MSG)
 [[ "$COMMIT_ONLY" -eq 1 ]] || REQUIRED+=(PR_TITLE PR_BODY)
 for VAR in "${REQUIRED[@]}"; do
     if [[ -z "${!VAR}" ]]; then
         FLAG=$(echo "$VAR" | tr '[:upper:]_' '[:lower:]-')
+        [[ "$FLAG" != pr-body ]] || FLAG="pr-body-file (or --pr-body)"
         echo "Error: --${FLAG} is required" >&2
         exit 1
     fi
