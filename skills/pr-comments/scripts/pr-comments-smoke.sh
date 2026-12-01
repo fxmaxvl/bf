@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Smoke test for fetch-pr-comments.sh and wait-for-review.sh against a stub `gh` on PATH.
+# Smoke test for fetch-pr-comments.sh, wait-for-review.sh and the plan check in post-replies.sh, against a
+# stub `gh` on PATH.
 #
 # Usage: pr-comments-smoke.sh
 # Output: one PASS/FAIL line per case; exit 0 when every case passes, 1 otherwise.
@@ -106,5 +107,8 @@ eq "wait --head --bot <bot that reviewed head> -> review_landed" "$(field .statu
 
 out=$(bash "$wait" "$url" --bot bot)
 eq "wait --bot without --head -> bad_args" "$(field .error "$out")" bad_args
+
+: > "$tmp/empty-plan.json"
+eq "post-replies refuses an empty plan file" "$(bash "$here/post-replies.sh" "$tmp/empty-plan.json" 125 --dry-run | jq -r .error)" bad_plan
 
 [ "$fails" -eq 0 ]

@@ -22,6 +22,7 @@
 #   3  unavailable: disabled, no key, non-2xx, timeout, or malformed reply.
 #      Reason goes to stderr. THIS IS THE FALLBACK SIGNAL.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../../../hooks/jq-lib.sh"
 
 CONFIG="$HOME/.bf/config.json"
 TIMEOUT=20
@@ -57,13 +58,13 @@ KEY="${!KEY_ENV:-}"
 MODEL=$(jq -r '.typesafe.model // "jev-latest"' "$CONFIG" 2>/dev/null)
 
 # ---- build request ----------------------------------------------------------
-jq -se 'length == 1 and (.[0] | .)' "$QFILE" >/dev/null 2>&1 || off "--questions is not valid JSON"
+jq_true '.' "$QFILE" || off "--questions is not valid JSON"
 
 if [ -n "$SFILE" ]; then
   [ -f "$SFILE" ] || off "--state file not found: $SFILE"
   # A state file is usually JSON, but a plain-text dump is legitimate state too:
   # send it as a JSON string rather than making every caller pre-encode it.
-  if jq -se 'length == 1 and (.[0] | .)' "$SFILE" >/dev/null 2>&1; then
+  if jq_true '.' "$SFILE"; then
     STATE_ARG=(--slurpfile st "$SFILE")
     STATE_EXPR='$st[0]'
   else
@@ -98,5 +99,5 @@ case "$CODE" in
   *)  off "HTTP $CODE from api.typesafe.ai" ;;
 esac
 
-jq -se 'length == 1 and (.[0] | .answers)' "$BODY" >/dev/null 2>&1 || off "reply carried no answers"
+jq_true '.answers' "$BODY" || off "reply carried no answers"
 jq -c '.answers' "$BODY"

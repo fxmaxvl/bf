@@ -4,6 +4,7 @@
 # Usage: essence-smoke.sh
 # Contract: exits 0 when every case passes, 1 otherwise; prints one PASS/FAIL line per case.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../../../hooks/jq-lib.sh"
 
 here=$(cd "$(dirname "$0")" && pwd)
 init="$here/essence-init.sh"
@@ -17,7 +18,7 @@ fail=0
 check() { # name, condition-exit-status
   if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi
 }
-q() { jq -se "length == 1 and (.[0] | $2)" <<< "$1" >/dev/null; echo $?; }
+q() { jq_true "$2" <<< "$1"; echo $?; }
 
 mkdir -p "$tmp/r" && cd "$tmp/r" && git init -q -b main .
 printf '# My PRD\n\n## Goals\n- one\n' > "My PRD.md"
@@ -140,5 +141,7 @@ out=$(ledger '{"budget":3,"intent":"x","candidates":[{"id":"C1","claim":"a","loc
 check "a non-negotiable does not excuse cutting every direction" "$(errs 'no vital direction kept')"
 printf 'not json' > "$tmp/bad.json"; out=$(bash "$check_ledger" "$tmp/bad.json")
 check "unreadable ledger is an error" "$(q "$out" '.error == "bad_json"')"
+: > "$tmp/empty.json"; out=$(bash "$check_ledger" "$tmp/empty.json")
+check "an empty ledger file is an error" "$(q "$out" '.error == "bad_json"')"
 
 exit $fail

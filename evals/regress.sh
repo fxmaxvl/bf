@@ -37,6 +37,7 @@ for _key in $CONF_KEYS; do
 done
 unset _key
 REGRESS_BASE=${REGRESS_BASE:-origin/main}
+source "$(dirname "${BASH_SOURCE[0]}")/../hooks/jq-lib.sh"
 
 die() {
   echo "regress: $*" >&2
@@ -555,7 +556,7 @@ run_and_score() {
     if [ "$rc" -eq 2 ]; then fail_closed "claude plugin eval ended with a partial run"; else fail_closed "claude plugin eval exited with status $rc"; fi
     return 1
   fi
-  if ! jq -se 'length == 1 and (.[0] | .)' "$result" >/dev/null 2>&1; then
+  if ! jq_true '.' "$result"; then
     fail_closed "claude plugin eval wrote no readable result"
     return 1
   fi
@@ -596,14 +597,14 @@ BL_JSON=""
 # in the main shell.
 bl_load() {
   BL_JSON=$(read_at "$1" evals/baseline.json) || BL_JSON=""
-  if [ -n "$BL_JSON" ] && ! printf '%s' "$BL_JSON" | jq -se 'length == 1 and (.[0] | .)' >/dev/null 2>&1; then
+  if [ -n "$BL_JSON" ] && ! printf '%s' "$BL_JSON" | jq_true '.'; then
     die "evals/baseline.json at $1 is not valid JSON"
   fi
   # Every reader below assumes this shape. A baseline of another shape would read as no baseline
   # or as a score of 0, so it stops the run.
-  if [ -n "$BL_JSON" ] && ! printf '%s' "$BL_JSON" | jq -se 'length == 1 and (.[0] |
+  if [ -n "$BL_JSON" ] && ! printf '%s' "$BL_JSON" | jq_true '
     (.cases | type == "object")
-    and ([.cases[] | type == "object" and (.tree | type == "string") and (.score | type == "number")] | all))' >/dev/null 2>&1; then
+    and ([.cases[] | type == "object" and (.tree | type == "string") and (.score | type == "number")] | all)'; then
     die "evals/baseline.json at $1 has a malformed cases section. Each case needs a tree and a score."
   fi
   return 0

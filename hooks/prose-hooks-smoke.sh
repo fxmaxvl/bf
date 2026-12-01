@@ -4,6 +4,7 @@
 # Usage: prose-hooks-smoke.sh
 # Output: one PASS or FAIL line per case. Exit 0 when every case passes, 1 otherwise.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/jq-lib.sh"
 
 hooks=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 tmp=$(mktemp -d) && [ -n "$tmp" ] && tmp=$(cd "$tmp" && pwd -P) || { echo "ABORT: cannot create a temp directory" >&2; exit 2; }
@@ -47,6 +48,8 @@ hook prose-session-start.sh "$(input "$plain")"
 eq "session start plugin items" "$(jq -r .hookSpecificOutput.additionalContext <<<"$out" | grep -c '^[1-8]\. ')" 8
 hook prose-session-start.sh "not json"
 eq "bad json output" "$out" ""; eq "bad json exit" "$rc" 0
+hook prose-session-start.sh ""
+eq "empty input output" "$out" ""; eq "empty input exit" "$rc" 0
 hook prose-session-start.sh "$(input "$gone")"
 eq "no lint result output" "$out" ""; eq "no lint result exit" "$rc" 0
 
@@ -262,7 +265,7 @@ eq "subagent no lint result output" "$out" ""; eq "subagent no lint result exit"
 
 
 cfg=$hooks/hooks.json
-eq "hooks.json parses" "$(jq -se 'length == 1 and (.[0] | .)' "$cfg" >/dev/null 2>&1 && echo yes)" yes
+eq "hooks.json parses" "$(jq_true '.' "$cfg" && echo yes)" yes
 eq "hooks.json events" "$(jq -r '.hooks | keys | join(",")' "$cfg")" "PostToolUse,PreToolUse,SessionStart,Stop,SubagentStop,UserPromptSubmit"
 eq "hooks.json timeouts" "$(jq -r '[.hooks[][].hooks[] | select(.command | test("hooks/prose-")) | .timeout] | unique | join(",")' "$cfg")" 5
 eq "hooks.json matchers" "$(jq -r '[(.hooks.SessionStart[] | select(.matcher == "compact") | .matcher), .hooks.PostToolUse[0].matcher, .hooks.PreToolUse[0].matcher, (.hooks.Stop[0] | has("matcher")), (.hooks.SubagentStop[0] | has("matcher"))] | join(",")' "$cfg")" "compact,Write|Edit,Bash,false,false"

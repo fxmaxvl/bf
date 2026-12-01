@@ -11,6 +11,7 @@ _prose_hooks_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 _prose_lint_script=$_prose_hooks_dir/../skills/plain/scripts/prose-lint.sh
 
 source "$_prose_hooks_dir/dir-guard.sh"
+source "$_prose_hooks_dir/jq-lib.sh"
 
 prose_off() { [ "${BF_PROSE_HOOK:-}" = off ]; }
 
@@ -18,7 +19,7 @@ prose_off() { [ "${BF_PROSE_HOOK:-}" = off ]; }
 prose_read_raw() { PROSE_INPUT=$(cat); }
 
 # Input that is not JSON, or a missing jq, ends the hook with exit 0.
-prose_validate_input() { printf '%s' "$PROSE_INPUT" | jq -se 'length == 1 and (.[0] | .)' >/dev/null 2>&1 || exit 0; }
+prose_validate_input() { printf '%s' "$PROSE_INPUT" | jq_true '.' || exit 0; }
 
 prose_read_input() {
   prose_read_raw

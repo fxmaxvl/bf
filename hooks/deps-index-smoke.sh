@@ -5,6 +5,7 @@
 # Usage: deps-index-smoke.sh
 # Output: one PASS or FAIL line per case. Exit 0 when every case passes, 1 otherwise.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/jq-lib.sh"
 
 main() {
   script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/deps-index.sh"
@@ -295,7 +296,7 @@ EOF
   eq "file deleted in the work tree: build exits 0" "$rc" 0
   eq "file deleted in the work tree: entry dropped" "$(deps_of sub/package.json)" missing
   eq "file deleted in the work tree: other entry kept" "$(deps_of package.json)" "false a=1"
-  eq "index parses with jq" "$(jq -se 'length == 1 and (.[0] | .schema == 1)' "$repo/.bf/cache/deps.json" >/dev/null 2>&1 && echo yes)" yes
+  eq "index parses with jq" "$(jq_true '.schema == 1' "$repo/.bf/cache/deps.json" && echo yes)" yes
   eq "no temp file remains" "$(ls "$repo/.bf/cache" | grep -c 'deps.json.tmp')" 0
   eq "cache .gitignore holds *" "$(cat "$repo/.bf/cache/.gitignore")" '*'
   eq "no work dir remains after a build" "$(ls -A "$repo/.bf/cache" | grep -c 'deps[.]work')" 0

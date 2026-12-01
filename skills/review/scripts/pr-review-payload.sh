@@ -17,13 +17,14 @@
 # other finding is listed in the review body.
 # Errors: {"error":...,"detail":...} + exit 1 — usage, jq_missing, no_findings, no_diff, bad_event.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../../../hooks/jq-lib.sh"
 
 die() { printf '{"error":"%s","detail":"%s"}\n' "$1" "${2:-}"; exit 1; }
 
 command -v jq >/dev/null 2>&1 || die jq_missing "jq not installed"
 [ $# -eq 4 ] || die usage "pr-review-payload.sh <findings.json> <diff_file> <commit_sha> <COMMENT|REQUEST_CHANGES>"
 findings=$1; diff_file=$2; sha=$3; event=$4
-jq -se 'length == 1 and (.[0] | type == "array")' "$findings" >/dev/null 2>&1 || die no_findings "findings must be a JSON array: $findings"
+jq_true 'type == "array"' "$findings" || die no_findings "findings must be a JSON array: $findings"
 [ -f "$diff_file" ] || die no_diff "diff file not found: $diff_file"
 case "$event" in COMMENT|REQUEST_CHANGES) ;; *) die bad_event "event must be COMMENT or REQUEST_CHANGES" ;; esac
 

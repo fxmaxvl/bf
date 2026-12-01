@@ -10,6 +10,7 @@
 #   the project root (its .bf/ artifacts), read-only lets it write nothing. Neither has network, so gh and
 #   remote git calls fail.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../../../hooks/jq-lib.sh"
 
 [ $# -eq 2 ] || { echo "usage: codex.sh <bundle_dir> <project_root>" >&2; exit 2; }
 bundle=$1; root=$2
@@ -17,8 +18,8 @@ command -v codex >/dev/null || { echo "codex CLI not found on PATH" >&2; exit 12
 [ -f "$bundle/prompt.md" ] || { echo "$bundle/prompt.md is missing" >&2; exit 2; }
 # Exported so the agent can run the skill's `bash "${CLAUDE_PLUGIN_ROOT}/..."` lines as written. An empty
 # value would point those lines at /skills/..., so a manifest without one stops the run here.
-# The emptiness test is needed too: jq 1.6 -e exits 0 and prints nothing on an empty manifest.
-plugin_root=$(jq -er '.plugin_root | strings' "$bundle/manifest.json" 2>/dev/null) && [ -n "$plugin_root" ] \
+# jq_one refuses an empty or broken manifest. The emptiness test catches "plugin_root": "" and a missing key.
+plugin_root=$(jq_one '.plugin_root | strings' "$bundle/manifest.json") && [ -n "$plugin_root" ] \
   || { echo "$bundle/manifest.json is missing or has no plugin_root" >&2; exit 2; }
 sandbox=$(jq -r '.sandbox // "workspace-write"' "$bundle/manifest.json")
 case "$sandbox" in read-only|workspace-write) ;; *) echo "$bundle/manifest.json has sandbox '$sandbox'" >&2; exit 2 ;; esac
