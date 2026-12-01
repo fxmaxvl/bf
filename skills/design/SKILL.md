@@ -219,12 +219,12 @@ Print banner: `── bf:design | Handoff ────────────�
    a. Ask a **separate** one-question prompt (inline, wait for response):
       ```
       Full mode or quick mode?
-        - full  = brainstorm + review-design + research + plan + execute + verify + audit + review-impl + finalize
-        - quick = refine + research + plan + execute + verify + audit + review-impl + finalize (no brainstorm, no review-design)
+        - full  = every bf:feature phase, from brainstorm and design review to the PR
+        - quick = the same, but a short Q&A replaces brainstorm and design review
       ```
-      Accept "full" or "quick" (case-insensitive).
+      Accept "full" or "quick" (case-insensitive). The Phase Flow in `skills/feature/SKILL.md` owns the phase list of each mode, so the menu names only the difference.
 
-   b. Construct the feature args string:
+   b. Construct the feature args string. The last line is the handoff line that `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/doc-handoff.md` defines:
       ```
       <original idea text>
 

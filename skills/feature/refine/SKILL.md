@@ -12,7 +12,7 @@ Ask the user 2-5 focused questions to clarify scope and approach for a small cha
 
 ## Doc-sourced ideas
 
-`bf:design` and `bf:gather` hand off with a `(Design doc: <path>)` or `(Requirements doc: <path>)` line at the end of the idea. When the idea has such a line, read that file before the first question. Treat what it settles as answered and ask only about gaps or conflicts in it. When the file is missing, say so and ask the user for the content (one question).
+When the idea ends with a `(Design doc: <path>)` or `(Requirements doc: <path>)` line, read `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/doc-handoff.md` and follow it before the first question.
 
 ## Questions to ask
 

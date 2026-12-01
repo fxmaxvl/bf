@@ -173,7 +173,7 @@ Print banner: `── bf:gather | Output ─────────────
    - POC scope status
 
 4. Ask: "Do you want to continue in `/bf:feature` (with this doc as the spec) or `/bf:design` (to write a system-design doc)?"
-   - **bf:feature** → invoke `Skill("bf:feature", args="<feature name>\n\n(Requirements doc: <absolute path>)")`.
+   - **bf:feature** → invoke `Skill("bf:feature", args="<feature name>\n\n(Requirements doc: <absolute path>)")`. The last line is the handoff line that `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/doc-handoff.md` defines.
    - **bf:design** → invoke `Skill("bf:design", args="<feature name>\n\n(Requirements doc: <absolute path>)")`.
    - **Neither / not yet** → end session, print the absolute path.
 
