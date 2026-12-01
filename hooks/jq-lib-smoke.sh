@@ -3,7 +3,7 @@
 #
 # Usage: jq-lib-smoke.sh
 # Output: one PASS/FAIL line per case; exit 0 when every case passes, 1 otherwise.
-# The empty-input cases fail on jq 1.8 for the old `jq -e` form too. Run this with a jq 1.6 binary first
+# The empty-input cases fail on jq 1.8 for a bare `jq -e` check too. Run this with a jq 1.6 binary first
 # on PATH to see them tell the two forms apart (skills/SMOKE-TESTS.md).
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -26,6 +26,8 @@ t=$(mktemp) && : > "$t"
 eq "jq_true: reads an empty file and fails" "$(yn jq_true '.' "$t")" no
 printf '{"a":1}' > "$t"
 eq "jq_true: reads a file" "$(yn jq_true '.a == 1' "$t")" yes
+eq "jq_true: a filter that does not compile prints jq's error" "$(printf '{}' | jq_true '.a ==' 2>&1 >/dev/null | grep -c 'compile')" 1
+eq "jq_true: a false check prints nothing on stderr" "$(printf '{}' | jq_true '.a == 1' 2>&1)" ""
 rm -f "$t"
 
 eq "jq_one: prints the raw value" "$(printf '{"p":"hi"}' | jq_one '.p')" hi

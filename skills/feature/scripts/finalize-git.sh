@@ -14,8 +14,8 @@
 #     [--jira-url <url>]
 #
 # --pr-body-file names a file that holds the PR body. Write it with the Write tool, so no shell parses the
-# text: backticks and a line that matches a heredoc terminator stay literal. --pr-body "<text>" still works,
-# but takes the body as one shell argument. Pass one of the two, not both.
+# text: backticks and a line that matches a heredoc terminator stay literal. --pr-body "<text>" passes the
+# body as one shell argument instead. Pass one of the two, not both.
 #
 # Stages tracked edits and deletions anywhere in the repo, the untracked files named with --add,
 # and .bf/conventions/. --baseline names the NUL-delimited list of files that were untracked when
