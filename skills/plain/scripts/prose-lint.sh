@@ -141,6 +141,8 @@ st_hard() {
   eq "TL;DR is not a semicolon" "$rc" 0; eq "TL;DR count" "$(jf .hard.semicolon)" 0
   lint_text 'See the TL;DR; then stop. NOTL;DR here.' --rules "$full" --format json
   eq "semicolon beside TL;DR still counts" "$(jf .hard.semicolon)" 2
+  lint_text 'TL;DR TL;DR/TL;DR, tl;dr' --rules "$full" --format json
+  eq "adjacent TL;DR tokens" "$(jf .hard.semicolon)" 0
   lint_text $'| a | b; c |\n|---|---|' --rules "$full" --format json
   eq "table row counts" "$(jf .hard.semicolon)" 1
   lint_text "> quoted; text" --rules "$full" --format json
@@ -510,7 +512,9 @@ strip_nonprose() {
   # A name needs two or more characters, so AT&T; and R&D; keep their semicolons.
   sed -E 's/(&(#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+));/\1/g' "$stripped" > "$work/entities" && mv "$work/entities" "$stripped" || true
   # TL;DR is one token, and the bf:research report template requires a "## TL;DR" heading.
-  sed -E 's/(^|[^A-Za-z])([Tt][Ll]);([Dd][Rr])([^A-Za-z]|$)/\1\2\3\4/g' "$stripped" > "$work/tldr" && mv "$work/tldr" "$stripped" || true
+  # Each match uses up the separator after it, so a second pass catches the token right after one.
+  tldr='s/(^|[^A-Za-z])([Tt][Ll]);([Dd][Rr])([^A-Za-z]|$)/\1\2\3\4/g'
+  sed -E -e "$tldr" -e "$tldr" "$stripped" > "$work/tldr" && mv "$work/tldr" "$stripped" || true
 
   # The soft markers read Markdown shape, so they get a copy without code fences or comment markers.
   # The hard markers keep reading the copy above: the pre-bash hook counts a fenced em dash in a commit body.
