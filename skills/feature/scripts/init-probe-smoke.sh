@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for init-probe.sh's state_matches against a throwaway repo with a fixture state.
+# Smoke test for init-probe.sh's state_matches and base_ref against throwaway repos.
 #
 # Usage: init-probe-smoke.sh
 # Output: one PASS/FAIL line per case; exit 0 when every case passes, 1 otherwise.
