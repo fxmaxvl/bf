@@ -38,4 +38,15 @@ eq "other gh issue" "$(probe 'GH-ISSUE:8 Token refresh fails')" False
 echo '{"mode":"quick"}' > "$repo/.bf/sessions/build-state.json"
 eq "state missing read keys, empty args" "$(probe '')" False
 
+base_ref() { (cd "$1" && printf '' | bash "$dir/init-probe.sh" | python3 -c 'import json,sys; print(json.load(sys.stdin)["base_ref"])'); }
+g() { git -C "$1" -c user.name=t -c user.email=t@t "${@:2}"; }
+git init -q --bare -b main "$tmp/remote.git"
+git clone -q "$tmp/remote.git" "$tmp/local" 2>/dev/null
+g "$tmp/local" commit -q --allow-empty -m one && g "$tmp/local" push -q origin HEAD:main 2>/dev/null
+git clone -q "$tmp/remote.git" "$tmp/other" 2>/dev/null
+g "$tmp/other" commit -q --allow-empty -m two && g "$tmp/other" push -q origin HEAD:main 2>/dev/null
+git -C "$tmp/local" fetch -q origin
+eq "local main behind origin -> base_ref is origin/main" "$(base_ref "$tmp/local")" origin/main
+eq "no origin -> base_ref is the local main" "$(base_ref "$repo")" main
+
 [ "$fails" -eq 0 ]

@@ -44,6 +44,14 @@ def main_branch(root):
         return r.stdout.strip().split('/')[-1]
     return 'main'
 
+# A local main behind its remote puts unrelated upstream commits into every <base>...HEAD diff.
+def base_ref(root, main):
+    r = subprocess.run(
+        ['git', 'show-ref', '--verify', f'refs/remotes/origin/{main}'],
+        capture_output=True, cwd=root
+    )
+    return f'origin/{main}' if r.returncode == 0 else main
+
 def parse_args(raw):
     s = raw
 
@@ -110,6 +118,7 @@ print(json.dumps({
     'current_branch': cur,
     'main_branch':    main,
     'is_main':        cur == main,
+    'base_ref':       base_ref(root, main),
     'has_state':      os.path.exists(state_path),
     'state_matches':  state_matches(),
     'project_root':   root,
