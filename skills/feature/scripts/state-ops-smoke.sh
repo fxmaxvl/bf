@@ -96,6 +96,9 @@ for s in '{}' '{"mode":"quick"}'; do
     moved=$(archive)
     eq "archive moves $s aside" "$(cat "$moved"):$([ -e "$repo/.bf/sessions/build-state.json" ] && echo left || echo moved)" "$s:moved"
 done
+rc=0; gone=$(cd "$repo" && bash "$script" --archive 2>"$tmp/archive-err") || rc=$?
+eq "archive with no state exits 0 and prints no path" "$rc:$gone" "0:"
+eq "archive with no state says so on stderr" "$(grep -c 'nothing to archive' "$tmp/archive-err")" 1
 
 co=$tmp/commit-only
 mkdir -p "$co" && git -C "$co" init -q

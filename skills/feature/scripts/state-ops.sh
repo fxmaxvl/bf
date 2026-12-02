@@ -8,7 +8,7 @@
 #                     [--mode quick|full] \
 #                     [--jira-key PROJ-123 --jira-url <url>] \
 #                     [--gh-issue 42]          # init: create build-state.json, output paths JSON
-#   bash state-ops.sh --archive                # move build-state.json and its run's files to .bf/sessions/archive/, print the new state path
+#   bash state-ops.sh --archive                # move build-state.json and its run's files to .bf/sessions/archive/, print the new state path (nothing when no state exists)
 #
 # --init also writes paths.untracked_baseline: the untracked files outside .bf/ at session start,
 # NUL-delimited. finalize-git.sh --baseline reads it to tell files the session created from strays.
@@ -168,9 +168,10 @@ state_path = os.path.join(root, '.bf', 'sessions', 'build-state.json')
 
 # ── Archive mode ───────────────────────────────────────────────────────────
 if args and args[0] == '--archive':
+    # Another session can clean up the state between the probe and this call. The goal holds either way.
     if not os.path.exists(state_path):
-        print(f"Error: build-state.json not found at {state_path}", file=sys.stderr)
-        sys.exit(1)
+        print(f"Note: no build-state.json at {state_path}, nothing to archive.", file=sys.stderr)
+        sys.exit(0)
     state = load_state()
     sdir = os.path.dirname(state_path)
     adir = os.path.join(sdir, 'archive')
