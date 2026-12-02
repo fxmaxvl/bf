@@ -51,7 +51,7 @@ Write `$ARGUMENTS` to `<working directory>/.bf/tmp/micro-args.txt` with the Writ
 bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/init-probe.sh" < "<working directory>/.bf/tmp/micro-args.txt"
 ```
 
-Keep its JSON for Phase 0. Micro reads `project_root`, `has_state`, `gh_issue`, `jira_key`, `jira_url`, `idea`, `current_branch`, `main_branch` and `is_main`. It ignores `quick` and `state_matches`, which describe feature runs.
+Keep its JSON for Phase 0. Micro reads `project_root`, `has_state`, `gh_issue`, `jira_key`, `jira_url`, `idea`, `current_branch`, `main_branch` and `is_main`. It ignores `quick` and `state_matches`, which describe feature runs, and `base_ref`, because micro never diffs against the base branch.
 
 If `has_state` is `true`:
 - Run `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh"` to load state
@@ -68,7 +68,7 @@ Print banner: `── bf:micro | Init ──────────────
 Use the `init-probe.sh` output from On Invocation (do **not** re-run it).
 
 1. **GitHub issue**: if `gh_issue` is not null: set `github_issue.enabled=true`, use `gh-<gh_issue>-<short-description>` as slug.
-2. **Jira ticket**: if `jira_key` is not null: invoke the `jira` skill to verify MCP tools are available (stop if not), transition to "In Progress", use `<jira_key>-<short-description>` as slug.
+2. **Jira ticket**: if `jira_key` is not null (the probe detects only Atlassian Cloud URLs, `https://<site>.atlassian.net/browse/<KEY>`. Any other Jira link stays in `idea`): invoke the `jira` skill to verify MCP tools are available (stop if not), transition to "In Progress", use `<jira_key>-<short-description>` as slug.
 3. If neither: derive a short kebab-case slug from `idea` (e.g., "split processOrder method" → "split-process-order").
 4. **Branch selection**:
    - If `is_main` is `true`: create and checkout `feat/<slug>`.
