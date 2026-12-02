@@ -45,30 +45,34 @@ init → [clarify if needed] → execute → verify → [complexity guard → re
 
 ## On Invocation
 
-Check for existing state:
+Write `$ARGUMENTS` to `<working directory>/.bf/tmp/micro-args.txt` with the Write tool (see **Script Input** in `plugin-main.md`), then probe the arguments and git state in one call:
 
 ```bash
-git rev-parse --show-toplevel
+bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/init-probe.sh" < "<working directory>/.bf/tmp/micro-args.txt"
 ```
 
-If `.bf/sessions/build-state.json` exists at the git root:
+Keep its JSON for Phase 0. Micro reads `project_root`, `has_state`, `gh_issue`, `jira_key`, `jira_url`, `idea`, `current_branch`, `main_branch` and `is_main`. It ignores `quick` and `state_matches`, which describe feature runs.
+
+If `has_state` is `true`:
 - Run `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh"` to load state
 - If `phase_status` is `"awaiting_approval"` and `phase` is `"finalize"`: ask the finalize gate question again (Finalize step 2), and save its answer the same way.
 - If `phase_status` is `"awaiting_approval"` in any other phase: ask "Paused before [current phase]. Ready to proceed?" If yes, set `phase_status=in_progress` and continue. If no, exit.
 - Otherwise: resume the current phase
 
-If not found: start from Phase 0.
+If `has_state` is `false`: start from Phase 0.
 
 ## Phase 0 — Init
 
 Print banner: `── bf:micro | Init ───────────────────────────────`
 
-1. **Detect GitHub issue**: Check if `$ARGUMENTS` contains `GH-ISSUE:<number>`. If yes: extract the number, set `github_issue.enabled=true`, use `gh-<number>-<short-description>` as slug.
-2. **Detect Jira ticket**: Check if `$ARGUMENTS` contains a Jira ticket URL. If yes: extract the ticket key, invoke the `jira` skill to verify MCP tools are available (stop if not), transition to "In Progress", use `<ticket-key>-<short-description>` as slug.
-3. If neither: derive a short kebab-case slug from the instruction (e.g., "split processOrder method" → "split-process-order").
+Use the `init-probe.sh` output from On Invocation (do **not** re-run it).
+
+1. **GitHub issue**: if `gh_issue` is not null: set `github_issue.enabled=true`, use `gh-<gh_issue>-<short-description>` as slug.
+2. **Jira ticket**: if `jira_key` is not null: invoke the `jira` skill to verify MCP tools are available (stop if not), transition to "In Progress", use `<jira_key>-<short-description>` as slug.
+3. If neither: derive a short kebab-case slug from `idea` (e.g., "split processOrder method" → "split-process-order").
 4. **Branch selection**:
-   - If on `master` (or the repo's main branch): create and checkout `feat/<slug>` from master.
-   - If on a non-master branch: ask "You're on `<branch>`. Continue here or create a new branch `feat/<slug>` from master?" — act on the answer.
+   - If `is_main` is `true`: create and checkout `feat/<slug>`.
+   - If `is_main` is `false`: ask "You're on `<current_branch>`. Continue here or create a new branch `feat/<slug>` from `<main_branch>`?" — act on the answer.
    - **Targets in other repos** (files to change live outside the session repo): skip both bullets above — the session repo stays untouched. Per target repo, under one `mktemp -d` scratch dir: if a local checkout exists, `git -C <source> fetch origin`, then, if `git -C <source> rev-parse --verify -q origin/HEAD` fails, `git -C <source> remote set-head origin -a` (if that fails too, `remote set-head origin <name>` with `<name>` from `gh repo view <owner/repo> --json defaultBranchRef -q .defaultBranchRef.name`), then `git -C <source> worktree add <scratch>/<repo> -b feat/<slug> origin/HEAD`. If that fails because `feat/<slug>` exists: when no `git -C <source> worktree list --porcelain` entry has `branch refs/heads/feat/<slug>` and `git -C <source> rev-list feat/<slug> --not --remotes` is empty and `git -C <source> ls-remote --exit-code --heads origin feat/<slug>` finds no remote branch, `branch -D` it and retry; otherwise leave it and use the first free `feat/<slug>-<n>` (n=2, 3, ...), so no unpushed commit is lost or pulled into this PR. Without a local checkout: `gh repo clone <owner/repo> <scratch>/<repo>` and `git -C <scratch>/<repo> checkout -b feat/<slug>`. After step 5, write a `## Target Repos` block to `paths.session_log`, one line per repo: `<owner/repo> <checkout> <branch> [<source>]`. Later phases and resumes read it with `read-block.sh`.
 5. Initialize state:
    ```
