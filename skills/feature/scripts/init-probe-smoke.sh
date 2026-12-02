@@ -40,13 +40,17 @@ eq "state missing read keys, empty args" "$(probe '')" False
 
 base_ref() { (cd "$1" && printf '' | bash "$dir/init-probe.sh" | python3 -c 'import json,sys; print(json.load(sys.stdin)["base_ref"])'); }
 g() { git -C "$1" -c user.name=t -c user.email=t@t "${@:2}"; }
+git init -q -b main "$tmp/local"
+g "$tmp/local" commit -q --allow-empty -m one
+eq "no origin -> base_ref is the local main" "$(base_ref "$tmp/local")" main
 git init -q --bare -b main "$tmp/remote.git"
-git clone -q "$tmp/remote.git" "$tmp/local" 2>/dev/null
-g "$tmp/local" commit -q --allow-empty -m one && g "$tmp/local" push -q origin HEAD:main 2>/dev/null
-git clone -q "$tmp/remote.git" "$tmp/other" 2>/dev/null
-g "$tmp/other" commit -q --allow-empty -m two && g "$tmp/other" push -q origin HEAD:main 2>/dev/null
+git -C "$tmp/local" remote add origin "$tmp/remote.git"
+git -C "$tmp/local" push -q origin main
 git -C "$tmp/local" fetch -q origin
-eq "local main behind origin -> base_ref is origin/main" "$(base_ref "$tmp/local")" origin/main
-eq "no origin -> base_ref is the local main" "$(base_ref "$repo")" main
+eq "origin/main exists -> base_ref is origin/main" "$(base_ref "$tmp/local")" origin/main
+git -C "$tmp/local" push -q origin main:trunk
+git -C "$tmp/local" remote set-head origin trunk
+eq "origin/HEAD outranks a local main" "$(base_ref "$tmp/local")" origin/trunk
+eq "base_ref matches changed-packages.sh" "$(base_ref "$tmp/local")" "$(cd "$tmp/local" && bash "$dir/changed-packages.sh" | python3 -c 'import json,sys; print(json.load(sys.stdin)["base"])')"
 
 [ "$fails" -eq 0 ]

@@ -116,7 +116,7 @@ Quick mode skips **only** brainstorm and review-design. Every other phase — re
    - `jira_key` / `jira_url` — Jira ticket key and URL or `null`
    - `idea` — the clean idea text (all flags and markers stripped)
    - `current_branch`, `main_branch`, `is_main` — git branch state
-   - `base_ref` — the ref to diff against: `origin/<main_branch>` when that remote ref exists, else `main_branch`
+   - `base_ref` — the ref to diff against, from `changed-packages.sh --print-base` (the `origin/HEAD` target first, then `origin/main`, `origin/master`, `main`, `master`), so the spot-check and the gates use the same base
    - `has_state` — whether `build-state.json` already exists
    - `state_matches` — `false` when the state belongs to another run (different idea, issue, ticket or mode, or a non-feature mode); empty arguments always match
    - `project_root` — git repository root

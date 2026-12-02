@@ -4,8 +4,9 @@
 # The session start comes from the untracked baseline state-ops.sh names; without a build state
 # every untracked file counts. session-untracked.sh decides which untracked files count.
 # Outputs JSON.
-# Usage: bash changed-packages.sh [--base <branch>]
-#   --base   Branch to diff against (default: resolved from origin/HEAD, then main, then master)
+# Usage: bash changed-packages.sh [--base <branch>] [--print-base]
+#   --base        Branch to diff against (default: resolved from origin/HEAD, then main, then master)
+#   --print-base  Print only the resolved base ref and exit. init-probe.sh reads it, so both agree.
 
 set -euo pipefail
 
@@ -21,13 +22,17 @@ _resolve_base() {
   echo "master"
 }
 BASE="$(_resolve_base)"
+PRINT_BASE=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base) BASE="$2"; shift 2 ;;
+    --print-base) PRINT_BASE=1; shift ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
 done
+
+[[ "$PRINT_BASE" -eq 0 ]] || { echo "$BASE"; exit 0; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
