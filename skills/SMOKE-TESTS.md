@@ -5,7 +5,8 @@ each prints one PASS/FAIL line per case and exits non-zero on any failure. Run t
 `/bin/bash` (3.2) first on PATH as well, since that is what many users have. After a change to a jq
 filter, also run the smoke with a jq 1.6 binary first on PATH. jq 1.6 rejects syntax that 1.7 accepts
 (`{a: x + y}` without parentheses, keywords such as `label` as shorthand keys), and its `-e` exits 0
-on empty input.
+on empty input. So a script never tests JSON with a bare `jq -e`. It sources `hooks/jq-lib.sh` and calls
+`jq_true <filter>` for a check or `jq_one <filter>` for a read. Both fail on empty input on every jq version.
 
 | Smoke script | Covers |
 |---|---|
@@ -30,7 +31,8 @@ on empty input.
 | `skills/autopilot/hooks/autopilot-hooks-smoke.sh` | `stop.sh`, `user-prompt-cleanup.sh`, `session-start-cleanup.sh`, the helpers in `lib.sh` (sub-agents, teammates and background work, stop words, agent and scheduled turns, the lead session and its process, the second-session warning) |
 | `skills/essence/scripts/essence-smoke.sh` | `essence-init.sh`, `ledger-check.sh` |
 | `skills/cross-agent/scripts/cross-agent-smoke.sh` | `cross-agent-init.sh`, `cross-agent-assemble.sh`, `runners/codex.sh` (arguments kept verbatim from a file, the skill-name check and `<skill>/<sub-skill>` names, the `--read-only` sandbox passed to codex, the reference closure and the split reading list, `@sh`-quoted run commands, bad bundles refused, parallel inits, every error code named in SKILL.md, a missing `codex`) |
-| `skills/pr-comments/scripts/pr-comments-smoke.sh` | `fetch-pr-comments.sh`, `wait-for-review.sh` (argument parsing, `--all`, push time, `--head` and `--bot`, against a stub `gh`) |
+| `skills/pr-comments/scripts/pr-comments-smoke.sh` | `fetch-pr-comments.sh`, `wait-for-review.sh` (argument parsing, `--all`, push time, `--head` and `--bot`, against a stub `gh`), the plan check in `post-replies.sh` |
+| `hooks/jq-lib-smoke.sh` | `hooks/jq-lib.sh` (`jq_true` and `jq_one` on one document, on empty input, on trailing junk and on two documents), the empty-input check in `skills/research/scripts/tag-citations.sh` |
 | `hooks/remote-state-hook-smoke.sh` | `hooks/remote-state-pre-bash.sh` (which commands get the reminder, `BF_REMOTE_HOOK=off`, input that is not JSON, the `hooks.json` registration under PreToolUse Bash) |
 | `hooks/deps-index-smoke.sh` | `hooks/deps-index.sh` (each manifest parser, incremental rebuild, `read` freshness and path prefix filter, concurrent builds and the dead work dir sweep, `BF_DEPS_HOOK=off`, the background start, the `hooks.json` registration, and the manifest list agreeing with `conventions/reuse.md`) |
 | `hooks/skill-suggest-smoke.sh` | `hooks/skill-suggest-stop.sh` (the local guards, the transcript scan with its fixture, the catalog and its reason and trigger phrase rules, the TypeSafe exit codes and the hook faults that stay silent, the keyword fallback, the tip text, the per-session dedupe, the local log, the time bound, the banner prefix of every candidate skill, and the `hooks.json` registration). The cases sit in `main`, and each case runs in a fresh HOME with a TypeSafe stub, so a run never reaches the real log or the live API |

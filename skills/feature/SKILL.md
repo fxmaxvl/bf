@@ -442,14 +442,14 @@ Print banner: `── bf:feature | Finalize ────────────
 4. **Compose commit message and PR content** (reasoning — model writes this):
    - **Commit message:** `feat:` prefix with a concise description. Include issue/ticket if enabled (e.g., `feat(#12): address review concerns`, `feat(PROJ-123): address review concerns`).
    - **PR title:** short, imperative (≤70 chars)
-   - **PR body:** Read the `## Spec` block — `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/read-block.sh" <paths.session_log> --block "## Spec"` — and compose a short summary (2–3 sentences max) of what the feature does and why — no test descriptions, no minor change lists, no implementation details. Store it in a variable for use in the next step.
+   - **PR body:** Read the `## Spec` block — `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/read-block.sh" <paths.session_log> --block "## Spec"` — and compose a short summary (2–3 sentences max) of what the feature does and why — no test descriptions, no minor change lists, no implementation details. Keep it for the next step.
    - **Coverage note:** when the change adds logic with more than one outcome, name which branches were actually executed during verify and which were only reasoned about. Cheap-to-drive paths and paths needing conditions that do not exist in the repo right now are not the same claim, and the undriven one is where the first real-use defect lands. A body that says "verified" without that split overstates coverage. Omit the note entirely when the change has no branching behaviour of its own.
 5. **Run git finalize:**
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/finalize-git.sh" \
      --commit-msg "<commit message>" \
      --pr-title "<pr title>" \
-     --pr-body "<pr body text>" \
+     --pr-body-file <project_root>/.bf/tmp/pr-body.md \
      --baseline <paths.untracked_baseline> \
      [--commit-only]                          # only if state commit_only is true \
      [--add <path>]...                        # only on a rerun after exit 3 \
@@ -457,6 +457,7 @@ Print banner: `── bf:feature | Finalize ────────────
      [--closes-issue <github_issue.number>]   # only if github_issue.enabled \
      [--jira-url <jira.ticket_url>]           # only if jira.enabled
    ```
+   Write the PR body to `<project_root>/.bf/tmp/pr-body.md` with the Write tool first. Never put the body in the command: backticks in double quotes run as commands, and a body line that matches a heredoc terminator ends the heredoc.
    The script stages tracked edits, every untracked file made since the session started (anything not in `paths.untracked_baseline`), the `--add` files and `.bf/conventions/`. It commits if there are changes, pushes, creates the PR, and outputs the PR URL. When the branch already has an open PR, it keeps that PR's title and description, posts the body as a PR comment (once), and adds only a missing closing line for `--closes-issue` to the description.
    On exit 1, 3, 4, 5 or 6, read the header of `finalize-git.sh`, which owns each exit's meaning and recovery. Show the stderr, follow that recovery, then rerun. Under `/bf:autopilot`, rerun after exit 3 with `--leave-untracked`.
 6. **If `jira.enabled` is `true` and state `commit_only` is not `true`:**

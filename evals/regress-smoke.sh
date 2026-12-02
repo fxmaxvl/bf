@@ -514,6 +514,7 @@ install_hook() {
   mkdir -p "$CTX_REPO/.githooks"
   cp "$here/../.githooks/pre-push" "$CTX_REPO/.githooks/pre-push"
   cp "$REGRESS" "$here/regress.conf" "$CTX_REPO/evals/"
+  mkdir -p "$CTX_REPO/hooks" && cp "$here/../hooks/jq-lib.sh" "$CTX_REPO/hooks/"
   g add -A && g commit -qm hook && g push -q --no-verify origin main
   g config core.hooksPath .githooks
 }

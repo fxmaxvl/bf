@@ -4,6 +4,7 @@
 # Usage: remote-state-hook-smoke.sh
 # Output: one PASS or FAIL line per case. Exit 0 when every case passes, 1 otherwise.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/jq-lib.sh"
 
 hook="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/remote-state-pre-bash.sh"
 fails=0
@@ -11,8 +12,8 @@ fails=0
 run() { jq -cn --arg c "$1" '{tool_name:"Bash", tool_input:{command:$c}}' | env "${@:2}" bash "$hook"; }
 fires() {
   local out; out=$(run "$@")
-  if jq -e '.hookSpecificOutput.hookEventName == "PreToolUse" and (.hookSpecificOutput.additionalContext | test("git fetch"))
-            and (.hookSpecificOutput | has("permissionDecision") | not)' <<< "$out" >/dev/null 2>&1
+  if jq_true '.hookSpecificOutput.hookEventName == "PreToolUse" and (.hookSpecificOutput.additionalContext | test("git fetch"))
+            and (.hookSpecificOutput | has("permissionDecision") | not)' <<< "$out"
   then echo "PASS fires: $1"; else echo "FAIL fires: $1: got [$out]"; fails=$((fails+1)); fi
 }
 quiet() {

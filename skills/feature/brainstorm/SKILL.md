@@ -30,6 +30,10 @@ If `jira.enabled` is `true`, you will receive a pre-synthesized description buil
 
 If `github_issue.enabled` is `true`, you will receive the issue title and body as the description. This gives you a richer starting point — you may need fewer clarifying questions, but still ask if anything is ambiguous or underspecified.
 
+## Doc-sourced ideas
+
+When the idea ends with a `(Design doc: <path>)` or `(Requirements doc: <path>)` line, read `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/doc-handoff.md` and follow it before the first question.
+
 ## Knowing when to stop
 
 Stop asking questions when you have enough information to hand off to spec generation:

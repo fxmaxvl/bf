@@ -269,6 +269,23 @@ echo race >> top.txt
 GH_LOG="$tmp/gh.log" GH_LOOKUPS="$tmp/lookups" GH_PR_STATE_AFTER=OPEN finalize
 eq "PR opened during the push -> commented, not created" "$(grep -c '^pr create' "$tmp/gh.log" || true) $(grep -c '^pr comment' "$tmp/gh.log" || true)" "0 1"
 
+# --pr-body-file: no shell parses the body, so a terminator line, backticks and $HOME stay literal.
+echo bf >> top.txt
+printf 'Run `touch %s/pwned` now.\nPRBODY\n$HOME stays literal.\n' "$tmp" > "$tmp/body.md"
+: > "$tmp/gh.log"
+rc=0; GH_LOG="$tmp/gh.log" bash "$script" --commit-msg "feat: x" --pr-title t --pr-body-file "$tmp/body.md" >/dev/null 2>"$tmp/err" || rc=$?
+eq "--pr-body-file -> PR created" "$rc $(grep -c '^pr create' "$tmp/gh.log" || true)" "0 1"
+eq "--pr-body-file -> body passed as written" "$(grep -c '^PRBODY$' "$tmp/gh.log") $(grep -cF 'Run `touch' "$tmp/gh.log") $(grep -cF '$HOME stays literal.' "$tmp/gh.log")" "1 1 1"
+eq "--pr-body-file -> nothing in the body ran" "$([ -e "$tmp/pwned" ] && echo ran || echo literal)" literal
+echo bf2 >> top.txt; before=$(head_sha)
+rc=0; bash "$script" --commit-msg "feat: x" --pr-title t --pr-body b --pr-body-file "$tmp/body.md" >/dev/null 2>"$tmp/err" || rc=$?
+eq "--pr-body with --pr-body-file -> exit 1, no commit" "$rc $(head_sha)" "1 $before"
+: > "$tmp/empty.md"
+rc=0; bash "$script" --commit-msg "feat: x" --pr-title t --pr-body-file "$tmp/empty.md" >/dev/null 2>"$tmp/err" || rc=$?
+eq "empty --pr-body-file -> exit 1, no commit" "$rc $(head_sha) $(grep -c 'missing or empty' "$tmp/err")" "1 $before 1"
+rc=0; bash "$script" --commit-msg "feat: x" --pr-title t --pr-body-file "$tmp/nope.md" >/dev/null 2>"$tmp/err" || rc=$?
+eq "missing --pr-body-file -> exit 1" "$rc" 1
+
 echo mc >> top.txt
 git checkout -q -b old-pr
 echo old > old.txt && git add old.txt && git commit -qm old

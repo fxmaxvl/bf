@@ -9,7 +9,7 @@ bf puts a fixed workflow between you and Claude. It clarifies the idea, writes a
 **The result:** less rework, fewer surprises in review, and a written record (spec, plan, todo list) that survives a context reset.
 
 **Three modes:**
-- **Full** (new features): brainstorm → spec → design review → plan → execute → verify → PR
+- **Full** (new features): brainstorm → spec → design review → research → plan → execute → verify → audit → review → PR
 - **Quick** (bug fixes and small changes): refine → research → plan → execute → verify → audit → review → PR
 - **Micro** (focused refactors): clarify only if needed, then execute with complexity and quality guards
 
@@ -71,8 +71,8 @@ silently.
 ```text
 /bf:research <topic>       cited Options + Recommendation report in .bf/research/
 /bf:consilium <question>   3-critic council settles the contested call the report surfaced
-/bf:feature <idea>         brainstorm → spec → review-design → plan → [you approve] → execute
-                           → verify → audit stack → review → commit, push, PR
+/bf:feature <idea>         brainstorm → spec → review-design → research → plan → [you approve]
+                           → execute → verify → audit stack → review → commit, push, PR
 /bf:walkthrough            tour the hunks that carried a decision, while you still remember why
 ```
 

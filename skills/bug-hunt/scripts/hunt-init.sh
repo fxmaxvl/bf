@@ -24,6 +24,7 @@
 # Errors: {"error":"<code>","detail":"..."} on stdout, exit 1. pr_not_checked_out adds "worktree_path", the
 #   directory --worktree would use.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../../../hooks/jq-lib.sh"
 
 LENSES="logic errors concurrency data security contracts flow"
 CAP=6
@@ -172,7 +173,7 @@ count=$(jq 'length' <<< "$files_json")
 # Advisory: a failed helper must not stop a hunt, so the key degrades to null.
 diff_path=$(jq -r '. // empty' <<< "$diff_file")
 profile_json=$(jq -r '.[]' <<< "$files_json" | HUNT_LENSES="$LENSES" bash "$here/profile.sh" "$diff_path" 2>/dev/null) || profile_json=null
-jq -e type <<< "$profile_json" >/dev/null 2>&1 || profile_json=null
+jq_true 'type' <<< "$profile_json" || profile_json=null
 
 stamp=$(date +%Y%m%d-%H%M%S)
 case "$mode" in

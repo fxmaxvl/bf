@@ -22,7 +22,7 @@ Write `$ARGUMENTS` exactly as given, with the Write tool, to `<working directory
 bash "${CLAUDE_PLUGIN_ROOT}/skills/autopilot/scripts/route.sh" < "<working directory>/.bf/tmp/autopilot-args.txt"
 ```
 
-Returns `{target_skill, target_args, routed_by, confidence}`. Use `target_skill` and `target_args` as given — do not re-split `$ARGUMENTS`. Keep the quoted heredoc: the arguments are user text, and passing them as a quoted argument lets a backtick or `"` in them run.
+Returns `{target_skill, target_args, routed_by, confidence}`. Use `target_skill` and `target_args` as given — do not re-split `$ARGUMENTS`.
 
 - `routed_by: exact` — the first word named a skill in the table below; `target_args` is the rest.
 - `routed_by: typesafe` — no skill was named and TypeSafe boosting picked one from the whole input (`target_args` is all of it). Only a confident pick lands here.

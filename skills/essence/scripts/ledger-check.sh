@@ -21,11 +21,12 @@
 #   {"error":"no_jq"|"not_found"|"bad_json"|"bad_ledger","detail":...} + exit 1 when the ledger
 #   cannot be checked at all.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../../../hooks/jq-lib.sh"
 
 command -v jq >/dev/null || { printf '{"error":"no_jq","detail":"jq is required"}\n'; exit 1; }
 die() { jq -cn --arg e "$1" --arg d "$2" '{error:$e,detail:$d}'; exit 1; }
 [ -f "${1-}" ] || die not_found "ledger file: ${1-<none>}"
-jq -e 'type == "object"' "$1" >/dev/null 2>&1 || die bad_json "$1 is not a JSON object"
+jq_true 'type == "object"' "$1" || die bad_json "$1 is not a JSON object"
 
 result=$(jq '
   def str: type == "string" and length > 0;
@@ -68,4 +69,4 @@ result=$(jq '
 ' "$1") || die bad_ledger "jq could not evaluate $1"
 
 printf '%s\n' "$result"
-jq -e .ok <<< "$result" >/dev/null
+jq_true '.ok' <<< "$result"

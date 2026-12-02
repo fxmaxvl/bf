@@ -12,6 +12,7 @@
 #   {action, enabled, api_key_env, key_present, model, config, smoke:{ran,ok,detail}}
 # Errors: {"error":"<code>","detail":"..."} + exit 1
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../../../hooks/jq-lib.sh"
 
 die() { printf '{"error":"%s","detail":"%s"}\n' "$1" "${2:-}"; exit 1; }
 
@@ -30,7 +31,7 @@ done
 case "$ACTION" in status|on|off) ;; *) die bad_args "action must be status, on or off" ;; esac
 
 CONFIG="$HOME/.bf/config.json"
-[ -f "$CONFIG" ] && ! jq -e . "$CONFIG" >/dev/null 2>&1 \
+[ -f "$CONFIG" ] && ! jq_true '.' "$CONFIG" \
   && die config_malformed "$CONFIG is not valid JSON -- fix or move it before enabling"
 
 # Existing values win over defaults, so `on` after a custom `--key-env` keeps it.
@@ -63,7 +64,7 @@ smoke() {
        instructions:"This message describes an infrastructure problem rather than a code defect."}}}')" \
     2>/dev/null) || { SMOKE_DETAIL="request failed or timed out"; rm -f "$body"; return; }
   case "$code" in
-    2*) if jq -e '.answers.is_infra.noul' "$body" >/dev/null 2>&1; then
+    2*) if jq_true '.answers.is_infra.noul' "$body"; then
           SMOKE_OK=true
           SMOKE_DETAIL="answered (model $(jq -r '.model // "unknown"' "$body"))"
         else SMOKE_DETAIL="HTTP 200 but no answer in the reply"; fi ;;

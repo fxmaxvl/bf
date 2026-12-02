@@ -22,6 +22,7 @@
 #   notes[] = human-readable lines about what was filtered and why
 # Errors: {"error":"<code>","detail":"..."} + exit 1
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../../../hooks/jq-lib.sh"
 
 die() { printf '{"error":"%s","detail":"%s"}\n' "$1" "${2:-}"; exit 1; }
 
@@ -89,7 +90,7 @@ query($owner:String!,$repo:String!,$num:Int!){
   esac
 }
 
-printf '%s' "$RAW" | jq -e '.data.repository.pullRequest' >/dev/null 2>&1 \
+printf '%s' "$RAW" | jq_true '.data.repository.pullRequest' \
   || die pr_not_found "no PR #$NUM in $OWNER/$REPO"
 
 # GraphQL has no push time (Commit.pushedDate is deprecated and null); the REST activity log has it.

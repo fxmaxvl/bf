@@ -177,6 +177,13 @@ After writing, print to the conversation:
 - The absolute report path
 - The TL;DR
 - The Recommendation
+- One line that offers the next step (for example `/bf:feature` to build the recommendation). Offer it, never take it.
+
+## After the Report
+
+A research run ends at the report. It never creates external resources: no repository, branch, PR, issue, project registration or deployment, and no scaffolded package. Only an explicit build request from the user starts that work, and then through the skill the user names or accepts.
+
+When the user replies to the report with something short or open to two readings, such as "ok", "go" or "sounds good", it could mean "explain more" or "build it". Ask one question that names both readings, for example: "Do you want more detail on option B, or should I start `/bf:feature` to build it?" Do not pick one.
 
 ## Embedded Mode
 
@@ -213,7 +220,7 @@ recommendation: <1 sentence>
 ## Workflow Position
 
 **Prev:** user question, `bf:gather` needing prior art, `bf:design` needing evidence.
-**Next:** `bf:feature` (implement), `bf:design` (system design), `bf:consilium` (decide with the gathered evidence).
+**Next:** `bf:feature` (implement), `bf:design` (system design), `bf:consilium` (decide with the gathered evidence). Each is offered, never started, unless the user asks for it (see **After the Report**).
 
 ## Edge Cases & Errors
 

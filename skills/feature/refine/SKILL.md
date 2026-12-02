@@ -10,6 +10,10 @@ Read `${CLAUDE_PLUGIN_ROOT}/conventions/plugin-main.md` first — it contains pl
 
 Ask the user 2-5 focused questions to clarify scope and approach for a small change. This is the quick-mode alternative to the full brainstorm — no spec is generated, the Q&A feeds directly into the plan phase.
 
+## Doc-sourced ideas
+
+When the idea ends with a `(Design doc: <path>)` or `(Requirements doc: <path>)` line, read `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/doc-handoff.md` and follow it before the first question.
+
 ## Questions to ask
 
 Ask questions one at a time, building on previous answers. A topic below may list two prompts — ask them in separate turns, never together. Focus on:

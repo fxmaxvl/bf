@@ -4,6 +4,7 @@
 # Usage: bug-hunt-smoke.sh
 # Contract: exits 0 when every case passes, 1 otherwise; prints one PASS/FAIL line per case.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../../../hooks/jq-lib.sh"
 
 here=$(cd "$(dirname "$0")" && pwd)
 init="$here/hunt-init.sh"
@@ -18,7 +19,7 @@ fail=0
 check() { # name, condition-exit-status
   if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi
 }
-q() { jq -e "$2" <<< "$1" >/dev/null; echo $?; }
+q() { jq_true "$2" <<< "$1"; echo $?; }
 same() { [ "$1" = "$2" ]; echo $?; }
 
 mkdir -p "$tmp/origin" && cd "$tmp/origin" && git init -q -b main . && git config user.email t@t && git config user.name t
@@ -110,7 +111,7 @@ check "profile: a signal in a test file only leaves the class at 0" "$(q "$out" 
 out=$(echo gone.js | HUNT_LENSES="logic errors" bash "$here/profile.sh" 2>&1)
 check "profile: a scope of deleted files gives zero counts and no stderr" "$(q "$out" '.scanned == 0 and .modules == 0 and .lenses == {"logic":0,"errors":0} and .suggestions == []')"
 # A copy of the plugin scripts without profile.sh makes the helper fail.
-mkdir -p "$tmp/plug/skills" && cp -R "$here/.." "$tmp/plug/skills/bug-hunt" && cp -R "$here/../../coherence" "$tmp/plug/skills/coherence"
+mkdir -p "$tmp/plug/skills" "$tmp/plug/hooks" && cp -R "$here/.." "$tmp/plug/skills/bug-hunt" && cp -R "$here/../../coherence" "$tmp/plug/skills/coherence" && cp "$here/../../../hooks/jq-lib.sh" "$tmp/plug/hooks/"
 rm "$tmp/plug/skills/bug-hunt/scripts/profile.sh"
 out=$(bash "$tmp/plug/skills/bug-hunt/scripts/hunt-init.sh" --repo)
 check "profile: a failing helper gives a null profile and the hunt goes on" "$(q "$out" '.profile == null and .mode == "repo" and .file_count == 2')"
@@ -220,6 +221,11 @@ check "pack: 8 directories fit in 6 batches, none dropped" "$(q "$p" '(.batches 
 check "pack: neighbouring directories merge first" "$(q "$p" '.batches[0].dirs == ["a","b"]')"
 p=$(bash "$findings" merge "$tmp/pack" 2)
 check "pack: cap is honoured" "$(q "$p" '(.batches | length) == 2')"
+mkdir -p "$tmp/emptyhunter/hunters"
+printf '{"hunter_id":"h1","lens":"logic","findings":[{"file":"a/x.js","line":1,"severity":"low","title":"t"}]}\n' > "$tmp/emptyhunter/hunters/h1.json"
+: > "$tmp/emptyhunter/hunters/h2.json"
+e=$(bash "$findings" merge "$tmp/emptyhunter")
+check "merge: an empty hunter file is invalid, not an empty finding list" "$(q "$e" '.invalid == ["h2"] and .counts.findings == 1')"
 
 b1=$(jq -r '.batches[] | select(.dirs | index("src")) | .id' <<< "$m")
 f1=$(jq -r '.findings[] | select(.line == 10) | .id' <<< "$m")
@@ -349,10 +355,13 @@ jq -nc --arg a "$pa" --arg b "$pb" '{groups:[{id:"G1",kind:"duplicate",title:"t"
 pa_out=$(bash "$findings" analyze "$pl")
 check "pipeline: merge, resolve and analyze compose; a duplicate folds out" "$(q "$pa_out" '.counts.groups == 1 and .counts.folded == 1 and ([.findings[] | select(.folded_into)] | length) == 1 and (.groups[0].folded | length) == 1')"
 check "pipeline: group severity is the max member severity (critical and high members)" "$(q "$pa_out" '.groups[0].severity == "critical"')"
-check "pipeline: analyzed.json is written and matches the output" "$(jq -e --argjson o "$pa_out" '. == $o' "$pl/analyzed.json" >/dev/null; echo $?)"
+check "pipeline: analyzed.json is written and matches the output" "$(jq_true '. == $o' --argjson o "$pa_out" "$pl/analyzed.json"; echo $?)"
 echo '{"groups":[],"links":[]}' > "$pl/analysis.json"
 pe=$(bash "$findings" analyze "$pl")
 check "pipeline: an empty analysis passes through with no groups or folds" "$(q "$pe" '.counts.groups == 0 and .counts.folded == 0 and .groups == [] and .links == [] and ([.findings[] | select(.group != null or .folded_into != null)] | length) == 0')"
+: > "$pl/analysis.json"
+pe=$(bash "$findings" analyze "$pl")
+check "pipeline: an empty analysis.json file is refused" "$(q "$pe" '.error == "invalid_analysis"')"
 
 check "timing: merge, resolve and analyze stamp script rows and per-file rows" "$(jq -se '[.[] | select(.by == "script") | .step] == ["merge","resolve","analyze","analyze"] and ([.[] | select(.step == "hunter") | .label] == ["h1","h2"]) and ([.[] | select(.step == "verifier")] | length) > 0' "$pl/timing.jsonl" >/dev/null; echo $?)"
 mk=$(bash "$findings" mark "$pl" report)

@@ -12,12 +12,13 @@
 # TypeSafe, the input comes back unchanged apart from the two null fields.
 
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../../../hooks/jq-lib.sh"
 
 CONFIDENT_TAG=0.8
 
 IN=$(cat)
 command -v jq >/dev/null 2>&1 || { printf '%s\n' "$IN"; exit 0; }
-printf '%s' "$IN" | jq -e 'type == "array"' >/dev/null 2>&1 \
+printf '%s' "$IN" | jq_true 'type == "array"' \
     || { echo "tag-citations.sh: stdin must be a JSON array" >&2; exit 2; }
 
 unchanged() { printf '%s' "$IN" | jq -c 'map(. + {judged_type: null, judged_confidence: null})'; exit 0; }
