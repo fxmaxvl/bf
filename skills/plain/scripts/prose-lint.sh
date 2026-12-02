@@ -137,6 +137,10 @@ st_hard() {
   eq "semicolon beside an entity still counts" "$(jf .hard.semicolon)" 2
   lint_text 'AT&T; then R&D; ok.' --rules "$full" --format json
   eq "a one-letter name after & is not an entity" "$(jf .hard.semicolon)" 2
+  lint_text $'## TL;DR\n\nRead tl;dr first.' --rules "$full" --format json
+  eq "TL;DR is not a semicolon" "$rc" 0; eq "TL;DR count" "$(jf .hard.semicolon)" 0
+  lint_text 'See the TL;DR; then stop. NOTL;DR here.' --rules "$full" --format json
+  eq "semicolon beside TL;DR still counts" "$(jf .hard.semicolon)" 2
   lint_text $'| a | b; c |\n|---|---|' --rules "$full" --format json
   eq "table row counts" "$(jf .hard.semicolon)" 1
   lint_text "> quoted; text" --rules "$full" --format json
@@ -505,6 +509,8 @@ strip_nonprose() {
   # An HTML entity (&name; or &#123; or &#x1F;) is not a semicolon: the entity loses its closing mark here.
   # A name needs two or more characters, so AT&T; and R&D; keep their semicolons.
   sed -E 's/(&(#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+));/\1/g' "$stripped" > "$work/entities" && mv "$work/entities" "$stripped" || true
+  # TL;DR is one token, and the bf:research report template requires a "## TL;DR" heading.
+  sed -E 's/(^|[^A-Za-z])([Tt][Ll]);([Dd][Rr])([^A-Za-z]|$)/\1\2\3\4/g' "$stripped" > "$work/tldr" && mv "$work/tldr" "$stripped" || true
 
   # The soft markers read Markdown shape, so they get a copy without code fences or comment markers.
   # The hard markers keep reading the copy above: the pre-bash hook counts a fenced em dash in a commit body.
