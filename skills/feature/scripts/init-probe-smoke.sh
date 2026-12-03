@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for init-probe.sh's state_matches against a throwaway repo with a fixture state.
+# Smoke test for init-probe.sh's state_matches and base_ref against throwaway repos.
 #
 # Usage: init-probe-smoke.sh
 # Output: one PASS/FAIL line per case; exit 0 when every case passes, 1 otherwise.
@@ -37,5 +37,20 @@ eq "matching gh issue resumes, idea text aside" "$(probe 'GH-ISSUE:7')" True
 eq "other gh issue" "$(probe 'GH-ISSUE:8 Token refresh fails')" False
 echo '{"mode":"quick"}' > "$repo/.bf/sessions/build-state.json"
 eq "state missing read keys, empty args" "$(probe '')" False
+
+base_ref() { (cd "$1" && printf '' | bash "$dir/init-probe.sh" | python3 -c 'import json,sys; print(json.load(sys.stdin)["base_ref"])'); }
+g() { git -C "$1" -c user.name=t -c user.email=t@t "${@:2}"; }
+git init -q -b main "$tmp/local"
+g "$tmp/local" commit -q --allow-empty -m one
+eq "no origin -> base_ref is the local main" "$(base_ref "$tmp/local")" main
+git init -q --bare -b main "$tmp/remote.git"
+git -C "$tmp/local" remote add origin "$tmp/remote.git"
+git -C "$tmp/local" push -q origin main
+git -C "$tmp/local" fetch -q origin
+eq "origin/main exists -> base_ref is origin/main" "$(base_ref "$tmp/local")" origin/main
+git -C "$tmp/local" push -q origin main:trunk
+git -C "$tmp/local" remote set-head origin trunk
+eq "origin/HEAD outranks a local main" "$(base_ref "$tmp/local")" origin/trunk
+eq "base_ref matches changed-packages.sh" "$(base_ref "$tmp/local")" "$(cd "$tmp/local" && bash "$dir/changed-packages.sh" | python3 -c 'import json,sys; print(json.load(sys.stdin)["base"])')"
 
 [ "$fails" -eq 0 ]

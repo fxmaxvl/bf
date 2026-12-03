@@ -116,6 +116,7 @@ Quick mode skips **only** brainstorm and review-design. Every other phase — re
    - `jira_key` / `jira_url` — Jira ticket key and URL or `null`
    - `idea` — the clean idea text (all flags and markers stripped)
    - `current_branch`, `main_branch`, `is_main` — git branch state
+   - `base_ref` — the ref to diff against, from `changed-packages.sh --print-base` (the `origin/HEAD` target first, then `origin/main`, `origin/master`, `main`, `master`), so the spot-check and the gates use the same base
    - `has_state` — whether `build-state.json` already exists
    - `state_matches` — `false` when the state belongs to another run (different idea, issue, ticket or mode, or a non-feature mode); empty arguments always match
    - `project_root` — git repository root
@@ -319,7 +320,7 @@ Print banner: `── bf:feature | Plan ─────────────�
 Print banner: `── bf:feature | Execute ───────────────────────────────`
 
 1. Dispatch `feature/do-todo/SKILL.md` as an Agent (model: sonnet) — it loops internally until all items are checked
-2. **Spot-check** before advancing state: compare the files, commits and counts the agent claims with `git diff --stat <main_branch>...HEAD` and `git log --oneline <main_branch>..HEAD`. A mismatch is a claimed file, commit or count that git does not show; extra history on a reused branch is not one. On a mismatch, re-dispatch do-todo for the gap or fix it yourself, then check again. If this was already the 3rd cycle: tell the user "Spot-check still fails after 3 cycles: <mismatches>. Check them manually." and stop.
+2. **Spot-check** before advancing state: compare the files, commits and counts the agent claims with `git diff --stat <base_ref>...HEAD` and `git log --oneline <base_ref>..HEAD`. A mismatch is a claimed file, commit or count that git does not show; extra history on a reused branch is not one. On a mismatch, re-dispatch do-todo for the gap or fix it yourself, then check again. If this was already the 3rd cycle: tell the user "Spot-check still fails after 3 cycles: <mismatches>. Check them manually." and stop.
 3. When the spot-check passes:
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" phase=verify phase_status=in_progress

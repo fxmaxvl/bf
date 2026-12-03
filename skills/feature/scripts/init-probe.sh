@@ -8,7 +8,7 @@ set -euo pipefail
 
 args=$(cat)
 
-python3 - "$args" << 'EOF'
+python3 - "$args" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" << 'EOF'
 import json
 import os
 import re
@@ -16,6 +16,7 @@ import subprocess
 import sys
 
 args_str = sys.argv[1] if len(sys.argv) > 1 else ""
+script_dir = sys.argv[2]
 
 def git_root():
     r = subprocess.run(['git', 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
@@ -43,6 +44,14 @@ def main_branch(root):
     if r.returncode == 0:
         return r.stdout.strip().split('/')[-1]
     return 'main'
+
+# changed-packages.sh owns the base rule, so the spot-check and the gates diff against one ref.
+def base_ref(root, main):
+    r = subprocess.run(
+        ['bash', os.path.join(script_dir, 'changed-packages.sh'), '--print-base'],
+        capture_output=True, text=True, cwd=root
+    )
+    return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else main
 
 def parse_args(raw):
     s = raw
@@ -110,6 +119,7 @@ print(json.dumps({
     'current_branch': cur,
     'main_branch':    main,
     'is_main':        cur == main,
+    'base_ref':       base_ref(root, main),
     'has_state':      os.path.exists(state_path),
     'state_matches':  state_matches(),
     'project_root':   root,
