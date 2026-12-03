@@ -77,6 +77,8 @@ Existing single-file skills for reference: `skills/quick/SKILL.md`, `skills/deci
 
 For bash commands that produce verbose output (git log, gh queries), pipe through a token-reducing proxy (e.g. `rtk`) where available. Every token saved in a repeated command is a token available for reasoning.
 
+**Reuse before you write a script.** Before you write a script or helper function, apply the short form in the `reuse` convention, resolved via the Convention Lookup in `plugin-main.md`. Here L1 includes the plugin's own shared scripts, such as `skills/feature/scripts/read-block.sh`, `write-block.sh`, `state-ops.sh` and `skills/scan-conventions/scripts/resolve-conventions.sh`. Record each hit with its level tag and a one-line fit, as section 4 of `reuse.md` asks (for example `[L1 repo] skills/feature/scripts/read-block.sh: reads one block of the session log`). With no hit, give a one-line reason for writing a new script.
+
 ---
 
 ## SKILL.md Template
@@ -160,6 +162,7 @@ Before finishing, verify each item. Fix any gap before marking done.
 - [ ] **Single file unless justified** — no companion files created unless the skill exceeds ~130 lines or scripts are reusable across skills.
 - [ ] **README updated** — a row for the new skill is added to the `## What's inside` table in `README.md`.
 - [ ] **Deterministic ops are in scripts** — path computation, JSON reads, stack detection, and status parsing are in shell scripts rather than left to the model to derive inline. Token-heavy bash output is piped through a reducing proxy (e.g. `rtk`) where available.
+- [ ] **Shared scripts reused** — each script or helper the skill needs records its reuse hit with a level tag, or gives a one-line reason it is new (see **Reuse before you write a script**).
 - [ ] **Description is action-triggered** — starts with "Use when…" or equivalent trigger phrasing; not a description of internals.
 - [ ] **Convention lookup used where relevant** — if the skill needs dev/testing/architecture/code-review conventions, it uses the 3-step lookup from plugin-main.md rather than hard-coding paths.
 - [ ] **Parallel fan-out follows the convention** — if the skill spawns multiple sub-agents to work the same task in parallel, they are named (fleet-board legible), spawned in one message, awaited atomically, and do not message each other, per the **Parallel Fan-Out** section of `plugin-main.md`.
