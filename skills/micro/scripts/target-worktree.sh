@@ -40,8 +40,17 @@ done
 
 if [[ -z "$source" ]]; then
   gh repo clone "$repo" "$checkout" -- -q >&2 || fail "gh repo clone failed for $repo"
-  git -C "$checkout" checkout -q -b "feat/$slug" >&2 || fail "cannot create feat/$slug in $checkout"
-  echo "$repo $checkout feat/$slug"
+  # Take the first name that origin does not hold. ls-remote exit 2 means no such branch.
+  branch=feat/$slug n=1
+  while :; do
+    rc=0
+    git -C "$checkout" ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 || rc=$?
+    [[ $rc -ne 0 ]] || { n=$((n + 1)); branch=feat/$slug-$n; continue; }
+    [[ $rc -eq 2 ]] || fail "cannot read the branches of origin in $checkout"
+    break
+  done
+  git -C "$checkout" checkout -q -b "$branch" >&2 || fail "cannot create $branch in $checkout"
+  echo "$repo $checkout $branch"
   exit 0
 fi
 
@@ -55,20 +64,27 @@ if ! git -C "$source" rev-parse --verify -q origin/HEAD >/dev/null; then
   fi
 fi
 
+local_has() { git -C "$source" show-ref --verify -q "refs/heads/$1"; }
+remote_has() { git -C "$source" show-ref --verify -q "refs/remotes/origin/$1"; }
+
 branch=feat/$slug
-if git -C "$source" show-ref --verify -q "refs/heads/$branch"; then
+if local_has "$branch"; then
   # Branch -D only a stale branch: no worktree, no commit that no remote holds, no remote branch.
   keep=""
-  git -C "$source" worktree list --porcelain | grep -qxF "branch refs/heads/$branch" && keep=1
+  git -C "$source" worktree list --porcelain | grep -xF "branch refs/heads/$branch" >/dev/null && keep=1
   [[ -z "$(git -C "$source" rev-list "$branch" --not --remotes)" ]] || keep=1
-  git -C "$source" ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 && keep=1
-  if [[ -z "$keep" ]]; then
-    git -C "$source" branch -q -D "$branch" >&2
-  else
-    n=2
-    while git -C "$source" show-ref --verify -q "refs/heads/feat/$slug-$n"; do n=$((n + 1)); done
-    branch=feat/$slug-$n
-  fi
+  remote_has "$branch" && keep=1
+  # ls-remote exit 2 means no such branch. Any other failure leaves the answer unknown, so keep.
+  rc=0
+  git -C "$source" ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 || rc=$?
+  [[ $rc -eq 2 ]] || keep=1
+  [[ -n "$keep" ]] || git -C "$source" branch -q -D "$branch" >&2
+fi
+# A name that a local branch or origin holds is taken.
+if local_has "$branch" || remote_has "$branch"; then
+  n=2
+  while local_has "feat/$slug-$n" || remote_has "feat/$slug-$n"; do n=$((n + 1)); done
+  branch=feat/$slug-$n
 fi
 
 git -C "$source" worktree add -q "$checkout" -b "$branch" origin/HEAD >&2 \

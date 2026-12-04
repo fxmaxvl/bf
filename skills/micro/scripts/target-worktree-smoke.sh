@@ -122,4 +122,36 @@ run --scratch "$sc" o/r s "$tmp/sp src"
 eq "whitespace in source: exit 1" "$rc" "1"
 eq "whitespace in source: nothing created" "$(ls "$sc")" ""
 
+env_new
+git -C "$src" branch --no-track feat/s origin/main
+mkdir "$tmp/gbin"
+cat > "$tmp/gbin/git" <<G
+#!/usr/bin/env bash
+for a in "\$@"; do [ "\$a" = ls-remote ] && exit 128; done
+exec "$(command -v git)" "\$@"
+G
+chmod +x "$tmp/gbin/git"
+path_saved=$PATH
+PATH="$tmp/gbin:$PATH"
+run --scratch "$sc" o/r s "$src"
+PATH=$path_saved
+eq "unreachable origin: falls back to -2" "$out" "o/r $sc/r feat/s-2 $src"
+eq "unreachable origin: local branch kept" "$(git -C "$src" show-ref --verify -q refs/heads/feat/s && echo yes)" "yes"
+
+env_new
+git -C "$src" push -q origin origin/main:refs/heads/feat/s
+run --scratch "$sc" o/r s "$src"
+eq "name on origin, no local branch: falls back to -2" "$out" "o/r $sc/r feat/s-2 $src"
+
+env_new
+git -C "$src" push -q origin origin/main:refs/heads/feat/s origin/main:refs/heads/feat/s-2
+run --scratch "$sc" o/r s "$src"
+eq "-2 on origin: falls back to -3" "$out" "o/r $sc/r feat/s-3 $src"
+
+env_new
+git -C "$src" push -q origin origin/main:refs/heads/feat/s origin/main:refs/heads/feat/s-2
+run --scratch "$sc" o/r s
+eq "no source, names on origin: line uses -3" "$out" "o/r $sc/r feat/s-3"
+eq "no source, names on origin: branch checked out" "$(git -C "$sc/r" branch --show-current)" "feat/s-3"
+
 [ "$fails" -eq 0 ] || { echo "$fails case(s) failed"; exit 1; }
