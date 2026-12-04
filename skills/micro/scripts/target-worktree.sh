@@ -29,6 +29,15 @@ repo=$1 slug=$2 source=${3:-}
 
 fail() { echo "target-worktree: $*" >&2; exit 1; }
 
+# taken <git dir> <branch>: ask origin about a branch. ls-remote exit 2 means no such branch.
+# Exit 0: origin holds it. Exit 1: origin answered that it is free. Exit 2: the probe failed, so the
+# answer is unknown and the caller treats the name as taken.
+taken() {
+  local rc=0
+  git -C "$1" ls-remote --exit-code --heads origin "$2" >/dev/null 2>&1 || rc=$?
+  case $rc in 0) return 0 ;; 2) return 1 ;; *) return 2 ;; esac
+}
+
 [[ "$repo" == */* && "$repo" != */*/* ]] || fail "repo must be <owner/repo>: $repo"
 checkout=$scratch/${repo##*/}
 ws=$'[ \t\n]'
@@ -40,14 +49,16 @@ done
 
 if [[ -z "$source" ]]; then
   gh repo clone "$repo" "$checkout" -- -q >&2 || fail "gh repo clone failed for $repo"
-  # Take the first name that origin does not hold. ls-remote exit 2 means no such branch.
+  # Take the first name that origin does not hold.
   branch=feat/$slug n=1
   while :; do
     rc=0
-    git -C "$checkout" ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 || rc=$?
-    [[ $rc -ne 0 ]] || { n=$((n + 1)); branch=feat/$slug-$n; continue; }
-    [[ $rc -eq 2 ]] || fail "cannot read the branches of origin in $checkout"
-    break
+    taken "$checkout" "$branch" || rc=$?
+    case $rc in
+      0) n=$((n + 1)); branch=feat/$slug-$n ;;
+      1) break ;;
+      *) fail "cannot read the branches of origin in $checkout" ;;
+    esac
   done
   git -C "$checkout" checkout -q -b "$branch" >&2 || fail "cannot create $branch in $checkout"
   echo "$repo $checkout $branch"
@@ -67,23 +78,34 @@ fi
 local_has() { git -C "$source" show-ref --verify -q "refs/heads/$1"; }
 remote_has() { git -C "$source" show-ref --verify -q "refs/remotes/origin/$1"; }
 
+# in_use <branch>: a local branch, a remote-tracking branch or origin holds the name. An unknown
+# answer from origin counts as free here, because the fetch above refreshed the remote-tracking refs.
+in_use() {
+  local rc=0
+  local_has "$1" && return 0
+  remote_has "$1" && return 0
+  taken "$source" "$1" || rc=$?
+  [[ $rc -eq 0 ]]
+}
+
 branch=feat/$slug
 if local_has "$branch"; then
   # Branch -D only a stale branch: no worktree, no commit that no remote holds, no remote branch.
+  # A probe that fails leaves the answer unknown, so keep.
   keep=""
-  git -C "$source" worktree list --porcelain | grep -xF "branch refs/heads/$branch" >/dev/null && keep=1
-  [[ -z "$(git -C "$source" rev-list "$branch" --not --remotes)" ]] || keep=1
+  worktrees=$(git -C "$source" worktree list --porcelain) || keep=1
+  unpushed=$(git -C "$source" rev-list "$branch" --not --remotes) || keep=1
+  grep -qxF "branch refs/heads/$branch" <<<"$worktrees" && keep=1
+  [[ -z "$unpushed" ]] || keep=1
   remote_has "$branch" && keep=1
-  # ls-remote exit 2 means no such branch. Any other failure leaves the answer unknown, so keep.
   rc=0
-  git -C "$source" ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 || rc=$?
-  [[ $rc -eq 2 ]] || keep=1
+  taken "$source" "$branch" || rc=$?
+  [[ $rc -eq 1 ]] || keep=1
   [[ -n "$keep" ]] || git -C "$source" branch -q -D "$branch" >&2
 fi
-# A name that a local branch or origin holds is taken.
-if local_has "$branch" || remote_has "$branch"; then
+if in_use "$branch"; then
   n=2
-  while local_has "feat/$slug-$n" || remote_has "feat/$slug-$n"; do n=$((n + 1)); done
+  while in_use "feat/$slug-$n"; do n=$((n + 1)); done
   branch=feat/$slug-$n
 fi
 

@@ -154,4 +154,20 @@ run --scratch "$sc" o/r s
 eq "no source, names on origin: line uses -3" "$out" "o/r $sc/r feat/s-3"
 eq "no source, names on origin: branch checked out" "$(git -C "$sc/r" branch --show-current)" "feat/s-3"
 
+env_new
+git -C "$src" branch --no-track feat/s origin/main
+mkdir "$tmp/rbin"
+cat > "$tmp/rbin/git" <<G
+#!/usr/bin/env bash
+for a in "\$@"; do [ "\$a" = rev-list ] && exit 128; done
+exec "$(command -v git)" "\$@"
+G
+chmod +x "$tmp/rbin/git"
+path_saved=$PATH
+PATH="$tmp/rbin:$PATH"
+run --scratch "$sc" o/r s "$src"
+PATH=$path_saved
+eq "rev-list fails: falls back to -2" "$out" "o/r $sc/r feat/s-2 $src"
+eq "rev-list fails: local branch kept" "$(git -C "$src" show-ref --verify -q refs/heads/feat/s && echo yes)" "yes"
+
 [ "$fails" -eq 0 ] || { echo "$fails case(s) failed"; exit 1; }
