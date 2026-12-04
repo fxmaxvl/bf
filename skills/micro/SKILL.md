@@ -73,7 +73,11 @@ Use the `init-probe.sh` output from On Invocation (do **not** re-run it).
 4. **Branch selection**:
    - If `is_main` is `true`: create and checkout `feat/<slug>`.
    - If `is_main` is `false`: ask "You're on `<current_branch>`. Continue here or create a new branch `feat/<slug>` from `<main_branch>`?" — act on the answer.
-   - **Targets in other repos** (files to change live outside the session repo): skip both bullets above — the session repo stays untouched. Per target repo, under one `mktemp -d` scratch dir: if a local checkout exists, `git -C <source> fetch origin`, then, if `git -C <source> rev-parse --verify -q origin/HEAD` fails, `git -C <source> remote set-head origin -a` (if that fails too, `remote set-head origin <name>` with `<name>` from `gh repo view <owner/repo> --json defaultBranchRef -q .defaultBranchRef.name`), then `git -C <source> worktree add <scratch>/<repo> -b feat/<slug> origin/HEAD`. If that fails because `feat/<slug>` exists: when no `git -C <source> worktree list --porcelain` entry has `branch refs/heads/feat/<slug>` and `git -C <source> rev-list feat/<slug> --not --remotes` is empty and `git -C <source> ls-remote --exit-code --heads origin feat/<slug>` finds no remote branch, `branch -D` it and retry; otherwise leave it and use the first free `feat/<slug>-<n>` (n=2, 3, ...), so no unpushed commit is lost or pulled into this PR. Without a local checkout: `gh repo clone <owner/repo> <scratch>/<repo>` and `git -C <scratch>/<repo> checkout -b feat/<slug>`. After step 5, write a `## Target Repos` block to `paths.session_log`, one line per repo: `<owner/repo> <checkout> <branch> [<source>]`. Later phases and resumes read it with `read-block.sh`.
+   - **Targets in other repos** (files to change live outside the session repo): skip both bullets above. The session repo stays untouched. Run `mktemp -d` once and record the printed path. Use that literal path as `<scratch>` in every Bash call, because shell variables do not carry across calls. Then run this for each target repo, with `<source>` set when a local checkout exists:
+     ```bash
+     bash "${CLAUDE_PLUGIN_ROOT}/skills/micro/scripts/target-worktree.sh" --scratch "<scratch>" <owner/repo> <slug> [<source>]
+     ```
+     The script fetches, sets `origin/HEAD`, and picks `feat/<slug>` or the first free `feat/<slug>-<n>` without losing unpushed work. With no `<source>` it clones with `gh`. It prints one `<owner/repo> <checkout> <branch> [<source>]` line. On a non-zero exit, stop and show its message. After step 5, write the printed lines as a `## Target Repos` block to `paths.session_log`. Later phases and resumes read it with `read-block.sh`.
 5. Initialize state:
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" --init \
@@ -119,7 +123,11 @@ Print banner: `── bf:micro | Execute ─────────────
 
 Dispatch `micro/execute/SKILL.md` as an Agent (model: sonnet). If `## Target Repos` is non-empty, paste its lines into the prompt.
 
-When it completes, if `## Target Repos` is non-empty, write a `## Changed Paths` block to `paths.session_log`: for each checkout, one line per entry of `git -C <checkout> diff --name-status origin/HEAD...HEAD`, as `<owner/repo> <status> <type> <path>`; an `R`/`C` entry prints two paths, so write `<owner/repo> <status> <type> <old> -> <new>`. `<type>` is `docs` for `.md`, `.mdx`, `.rst`, `.adoc`, else `code`; for `R`/`C`, `docs` only when both paths are. Then:
+When it completes, run the script below. It writes the `## Changed Paths` block for a `## Target Repos` run and writes nothing for a single-repo run. The header of the script defines the block format. It also prints a `docs_only=` line. Ignore that line here. Phase 4 runs the script again and reads `docs_only=` from that run.
+```
+bash "${CLAUDE_PLUGIN_ROOT}/skills/micro/scripts/changed-paths.sh" "<paths.session_log>"
+```
+Then:
 ```
 bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" phase=verify phase_status=in_progress
 ```
@@ -143,7 +151,7 @@ Print banner: `── bf:micro | Complexity Guard ──────────
 **Non-code change check.** Both this phase and Phase 5 spawn opus agents to reason about
 new code. When the task produced none, they cost two round-trips and find nothing.
 
-Read the record first: `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/read-block.sh" <paths.session_log> --block "## Changed Paths"`. If it has lines and every line has type `docs`, skip. Otherwise, including when the output is empty (a single-repo run writes no record), run the check from inside each repo that holds the change: the session repo, or each `## Target Repos` checkout when that block is non-empty:
+Run `bash "${CLAUDE_PLUGIN_ROOT}/skills/micro/scripts/changed-paths.sh" "<paths.session_log>"` and read its `docs_only=` line. The record covers committed work only. If it prints `docs_only=true` and `git -C <checkout> status --short` is empty in every `## Target Repos` checkout, skip. Otherwise run the check from inside each repo that holds the change: the session repo, or each `## Target Repos` checkout when that block is non-empty. A single-repo run always prints `docs_only=false`, so it takes this path:
 
 ```bash
 cd <repo> && bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/rename-only.sh"

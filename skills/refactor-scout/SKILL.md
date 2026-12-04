@@ -1,9 +1,9 @@
 ---
 name: refactor-scout
-description: "Use when the user has no task yet and wants to measure a repo or module for refactoring candidates — 'find refactoring candidates', 'what should we refactor in src/billing', 'measure this module', 'scan for duplicate code', 'where is the complexity'. Runs crapper and dryer (mutator with --mutate), groups candidates by metric, ranks each group by score × git churn, then plans one candidate with a measurable definition of done and re-checks it after the refactor. Report-only: it hands the refactor to bf:micro or bf:feature. For a diff or PR use bf:review, for structure use bf:arch-audit."
+description: "Use when the user has no task yet and wants to measure a repo or module for refactoring candidates — 'find refactoring candidates', 'what should we refactor in src/billing', 'measure this module', 'scan for duplicate code', 'where is the complexity'. Runs crapper and dryer (mutator with --mutate), groups candidates by metric, ranks each group by score × git churn, then plans one candidate, or a batch of candidates at once, with a measurable definition of done and re-checks it after the refactor. Report-only: it hands the refactor to bf:micro or bf:feature. For a diff or PR use bf:review, for structure use bf:arch-audit."
 model: opus
 disable-model-invocation: false
-argument-hint: "[scan] [--only crapper|dryer] [--mutate] [path...] | plan <id> | check <id>"
+argument-hint: "[scan] [--only crapper|dryer] [--mutate] [path...] | plan <id> | plan all | plan <id> <id>... | check <id>"
 allowed-tools: Read, Write, Grep, Glob, Skill, Bash(git *), Bash(bash *)
 ---
 
@@ -23,7 +23,8 @@ Pick the mode from the first word of the argument:
 
 | First word | Mode |
 |---|---|
-| `plan` | Plan, with the next word as the candidate id |
+| `plan` and one id | Plan |
+| `plan all`, or `plan` and two or more ids | Batch plan |
 | `check` | Check, with the next word as the candidate id |
 | `scan`, a flag, a path, or nothing | Scan |
 
@@ -57,7 +58,9 @@ Every call to `scout.sh scan` and `scout.sh check` passes `timeout: 600000` on t
 
    It returns `{run, head, candidate}`. The candidate has `group` (`dryer`, `crapper` or `mutator`), `done_when`, `score`, `churn`, and its files and functions.
 2. Create `<repo root>/.bf/refactor-scout/<run>/<id>-plan.md` with the Write tool. It starts with `# Plan: <id>`, then a `## Candidate` block that holds the candidate JSON and the `done_when` line. The rest of this mode appends to that file.
-3. **Find the similar cases.** One refactor should cover every copy of the problem.
+3. **Reuse a batch plan, or find the similar cases.** First check `<run>/` for batch plans. Check the files from the highest `<n>` of `batch-plan-<n>.md` down to `batch-plan-2.md`, then `batch-plan.md`, which is the oldest. Use the first file that has a `## <id>` section: copy its `### Similar cases` and `### Options` into this file as the `## Similar cases` and `## Options` blocks, then go to step 5. Do not do the rest of step 3 or step 4.
+
+   Without a batch plan section, find the similar cases. One refactor should cover every copy of the problem.
    - `dryer`: the members are the cases. Read each member's span.
    - `crapper`: read the function. Grep the scope for functions that call the same helpers or follow the same shape. Add other `crapper` candidates from the same directory in `<run>/candidates.json`.
    - `mutator`: read the function and the tests that reach it.
@@ -89,6 +92,18 @@ Every call to `scout.sh scan` and `scout.sh check` passes `timeout: 600000` on t
 
    Print the command and the plan path. Do not run the command. The user starts it.
 
+## Batch plan
+
+`plan all` and `plan <id> <id>...` design the options for many candidates in one pass. They ask no question and run no consilium.
+
+1. Find the repo root with `git rev-parse --show-toplevel`.
+   - For explicit ids, run `scout.sh show <id>` once per id, as Plan does. Each result holds `run` and `candidate`. If an id fails, stop before you write anything, and name the failed ids and the error. If the results name more than one run, stop and ask for one run per batch.
+   - For `all`, read the run from `<root>/.bf/refactor-scout/latest` with Read. Read `<root>/.bf/refactor-scout/<run>/candidates.json` once with Read, only to list the ids of the candidates that are not stable, in the order the file lists them. Then run `scout.sh show <run>/<id>` once per id. If there are none, say so and write nothing.
+2. An id that names a stable candidate stays in the batch. Its section starts with a one-line note that the candidate is stable. Do not ask about it.
+3. Write `<root>/.bf/refactor-scout/<run>/batch-plan.md` with Write. If that file exists, use the first free `batch-plan-<n>.md` (n=2, 3, ...) so no earlier batch is lost. It starts with `# Batch plan: <run>`. Then write one `## <id>` section per candidate. Each section holds the candidate JSON, the `done_when` line, `### Similar cases` and `### Options`. Build the similar cases as the "find the similar cases" part of Plan step 3 does, and the options as Plan step 4 does, with the same two rules. Skip the batch-plan reuse check at the start of Plan step 3: batch mode runs no consilium.
+4. Append `## Accept as is`, with the ids where leaving it is the clear choice and one reason for each. Append `## Next steps`, with one line `/bf:refactor-scout plan <run>/<id>` for each other id. That run reuses the options of this file, challenges them and writes the hand-off.
+5. Print the path of the batch plan, the Accept as is list and the Next steps lines. Run nothing.
+
 ## Check
 
 ```bash
@@ -113,6 +128,11 @@ Print every note, in particular a tool version change since the scan. On `UNKNOW
 | Shallow clone note | Print it above the candidates: churn is low, and more candidates read as stable than really are. |
 | A tool hit its time limit | Print the note. The candidates from the files measured before the limit are still valid. Suggest a narrower path. |
 | The user asks to apply the refactor here | This skill never edits code. Give the hand-off command from the plan instead, or run plan first. |
+| `plan all` with no active candidate | Say so and write no file. |
+| A batch with an id that is not in the run | Stop before any write. Name the missing ids and the run. |
+| A batch with ids from two runs | Ask for one run per batch. Write nothing. |
+| A batch with a stable id | Plan it with a one-line note in its section. Ask no question. |
+| A second batch in the same run | Write `batch-plan-<n>.md`. Never replace an earlier batch file. |
 | `plan` for a stable candidate | Say it has not changed in the 6 months before the last commit, and is clean against HEAD, then ask one question: plan it anyway, or pick an active one. |
 | The candidate's file no longer exists at plan time | Say the scan is out of date and suggest a new scan. |
 | Called with a diff, branch or PR | Point to `/bf:review --focus complexity`, which measures a change, not a module. |
