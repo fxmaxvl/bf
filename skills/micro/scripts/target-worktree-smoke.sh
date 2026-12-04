@@ -66,6 +66,14 @@ eq "unpushed commit: falls back to -2" "$out" "o/r $sc/r feat/s-2 $src"
 eq "unpushed commit: branch and commit kept" "$(git -C "$src" rev-parse feat/s)" "$before"
 
 env_new
+git -C "$src" branch --no-track feat/s origin/main && commit_on "$src" feat/s
+git -C "$src" tag feat/s origin/main
+before=$(git -C "$src" rev-parse refs/heads/feat/s)
+run --scratch "$sc" o/r s "$src"
+eq "tag with the branch name: falls back to -2" "$out" "o/r $sc/r feat/s-2 $src"
+eq "tag with the branch name: branch and commit kept" "$(git -C "$src" rev-parse refs/heads/feat/s 2>/dev/null)" "$before"
+
+env_new
 git -C "$src" branch --no-track feat/s origin/main && git -C "$src" push -q origin feat/s
 run --scratch "$sc" o/r s "$src"
 eq "pushed branch: falls back to -2" "$out" "o/r $sc/r feat/s-2 $src"

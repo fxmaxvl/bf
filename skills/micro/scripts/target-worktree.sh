@@ -10,7 +10,8 @@
 #   checked out in a worktree, holds a commit that no remote has, or exists on origin. A feat/<slug>
 #   with none of these is stale and the script deletes and reuses it, so no unpushed work is lost.
 # Errors: exit 1 with one line on stderr when an argument is missing, a path holds whitespace (the
-#   output line could not be split), the checkout path exists, or a fetch, clone or worktree step fails.
+#   output line could not be split), the checkout path exists, a fetch, clone or worktree step fails,
+#   or, on the clone path, the branches of origin cannot be read.
 #   Git and gh output goes to stderr.
 set -euo pipefail
 
@@ -31,7 +32,7 @@ fail() { echo "target-worktree: $*" >&2; exit 1; }
 
 # taken <git dir> <branch>: ask origin about a branch. ls-remote exit 2 means no such branch.
 # Exit 0: origin holds it. Exit 1: origin answered that it is free. Exit 2: the probe failed, so the
-# answer is unknown and the caller treats the name as taken.
+# answer is unknown, and each caller decides what an unknown answer means for it.
 taken() {
   local rc=0
   git -C "$1" ls-remote --exit-code --heads origin "$2" >/dev/null 2>&1 || rc=$?
@@ -94,7 +95,8 @@ if local_has "$branch"; then
   # A probe that fails leaves the answer unknown, so keep.
   keep=""
   worktrees=$(git -C "$source" worktree list --porcelain) || keep=1
-  unpushed=$(git -C "$source" rev-list "$branch" --not --remotes) || keep=1
+  # The full ref, because a tag or other ref with the same short name resolves before the branch.
+  unpushed=$(git -C "$source" rev-list "refs/heads/$branch" --not --remotes) || keep=1
   grep -qxF "branch refs/heads/$branch" <<<"$worktrees" && keep=1
   [[ -z "$unpushed" ]] || keep=1
   remote_has "$branch" && keep=1
