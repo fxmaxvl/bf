@@ -123,7 +123,7 @@ Print banner: `── bf:micro | Execute ─────────────
 
 Dispatch `micro/execute/SKILL.md` as an Agent (model: sonnet). If `## Target Repos` is non-empty, paste its lines into the prompt.
 
-When it completes, run the script below. It writes the `## Changed Paths` block for a `## Target Repos` run and writes nothing for a single-repo run. The header of the script defines the block format. It prints a `docs_only=` line that Phase 4 reads, so ignore the line here.
+When it completes, run the script below. It writes the `## Changed Paths` block for a `## Target Repos` run and writes nothing for a single-repo run. The header of the script defines the block format. It also prints a `docs_only=` line. Ignore that line here. Phase 4 runs the script again and reads `docs_only=` from that run.
 ```
 bash "${CLAUDE_PLUGIN_ROOT}/skills/micro/scripts/changed-paths.sh" "<paths.session_log>"
 ```
