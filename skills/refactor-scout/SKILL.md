@@ -58,12 +58,12 @@ Every call to `scout.sh scan` and `scout.sh check` passes `timeout: 600000` on t
 
    It returns `{run, head, candidate}`. The candidate has `group` (`dryer`, `crapper` or `mutator`), `done_when`, `score`, `churn`, and its files and functions.
 2. Create `<repo root>/.bf/refactor-scout/<run>/<id>-plan.md` with the Write tool. It starts with `# Plan: <id>`, then a `## Candidate` block that holds the candidate JSON and the `done_when` line. The rest of this mode appends to that file.
-3. **Find the similar cases.** One refactor should cover every copy of the problem.
+3. **Reuse a batch plan, or find the similar cases.** First check `<run>/` for batch plans. Check the files from the highest `<n>` of `batch-plan-<n>.md` down to `batch-plan-2.md`, then `batch-plan.md`, which is the oldest. Use the first file that has a `## <id>` section: copy its `### Similar cases` and `### Options` into this file as the `## Similar cases` and `## Options` blocks, then go to step 5. Do not do the rest of step 3 or step 4.
+
+   Without a batch plan section, find the similar cases. One refactor should cover every copy of the problem.
    - `dryer`: the members are the cases. Read each member's span.
    - `crapper`: read the function. Grep the scope for functions that call the same helpers or follow the same shape. Add other `crapper` candidates from the same directory in `<run>/candidates.json`.
    - `mutator`: read the function and the tests that reach it.
-
-   If a batch plan in `<run>/` (`batch-plan.md`, `batch-plan-<n>.md`, newest first) has a `## <id>` section, copy its `### Similar cases` and `### Options` into this file as the `## Similar cases` and `## Options` blocks, skip step 4, and go to step 5.
 
    Append a `## Similar cases` block: one line per case, with `file:line` and what it shares.
 4. **Design 2 or 3 options**, each aimed at the candidate's own metric. A DRY option reduces duplicate pairs and does not lower CC as a side goal. Append a `## Options` block. For each option give:
