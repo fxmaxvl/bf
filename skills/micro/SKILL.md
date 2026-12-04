@@ -123,7 +123,11 @@ Print banner: `── bf:micro | Execute ─────────────
 
 Dispatch `micro/execute/SKILL.md` as an Agent (model: sonnet). If `## Target Repos` is non-empty, paste its lines into the prompt.
 
-When it completes, if `## Target Repos` is non-empty, write a `## Changed Paths` block to `paths.session_log`: for each checkout, one line per entry of `git -C <checkout> diff --name-status origin/HEAD...HEAD`, as `<owner/repo> <status> <type> <path>`; an `R`/`C` entry prints two paths, so write `<owner/repo> <status> <type> <old> -> <new>`. `<type>` is `docs` for `.md`, `.mdx`, `.rst`, `.adoc`, else `code`; for `R`/`C`, `docs` only when both paths are. Then:
+When it completes, run the script below. It writes the `## Changed Paths` block for a `## Target Repos` run and writes nothing for a single-repo run. The header of the script defines the block format. It prints a `docs_only=` line that Phase 4 reads, so ignore the line here.
+```
+bash "${CLAUDE_PLUGIN_ROOT}/skills/micro/scripts/changed-paths.sh" "<paths.session_log>"
+```
+Then:
 ```
 bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" phase=verify phase_status=in_progress
 ```
@@ -147,7 +151,7 @@ Print banner: `── bf:micro | Complexity Guard ──────────
 **Non-code change check.** Both this phase and Phase 5 spawn opus agents to reason about
 new code. When the task produced none, they cost two round-trips and find nothing.
 
-Read the record first: `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/read-block.sh" <paths.session_log> --block "## Changed Paths"`. If it has lines and every line has type `docs`, skip. Otherwise, including when the output is empty (a single-repo run writes no record), run the check from inside each repo that holds the change: the session repo, or each `## Target Repos` checkout when that block is non-empty:
+Run `bash "${CLAUDE_PLUGIN_ROOT}/skills/micro/scripts/changed-paths.sh" "<paths.session_log>"` and read its `docs_only=` line. The record covers committed work only. If it prints `docs_only=true` and `git -C <checkout> status --short` is empty in every `## Target Repos` checkout, skip. Otherwise run the check from inside each repo that holds the change: the session repo, or each `## Target Repos` checkout when that block is non-empty. A single-repo run always prints `docs_only=false`, so it takes this path:
 
 ```bash
 cd <repo> && bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/rename-only.sh"
