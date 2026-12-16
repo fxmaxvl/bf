@@ -158,18 +158,19 @@ suggest_build_questions() {
 # suggest_build_state <prompt> <reply>: prints the state that TypeSafe judges.
 suggest_build_state() { jq -cn --arg p "$1" --arg r "$2" '{user_prompt: $p, reply: $r}'; }
 
-# suggest_ask <catalog> <prompt> <reply>: asks TypeSafe and prints one outcome: "answer<TAB><answers json>",
-# "fallback" or "silent". This function owns the exit-code table of skills/typesafe/scripts/typesafe-ask.sh.
-# Exit 3 of that script means unavailable (off, no key, timeout, HTTP error, no answers), and only that is
-# "fallback". The script also exits 3 when its own input is bad (questions that are not JSON, a missing state
-# file, no temp file). Those are bugs of this hook, so the hook checks both files first and answers "silent"
-# instead of hiding the bug behind the keyword fallback.
-suggest_ask() {
+# suggest_ts_outcome <questions json> <state json> <answer check>: asks TypeSafe and prints one outcome:
+# "answer<TAB><answers json>", "fallback" or "silent". The answer check is a jq filter that the answers must
+# satisfy. This function owns the exit-code table of skills/typesafe/scripts/typesafe-ask.sh. Exit 3 of that
+# script means unavailable (off, no key, timeout, HTTP error, no answers), and only that is "fallback". The
+# script also exits 3 when its own input is bad (questions that are not JSON, a missing state file, no temp
+# file). Those are bugs of the caller, so this function checks both inputs first and answers "silent"
+# instead of hiding the bug behind a fallback.
+suggest_ts_outcome() {
   local q s ans rc=0
   q=$(mktemp "${TMPDIR:-/tmp}/bf-suggest.XXXXXX" 2>/dev/null) || { printf 'silent\n'; return 0; }
   s=$(mktemp "${TMPDIR:-/tmp}/bf-suggest.XXXXXX" 2>/dev/null) || { rm -f "$q"; printf 'silent\n'; return 0; }
-  suggest_build_questions "$1" > "$q" 2>/dev/null
-  suggest_build_state "$2" "$3" > "$s" 2>/dev/null
+  printf '%s\n' "$1" > "$q"
+  printf '%s\n' "$2" > "$s"
   if jq_true '.' "$q" && jq_true '.' "$s"; then
     ans=$(bash "$SUGGEST_TS_ASK" --questions "$q" --state "$s" --timeout "$SUGGEST_ASK_TIMEOUT" 2>/dev/null) || rc=$?
   else
@@ -177,11 +178,17 @@ suggest_ask() {
   fi
   rm -f "$q" "$s"
   case $rc in
-    0) if printf '%s' "$ans" | jq_true 'type == "object" and has("helps") and has("skill")'
+    0) if printf '%s' "$ans" | jq_true "$3"
        then printf 'answer\t%s\n' "$ans"; else printf 'silent\n'; fi ;;
     3) printf 'fallback\n' ;;
     *) printf 'silent\n' ;;
   esac
+}
+
+# suggest_ask <catalog> <prompt> <reply>: asks TypeSafe the two questions of the hook.
+suggest_ask() {
+  suggest_ts_outcome "$(suggest_build_questions "$1" 2>/dev/null)" "$(suggest_build_state "$2" "$3" 2>/dev/null)" \
+    'type == "object" and has("helps") and has("skill")'
 }
 
 # suggest_fallback <catalog> <prompt> <reply>: prints the name of the skill with the most distinct trigger

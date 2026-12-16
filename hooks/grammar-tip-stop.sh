@@ -18,6 +18,7 @@ hooks_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 GRAMMAR_MIN_WORDS=3
 GRAMMAR_LINE_CHARS=200
 GRAMMAR_MODEL_TIMEOUT=10
+GRAMMAR_BAR=0.5
 GRAMMAR_CMD=${BF_GRAMMAR_CMD:-'claude -p --model haiku --tools "" --no-session-persistence'}
 
 # The jq program of grammar_text. A prompt of a slash command holds the args between two tags, and the scan
@@ -83,6 +84,20 @@ grammar_engine() {
   rm -rf "$dir"
 }
 
+# grammar_gate <text>: succeeds when the model call should run. TypeSafe scores the text on one question
+# when its helper answers, and a score under the bar means the text is clean. When the helper is unavailable
+# the model call runs. Any other result, such as a fault or an answer that holds no score, is silent.
+grammar_gate() {
+  local questions outcome
+  questions=$(jq -cn '{grammar: {type: "noul", instructions: "Does this English text contain a grammar mistake? Ignore spelling, typos, capitalization, punctuation and chat style."}}')
+  outcome=$(suggest_ts_outcome "$questions" "$(printf '%s' "$1" | jq -Rs .)" '(.grammar | objects | .noul | type) == "number"')
+  case ${outcome%%$'\t'*} in
+    answer) printf '%s' "${outcome#*$'\t'}" | jq_true '.grammar.noul >= $bar' --argjson bar "$GRAMMAR_BAR" ;;
+    fallback) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # grammar_digest <text>: prints the SHA-256 of the text. The record keeps this, never the text.
 grammar_digest() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -d ' ' -f1; }
 
@@ -104,6 +119,7 @@ grammar_main() {
   [ -n "$digest" ] || exit 0
   [ "$(prose_record_read "$sid" grammar)" != "$digest" ] || exit 0
   prose_record_write "$sid" "$digest" grammar
+  grammar_gate "$text" || exit 0
   msg=$(grammar_engine "$text" | grammar_answer)
   [ -n "$msg" ] || exit 0
   printf '%s\n' "$msg"

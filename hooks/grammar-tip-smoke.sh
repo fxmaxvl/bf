@@ -74,6 +74,26 @@ EOS
     printf 'exit %s\n' "$1"
   } > "$c_eng"
 }
+# tsstub <rc> <stdout text>: makes the TypeSafe stub of the case. It keeps the files it was given.
+tsstub() {
+  {
+    echo '#!/bin/bash'
+    echo "d=$c_dir"
+    cat <<'EOS'
+touch "$d/ts-called"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --questions) cp "$2" "$d/q.json"; shift 2 ;;
+    --state) cp "$2" "$d/s.json"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+EOS
+    printf 'printf %%s %q\n' "$2"
+    printf 'exit %s\n' "$1"
+  } > "$c_ts"
+}
+score() { jq -cn --argjson n "$1" '{grammar: {type: "noul", noul: $n}}'; }
 calls() { if [ -f "$c_dir/calls" ]; then wc -l < "$c_dir/calls" | tr -d ' '; else echo 0; fi; }
 
 cases_layout() {
@@ -229,6 +249,40 @@ cases_dedupe() {
   eq "a symlinked record file is not written through" "$(cat "$c_dir/victim")" keep
 }
 
+cases_gate() {
+  local want='did not went -> did not go: base form'
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  tsstub 0 "$(score 0.3)"; grun "$(input)"
+  eq "a score below the bar runs no engine and prints nothing" "$out|$(calls)" "|0"
+  eq "the questions file holds one noul question" "$(jq -c '[keys[], (.[] | .type)]' "$c_dir/q.json")" '["grammar","noul"]'
+  eq "the question asks about English grammar" "$(jq -r '.grammar.instructions' "$c_dir/q.json" | grep -c 'English')" 1
+  eq "the state file holds the stripped text" "$(jq -r . "$c_dir/s.json")" "I did not went there"
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  tsstub 0 "$(score 0.5)"; grun "$(input)"
+  eq "a score on the bar runs the engine" "$(calls)|$(printf '%s' "$out" | jq -r .systemMessage)" "1|English: $want"
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  tsstub 0 "$(score 0.95)"; grun "$(input)"
+  eq "a high score runs the engine" "$(calls)" 1
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  tsstub 3 ""; grun "$(input)"
+  eq "exit 3 goes on to the engine" "$(calls)" 1
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  tsstub 1 ""; grun "$(input)"
+  eq "exit 1 runs no engine" "$out|$(calls)" "|0"
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  tsstub 0 "not json"; grun "$(input)"
+  eq "output that is not JSON runs no engine" "$out|$(calls)" "|0"
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  tsstub 0 '{"grammar":{"type":"noul"}}'; grun "$(input)"
+  eq "an answer with no score runs no engine" "$out|$(calls)" "|0"
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  tsstub 3 ""; grun "$(input)" TMPDIR="$c_dir/no-such-dir"
+  eq "no temp file is a hook fault: no engine call" "$out|$(calls)" "|0"
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  tsstub 0 "$(score 0.1)"; grun "$(input)"; tsstub 0 "$(score 0.9)"; grun "$(input)"
+  eq "a prompt that the gate judged clean is not asked again" "$(calls)" 0
+}
+
 main() {
   cases_layout
   cases_guards
@@ -237,6 +291,7 @@ main() {
   cases_answer
   cases_engine
   cases_dedupe
+  cases_gate
   [ "$fails" = 0 ]
 }
 
