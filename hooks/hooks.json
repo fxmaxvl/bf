@@ -32,6 +32,9 @@
       },
       {
         "hooks": [{"type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/skill-suggest-stop.sh\"", "timeout": 8}]
+      },
+      {
+        "hooks": [{"type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/grammar-tip-stop.sh\"", "timeout": 15}]
       }
     ],
     "UserPromptSubmit": [

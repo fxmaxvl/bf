@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Smoke test for grammar-tip-stop.sh. Each case runs in a fresh directory with its own HOME, record root,
+# engine stub and TypeSafe stub, so a run never touches the real ~/.bf, a real model or the live API.
+#
+# Usage: grammar-tip-smoke.sh
+# Output: one PASS or FAIL line per case. Exit 0 when every case passes, 1 otherwise.
+set -uo pipefail
+
+hooks=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+hook=$hooks/grammar-tip-stop.sh
+tmp=$(mktemp -d) && [ -n "$tmp" ] && tmp=$(cd "$tmp" && pwd -P) || { echo "ABORT: cannot create a temp directory" >&2; exit 2; }
+trap 'rm -rf "$tmp"' EXIT
+fails=0 ncase=0
+out= rc=0
+
+eq() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: got [$2], want [$3]"; fails=$((fails+1)); fi; }
+
+# iso <command...>: runs a command with the state of the current case and nothing of the real machine.
+iso() {
+  env -u BF_GRAMMAR_HOOK -u BF_GRAMMAR_CMD -u BF_GRAMMAR_ROOT -u BF_SUGGEST_HOOK -u BF_PROSE_HOOK -u BF_DEPS_HOOK \
+    -u CLAUDE_PLUGIN_ROOT HOME="$c_home" BF_SUGGEST_LOG_ROOT="$c_dir/suggest" BF_PROSE_RECORD_ROOT="$c_rec" \
+    TYPESAFE_ASK="$c_ts" GIT_CEILING_DIRECTORIES="$tmp" "$@"
+}
+
+# run <input json> [VAR=value...]: runs the whole hook. Sets out and rc.
+run() {
+  local input=$1; shift
+  rc=0
+  out=$(printf '%s' "$input" | iso "$@" bash "$hook" 2>/dev/null) || rc=$?
+}
+
+# grun <input json> [VAR=value...]: run with the hook on and the engine stub of the case.
+grun() {
+  local input=$1; shift
+  run "$input" BF_GRAMMAR_HOOK=on "BF_GRAMMAR_CMD=bash $(printf %q "$c_eng")" "$@"
+}
+
+# unit <shell code> [args...]: sources the hook in a subshell and runs the code, with the args as $1 and up.
+# The prose-lib EXIT trap forces status 0, so a unit case compares stdout and never the exit code.
+unit() {
+  local code=$1; shift
+  GRAMMAR_HOOK=$hook iso bash -c ". \"\$GRAMMAR_HOOK\"; $code" unit "$@" 2>/dev/null </dev/null
+}
+
+# input [extra json]: a hook input that passes every guard, with the extra keys merged in.
+input() {
+  local x=${1:-}
+  [ -n "$x" ] || x='{}'
+  jq -cn --arg tp "${c_tp:-}" --arg cwd "$tmp" --argjson x "$x" \
+    '{session_id: "s1", transcript_path: $tp, cwd: $cwd, last_assistant_message: "I fixed the build."} + $x'
+}
+
+# Transcript line builder. It copies the line shape of a real session file.
+tl_user() { jq -cn --arg t "$1" '{type:"user", message:{role:"user", content:$t}}'; }
+
+# prompt <text>: a transcript whose last user prompt is the text.
+prompt() { tl_user "$1" > "$c_dir/tp.jsonl"; c_tp=$c_dir/tp.jsonl; }
+
+# estub <rc> <stdout text> [sleep seconds]: makes the engine stub of the case. It counts its calls, keeps
+# stdin, env and cwd, then prints the text and exits with the code.
+estub() {
+  {
+    echo '#!/bin/bash'
+    echo "d=$c_dir"
+    cat <<'EOS'
+echo x >> "$d/calls"
+cat > "$d/stdin"
+env > "$d/env"
+pwd > "$d/pwd"
+echo "noise on stderr" >&2
+EOS
+    [ -z "${3:-}" ] || printf 'sleep %s\n' "$3"
+    printf 'printf %%s %q\n' "$2"
+    printf 'exit %s\n' "$1"
+  } > "$c_eng"
+}
+calls() { if [ -f "$c_dir/calls" ]; then wc -l < "$c_dir/calls" | tr -d ' '; else echo 0; fi; }
+
+cases_layout() {
+  local self=$hooks/grammar-tip-smoke.sh
+  eq "the cases sit in main and main is called on the last line" "$(grep -v '^[[:space:]]*$' "$self" | tail -n 1)" 'main "$@"'
+  eq "ctx is defined after main" "$([ "$(grep -n '^ctx()' "$self" | cut -d: -f1)" -gt "$(grep -n '^main()' "$self" | cut -d: -f1)" ] && echo yes)" yes
+  eq "the hook runs grammar_main only when executed" "$(grep -v '^[[:space:]]*$' "$hook" | tail -n 1)" 'if [ "${BASH_SOURCE[0]}" = "$0" ]; then grammar_main; fi'
+}
+
+cases_guards() {
+  local v
+  ctx; estub 0 "did not done -> did not do: wrong form"; prompt "I did not done the task yesterday"
+  for v in unset off yes; do
+    case $v in
+      unset) run "$(input)" "BF_GRAMMAR_CMD=bash $(printf %q "$c_eng")" ;;
+      *) run "$(input)" "BF_GRAMMAR_HOOK=$v" "BF_GRAMMAR_CMD=bash $(printf %q "$c_eng")" ;;
+    esac
+    eq "BF_GRAMMAR_HOOK $v prints nothing and runs no engine" "$out|$rc|$(calls)" "|0|0"
+  done
+  grun "$(input '{"agent_id":"a1"}')"
+  eq "a sub-agent turn prints nothing and runs no engine" "$out|$rc|$(calls)" "|0|0"
+  grun "$(input '{"session_id":""}')"
+  eq "an empty session id prints nothing and runs no engine" "$out|$rc|$(calls)" "|0|0"
+  grun "$(input '{"stop_hook_active":true}')"
+  eq "stop_hook_active prints nothing and runs no engine" "$out|$rc|$(calls)" "|0|0"
+  grun 'not json'
+  eq "input that is not JSON prints nothing and runs no engine" "$out|$rc|$(calls)" "|0|0"
+}
+
+cases_registration() {
+  local cfg=$hooks/hooks.json
+  eq "hooks.json has one Stop command for the hook, timeout 15" \
+    "$(jq -r '[.hooks.Stop[].hooks[] | select(.command | test("hooks/grammar-tip-stop[.]sh\"$")) | .timeout] | join(",")' "$cfg")" 15
+  eq "the registered script exists" "$(test -f "$hook" && echo yes)" yes
+}
+
+main() {
+  cases_layout
+  cases_guards
+  cases_registration
+  [ "$fails" = 0 ]
+}
+
+# ctx: a fresh directory and the isolated state of one case. It sets the c_* variables.
+ctx() {
+  ncase=$((ncase+1))
+  c_dir=$tmp/case$ncase
+  c_home=$c_dir/home; c_rec=$c_dir/rec; c_ts=$c_dir/ts-stub.sh; c_eng=$c_dir/engine-stub.sh
+  c_tp=
+  mkdir -p "$c_home"
+  printf '#!/bin/bash\nexit 3\n' > "$c_ts"
+}
+
+main "$@"
