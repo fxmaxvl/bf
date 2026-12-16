@@ -117,20 +117,18 @@ prose_record_read() {
   cat "$path"
 }
 
-# prose_record_take <session_id>: prints the record, then deletes it.
+# prose_record_take <session_id> [name]: prints the record, then deletes it.
 prose_record_take() {
-  local path line
-  path=$(prose_record_path "$1") || return 0
-  _prose_record_dir_owned "$(dirname "$path")" || return 0
-  [ -f "$path" ] && [ ! -L "$path" ] || return 0
-  line=$(cat "$path")
-  rm -f "$path"
+  local line
+  line=$(prose_record_read "$@")
+  prose_record_clear "$@"
   printf '%s' "$line"
 }
 
+# prose_record_clear <session_id> [name]: deletes the record, if the directory passes the owner and mode check.
 prose_record_clear() {
   local path
-  path=$(prose_record_path "$1") || return 0
+  path=$(prose_record_path "$1" "${2:-prose}") || return 0
   _prose_record_dir_owned "$(dirname "$path")" || return 0
   rm -f "$path"
 }
