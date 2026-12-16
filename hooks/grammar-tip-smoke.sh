@@ -197,6 +197,38 @@ cases_engine() {
   eq "grammar_limit with timeout on PATH stops a sleep" "$(unit 'grammar_limit 1 sleep 10; echo "rc=$?"')" "rc=124"
 }
 
+cases_dedupe() {
+  local want='did not went -> did not go: base form' uid
+  uid=$(id -u)
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  grun "$(input)"
+  grun "$(input)"
+  eq "the same last prompt makes one engine call and the second run prints nothing" "$(calls)|$out" "1|"
+  prompt "I did not went home"
+  grun "$(input)"
+  eq "a new last prompt makes a second engine call" "$(calls)|$(printf '%s' "$out" | jq -r .systemMessage)" "2|English: $want"
+  eq "the record holds a digest of 64 hex characters" "$(cat "$c_rec/bf-grammar-$uid/s1" | grep -cE '^[0-9a-f]{64}$')" 1
+  eq "no file under the case directories holds the prompt text" "$(grep -rl 'did not went' "$c_home" "$c_rec" 2>/dev/null | wc -l | tr -d ' ')" 0
+  grun "$(input '{"session_id":"s2"}')"
+  eq "another session has its own record" "$(calls)" 3
+
+  ctx; estub 0 "NONE"; prompt "I did not went there"
+  grun "$(input)"
+  grun "$(input)"
+  eq "a NONE answer still writes the record, so a repeat makes no call" "$(calls)" 1
+
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  mkdir -p "$c_rec/bf-grammar-$uid"; chmod 755 "$c_rec/bf-grammar-$uid"
+  grun "$(input)"
+  grun "$(input)"
+  eq "a record directory open to group is neither written nor read" "$(calls)" 2
+
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  mkdir -p -m 700 "$c_rec/bf-grammar-$uid"; printf 'keep\n' > "$c_dir/victim"; ln -s "$c_dir/victim" "$c_rec/bf-grammar-$uid/s1"
+  grun "$(input)"
+  eq "a symlinked record file is not written through" "$(cat "$c_dir/victim")" keep
+}
+
 main() {
   cases_layout
   cases_guards
@@ -204,6 +236,7 @@ main() {
   cases_text
   cases_answer
   cases_engine
+  cases_dedupe
   [ "$fails" = 0 ]
 }
 

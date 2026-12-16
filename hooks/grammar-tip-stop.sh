@@ -83,10 +83,13 @@ grammar_engine() {
   rm -rf "$dir"
 }
 
+# grammar_digest <text>: prints the SHA-256 of the text. The record keeps this, never the text.
+grammar_digest() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -d ' ' -f1; }
+
 grammar_main() {
   [ "${BF_GRAMMAR_HOOK:-}" = on ] || exit 0
   prose_read_input
-  local sid agent active scan prompt text msg
+  local sid agent active scan prompt text digest msg
   sid=$(prose_field .session_id)
   [ -n "$sid" ] || exit 0
   agent=$(prose_field .agent_id)
@@ -97,6 +100,10 @@ grammar_main() {
   prompt=$(printf '%s' "$scan" | jq -r .prompt 2>/dev/null)
   text=$(grammar_text "$prompt")
   [ -n "$text" ] || exit 0
+  digest=$(grammar_digest "$text")
+  [ -n "$digest" ] || exit 0
+  [ "$(prose_record_read "$sid" grammar)" != "$digest" ] || exit 0
+  prose_record_write "$sid" "$digest" grammar
   msg=$(grammar_engine "$text" | grammar_answer)
   [ -n "$msg" ] || exit 0
   printf '%s\n' "$msg"
