@@ -216,7 +216,12 @@ cases_engine() {
   unit 'PATH=$1 grammar_limit 1 sleep 10; echo "rc=$?"' "$sw" > "$c_dir/limit.out"
   t1=$(perl -MTime::HiRes=time -e 'printf "%.3f\n", time')
   eq "grammar_limit falls back to perl alarm and stops a sleep" "$(awk -v a="$t0" -v b="$t1" 'BEGIN { exit !(b - a < 5) }' && echo fast)|$(cat "$c_dir/limit.out")" "fast|rc=142"
-  eq "grammar_limit with timeout on PATH stops a sleep" "$(unit 'grammar_limit 1 sleep 10; echo "rc=$?"')" "rc=124"
+  eq "the private PATH of the perl case holds no timeout and no gtimeout" "$(unit 'PATH=$1; command -v timeout gtimeout >/dev/null; echo $?' "$sw")" 1
+
+  # A stub timeout on a private PATH, so the case needs no coreutils on the machine.
+  ctx; sw=$c_dir/bin; mkdir -p "$sw"
+  printf '#!/bin/sh\necho "$*" > "%s/timeout-args"\nexit 124\n' "$c_dir" > "$sw/timeout"; chmod +x "$sw/timeout"
+  eq "grammar_limit runs timeout when it is on PATH" "$(unit 'PATH=$1 grammar_limit 7 sleep 10; echo "rc=$?"' "$sw")|$(cat "$c_dir/timeout-args")" "rc=124|7 sleep 10"
 }
 
 cases_dedupe() {
