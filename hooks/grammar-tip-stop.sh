@@ -16,6 +16,7 @@ hooks_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # Every limit of the hook is here, so the docs can describe them in words and need no copy of a number.
 GRAMMAR_MIN_WORDS=3
+GRAMMAR_LINE_CHARS=200
 
 # The jq program of grammar_text. A prompt of a slash command holds the args between two tags, and the scan
 # may have cut the closing tag. Wrapper tags and the pasted-text placeholder are not the words of the user.
@@ -31,6 +32,16 @@ JQ
 # grammar_text <prompt>: prints the text to check, or nothing when fewer words than the minimum are left.
 grammar_text() {
   printf '%s' "$1" | jq -Rsj --argjson min "$GRAMMAR_MIN_WORDS" "$GRAMMAR_TEXT_JQ" 2>/dev/null
+}
+
+# grammar_answer: reads the raw model output on stdin and prints the hook output object, or nothing. The text
+# is untrusted and goes to a status line, so control characters go first. Only one line that holds an arrow
+# and fits the limit in characters passes. The text skips the prose lint, because it quotes the user.
+grammar_answer() {
+  LC_ALL=C tr '\t' ' ' | LC_ALL=C tr -d '\000-\010\013-\037\177' | jq -Rsc --argjson max "$GRAMMAR_LINE_CHARS" '
+    split("\n") | map(sub("^ +"; "") | sub(" +$"; "")) | map(select(. != ""))
+    | if length == 1 and .[0] != "NONE" and (.[0] | contains(" -> ")) and (.[0] | length) <= $max
+      then {systemMessage: ("English: " + .[0])} else empty end' 2>/dev/null
 }
 
 grammar_main() {

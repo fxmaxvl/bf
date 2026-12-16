@@ -131,11 +131,34 @@ cases_text() {
   eq "a two-word last prompt runs no engine" "$out|$(calls)" "|0"
 }
 
+cases_answer() {
+  local a line
+  ctx
+  a() { unit 'printf "%s" "$1" | grammar_answer' "$1" | jq -r '.systemMessage // empty'; }
+  eq "a valid line is printed with the prefix" "$(a 'did not done -> did not do: past tense is already in did')" "English: did not done -> did not do: past tense is already in did"
+  eq "the output is one object with one key" "$(unit 'printf "%s" "$1" | grammar_answer' 'a b -> c d: why' | jq -c 'keys')" '["systemMessage"]'
+  eq "NONE gives nothing" "$(a NONE)" ""
+  eq "empty output gives nothing" "$(a '')" ""
+  eq "two non-empty lines give nothing" "$(a $'a -> b: x\nc -> d: y')" ""
+  eq "a line with no arrow gives nothing" "$(a 'this text is fine')" ""
+  eq "trailing blank lines are allowed" "$(a $'a -> b: why\n\n')" "English: a -> b: why"
+  line=$(jq -rn '("é" * 196) + " -> b"')
+  eq "201 characters of non-ASCII text give nothing" "$(a "$line")" ""
+  line=$(jq -rn '("é" * 195) + " -> b"')
+  eq "200 characters of non-ASCII text are printed" "$(a "$line" | jq -Rr 'length')" "209"
+  eq "CR is removed" "$(a $'a -> b: why\r')" "English: a -> b: why"
+  eq "ESC and other control characters are removed" "$(a $'a \033[31m -> b\a: why\001')" "English: a [31m -> b: why"
+  eq "a tab becomes a space" "$(a $'a\t-> b: why')" "English: a -> b: why"
+  eq "trailing whitespace is trimmed" "$(a 'a -> b: why   ')" "English: a -> b: why"
+  eq "a quote and a backslash survive in valid JSON" "$(a 'said "x" -> says "x": a\b')" 'English: said "x" -> says "x": a\b'
+}
+
 main() {
   cases_layout
   cases_guards
   cases_registration
   cases_text
+  cases_answer
   [ "$fails" = 0 ]
 }
 
