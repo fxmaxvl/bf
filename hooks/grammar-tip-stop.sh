@@ -68,16 +68,16 @@ grammar_limit() {
 }
 
 # grammar_engine <text>: prints the model answer, or nothing when the engine fails or is too slow. The child
-# has the bf hooks off, so it cannot start this hook again. It runs in an empty directory, so the session
-# hooks of the child do not write into the project. Its output goes to a file, because a child that
-# outlives the time limit would hold a pipe open and block the hook.
+# has the bf hooks off and the BF_GRAMMAR_CHILD marker set, so it cannot start this hook again. It runs in
+# an empty directory, so the session hooks of the child do not write into the project. Its output goes to a
+# file, because a child that outlives the time limit would hold a pipe open and block the hook.
 grammar_engine() {
   local dir rc=0
   dir=$(mktemp -d "${TMPDIR:-/tmp}/bf-grammar.XXXXXX" 2>/dev/null) || return 0
   printf '%s\n\n<text>\n%s\n</text>\n' "$GRAMMAR_INSTRUCTION" "$1" > "$dir/in"
   (
     cd "$dir" || exit 1
-    BF_GRAMMAR_HOOK=off BF_SUGGEST_HOOK=off BF_PROSE_HOOK=off BF_DEPS_HOOK=off \
+    BF_GRAMMAR_CHILD=1 BF_GRAMMAR_HOOK=off BF_SUGGEST_HOOK=off BF_PROSE_HOOK=off BF_DEPS_HOOK=off \
       grammar_limit "$GRAMMAR_MODEL_TIMEOUT" bash -c "$GRAMMAR_CMD" < "$dir/in" > "$dir/out" 2>/dev/null
   ) || rc=$?
   [ "$rc" -ne 0 ] || cat "$dir/out"
@@ -102,6 +102,7 @@ grammar_gate() {
 grammar_digest() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -d ' ' -f1; }
 
 grammar_main() {
+  [ "${BF_GRAMMAR_CHILD:-}" != 1 ] || exit 0
   [ "${BF_GRAMMAR_HOOK:-}" = on ] || exit 0
   prose_read_input
   local sid scan prompt text digest msg f
