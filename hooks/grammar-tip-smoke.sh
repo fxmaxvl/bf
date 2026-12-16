@@ -153,12 +153,57 @@ cases_answer() {
   eq "a quote and a backslash survive in valid JSON" "$(a 'said "x" -> says "x": a\b')" 'English: said "x" -> says "x": a\b'
 }
 
+cases_engine() {
+  local want=$'did not went -> did not go: go is the base form after did not' d limit bound t0 t1 sw
+  ctx; estub 0 "$want"; prompt $'<command-name>/bf:quick</command-name>\n<command-args>I did not went there</command-args>'
+  grun "$(input)"
+  eq "a mistake answer prints one object with one key" "$(printf '%s' "$out" | jq -c 'keys')|$rc" '["systemMessage"]|0'
+  eq "the message starts with the prefix" "$(printf '%s' "$out" | jq -r .systemMessage)" "English: $want"
+  eq "the engine got the stripped text on stdin" "$(grep -c 'I did not went there' "$c_dir/stdin")" 1
+  eq "the engine never got the wrappers" "$(grep -c 'command-name' "$c_dir/stdin")" 0
+  eq "the engine ran once" "$(calls)" 1
+  eq "the engine env turns the other bf hooks off" "$(grep -E '^BF_(GRAMMAR|SUGGEST|PROSE|DEPS)_HOOK=' "$c_dir/env" | sort | tr '\n' ' ')" "BF_DEPS_HOOK=off BF_GRAMMAR_HOOK=off BF_PROSE_HOOK=off BF_SUGGEST_HOOK=off "
+  d=$(cat "$c_dir/pwd")
+  eq "the engine runs outside the project and the input cwd" "$([ "$d" != "$PWD" ] && [ "$d" != "$tmp" ] && echo yes)" yes
+  eq "the engine temp directory is gone afterwards" "$(test -d "$d" && echo yes || echo no)" no
+
+  ctx; estub 1 "$want"; prompt "I did not went there"
+  grun "$(input)"
+  eq "an engine that exits 1 prints nothing" "$out|$rc" "|0"
+  ctx; estub 0 ""; prompt "I did not went there"
+  grun "$(input)"
+  eq "an engine with no stdout prints nothing" "$out|$rc" "|0"
+  ctx; estub 0 "NONE"; prompt "I did not went there"
+  grun "$(input)"
+  eq "a NONE answer prints nothing" "$out|$rc" "|0"
+  ctx; prompt "I did not went there"
+  run "$(input)" BF_GRAMMAR_HOOK=on "BF_GRAMMAR_CMD=no-such-engine-here"
+  eq "a missing engine prints nothing" "$out|$rc" "|0"
+
+  limit=$(jq -r '[.hooks.Stop[].hooks[] | select(.command | test("hooks/grammar-tip-stop[.]sh\"$")) | .timeout][0]' "$hooks/hooks.json")
+  bound=$((limit - 1))
+  ctx; estub 0 "$want" 30; prompt "I did not went there"
+  t0=$(perl -MTime::HiRes=time -e 'printf "%.3f\n", time')
+  grun "$(input)"
+  t1=$(perl -MTime::HiRes=time -e 'printf "%.3f\n", time')
+  eq "an engine that sleeps past the cap ends the hook in under $bound seconds with no output" \
+    "$(awk -v a="$t0" -v b="$t1" -v m="$bound" 'BEGIN { exit !(b - a < m) }' && echo "fast")|$out|$rc" "fast||0"
+
+  ctx; sw=$c_dir/bin; mkdir -p "$sw"; ln -s "$(command -v perl)" "$sw/perl"; ln -s "$(command -v sleep)" "$sw/sleep"
+  t0=$(perl -MTime::HiRes=time -e 'printf "%.3f\n", time')
+  unit 'PATH=$1 grammar_limit 1 sleep 10; echo "rc=$?"' "$sw" > "$c_dir/limit.out"
+  t1=$(perl -MTime::HiRes=time -e 'printf "%.3f\n", time')
+  eq "grammar_limit falls back to perl alarm and stops a sleep" "$(awk -v a="$t0" -v b="$t1" 'BEGIN { exit !(b - a < 5) }' && echo fast)|$(cat "$c_dir/limit.out")" "fast|rc=142"
+  eq "grammar_limit with timeout on PATH stops a sleep" "$(unit 'grammar_limit 1 sleep 10; echo "rc=$?"')" "rc=124"
+}
+
 main() {
   cases_layout
   cases_guards
   cases_registration
   cases_text
   cases_answer
+  cases_engine
   [ "$fails" = 0 ]
 }
 
