@@ -110,10 +110,32 @@ cases_registration() {
   eq "the registered script exists" "$(test -f "$hook" && echo yes)" yes
 }
 
+cases_text() {
+  local t
+  ctx
+  t() { unit 'grammar_text "$1"' "$1"; }
+  eq "a plain prompt is kept and trimmed" "$(t $'  I did not went there.\n')" "I did not went there."
+  eq "a command keeps only its args" "$(t $'<command-name>/bf:quick</command-name>\n<command-args>I did not went there</command-args>')" "I did not went there"
+  eq "a command with no args tag gives nothing" "$(t '<command-name>/bf:quick</command-name>')" ""
+  eq "a command with empty args gives nothing" "$(t $'<command-name>/bf:quick</command-name>\n<command-args></command-args>')" ""
+  eq "an unclosed args tag keeps the text to the end" "$(t $'<command-name>/bf:quick</command-name>\n<command-args>I did not went there and then')" "I did not went there and then"
+  eq "a system-reminder block is removed" "$(t $'<system-reminder>\nnote one two three\n</system-reminder>\nI did not went there')" "I did not went there"
+  eq "a command wrapper outside the args is removed" "$(t $'<command-message>x y z</command-message> I did not went there')" "I did not went there"
+  eq "a pasted placeholder is removed" "$(t 'I did not went [Pasted text #1 +40 lines] there')" "I did not went  there"
+  eq "args and a reminder over several lines" "$(t $'<command-name>/x</command-name>\n<command-args>one\ntwo three</command-args>')" $'one\ntwo three'
+  eq "two words give nothing" "$(t 'yes ok')" ""
+  eq "three words after the strip are kept" "$(t $'<system-reminder>a b c d</system-reminder> one two three')" "one two three"
+  eq "a prompt that is only a placeholder gives nothing" "$(t '[Pasted text #2 +9 lines]')" ""
+  prompt "yes ok"; estub 0 "x -> y: z"
+  grun "$(input)"
+  eq "a two-word last prompt runs no engine" "$out|$(calls)" "|0"
+}
+
 main() {
   cases_layout
   cases_guards
   cases_registration
+  cases_text
   [ "$fails" = 0 ]
 }
 

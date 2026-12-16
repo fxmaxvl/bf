@@ -14,6 +14,25 @@ hooks_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=skill-suggest-stop.sh
 . "$hooks_dir/skill-suggest-stop.sh"
 
+# Every limit of the hook is here, so the docs can describe them in words and need no copy of a number.
+GRAMMAR_MIN_WORDS=3
+
+# The jq program of grammar_text. A prompt of a slash command holds the args between two tags, and the scan
+# may have cut the closing tag. Wrapper tags and the pasted-text placeholder are not the words of the user.
+read -r -d '' GRAMMAR_TEXT_JQ <<'JQ' || true
+(if test("<command-name>") then ((match("<command-args>(.*?)(</command-args>|\\z)"; "p") | .captures[0].string) // "") else . end)
+| gsub("<system-reminder>.*?(</system-reminder>|\\z)"; ""; "p")
+| gsub("<command-[a-z-]+>.*?</command-[a-z-]+>"; ""; "p")
+| gsub("\\[Pasted text #[0-9]+[^\\]]*\\]"; "")
+| gsub("^\\s+|\\s+$"; "")
+| if ([splits("\\s+") | select(. != "")] | length) < $min then "" else . end
+JQ
+
+# grammar_text <prompt>: prints the text to check, or nothing when fewer words than the minimum are left.
+grammar_text() {
+  printf '%s' "$1" | jq -Rsj --argjson min "$GRAMMAR_MIN_WORDS" "$GRAMMAR_TEXT_JQ" 2>/dev/null
+}
+
 grammar_main() {
   [ "${BF_GRAMMAR_HOOK:-}" = on ] || exit 0
   prose_read_input
