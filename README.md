@@ -369,6 +369,7 @@ The hook adds no Claude turn and never blocks a reply. It stays silent when:
 - the prompt has fewer words than the minimum after the hook removes wrapper tags, system reminders and pasted-text placeholders. For a slash command, only the arguments count.
 - the hook already checked the same prompt in this session.
 - TypeSafe is on and judges the text clean.
+- the TypeSafe helper has a fault other than being off or unavailable, or its answer has no score.
 - the model finds nothing, finds only a mistake in spelling, punctuation or chat style, or does not reply in time.
 - the text is not English.
 - the model reply is not one line with an arrow that fits the character limit.
@@ -376,7 +377,7 @@ The hook adds no Claude turn and never blocks a reply. It stays silent when:
 The hook decides in three steps:
 
 1. It reads the last prompt from the transcript and strips it. A hash of the stripped text stops a second check of the same prompt.
-2. When the TypeSafe helper answers, it scores the text on one question. A score under the bar ends the check. When the helper is off or fails, the next step runs. Read the TypeSafe section before you turn boosting on.
+2. When the TypeSafe helper answers, it scores the text on one question. A score under the bar ends the check. The model call runs only when the helper is off or unavailable (exit 3). Any other helper fault ends the check. Read the TypeSafe section before you turn boosting on.
 3. It runs `claude -p` with a small model and a time limit, and it takes the first line of the reply. Set `BF_GRAMMAR_CMD` to change the command. The command gets the instruction and the text on stdin. The child process runs in an empty temp directory. The bf hooks are off in it, so it cannot start this hook again. Hooks of other plugins and your own settings still run in it, and they add delay.
 
 The prompt text goes to the model on every turn that passes the guards, through your own Claude account, as any prompt does. The hook writes no log. It keeps only a hash of the last checked prompt for the session, in a private temp directory. The tip file holds only the correction line.
