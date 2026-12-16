@@ -11,7 +11,7 @@ hook=$hooks/grammar-tip-stop.sh
 tmp=$(mktemp -d) && [ -n "$tmp" ] && tmp=$(cd "$tmp" && pwd -P) || { echo "ABORT: cannot create a temp directory" >&2; exit 2; }
 trap 'rm -rf "$tmp"' EXIT
 fails=0 ncase=0
-out= rc=0
+out='' rc=0
 
 eq() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: got [$2], want [$3]"; fails=$((fails+1)); fi; }
 
@@ -131,7 +131,6 @@ cases_registration() {
 }
 
 cases_text() {
-  local t
   ctx
   t() { unit 'grammar_text "$1"' "$1"; }
   eq "a plain prompt is kept and trimmed" "$(t $'  I did not went there.\n')" "I did not went there."
@@ -152,7 +151,7 @@ cases_text() {
 }
 
 cases_answer() {
-  local a line
+  local line
   ctx
   a() { unit 'printf "%s" "$1" | grammar_answer' "$1" | jq -r '.systemMessage // empty'; }
   eq "a valid line is printed with the prefix" "$(a 'did not done -> did not do: past tense is already in did')" "English: did not done -> did not do: past tense is already in did"
@@ -337,6 +336,24 @@ cases_tip() {
   eq "the grammar hook defines no suggest_ function" "$(grep -cE '^suggest_[A-Za-z_]*[(][)]' "$hook")" 0
 }
 
+cases_docs() {
+  local readme row snippet
+  readme=$(awk '/^## /{t=($0=="## English grammar tip hook")} t' "$hooks/../README.md")
+  snippet=$(awk '/^### /{t=($0=="### Show the tip in your status line")} /^## /{t=0} t' "$hooks/../README.md")
+  row=$(grep -F 'grammar-tip-stop.sh' "$hooks/../skills/typesafe/SKILL.md")
+  eq "the README section exists" "$(printf '%s' "$readme" | head -n 1)" "## English grammar tip hook"
+  eq "the README section says off by default" "$(printf '%s' "$readme" | grep -c 'off by default')" 1
+  eq "the README section names the switch and the value on" "$(printf '%s' "$readme" | grep -cE 'set `BF_GRAMMAR_HOOK` to `on`')" 1
+  eq "the README section says the prompt goes to the model on every turn" "$(printf '%s' "$readme" | grep -ci 'every turn')" 1
+  eq "the README section says nothing is logged" "$(printf '%s' "$readme" | grep -ci 'writes no log')" 1
+  eq "the README section copies no number of the hook" "$(printf '%s' "$readme" | sed 's/^[0-9]*[.] //' | grep -c '[0-9]' | tr -d ' ')" 0
+  eq "the status line snippet reads both tip files" "$(printf '%s' "$snippet" | grep -cE '[.]bf/(suggest|grammar)/tip' | tr -d ' ')" 2
+  eq "the hooks.json description names the switch" "$(jq -r '.description' "$hooks/hooks.json" | grep -c 'BF_GRAMMAR_HOOK')" 1
+  eq "the SMOKE-TESTS row exists" "$(grep -c 'hooks/grammar-tip-smoke[.]sh' "$hooks/../skills/SMOKE-TESTS.md" | tr -d ' ')" 1
+  eq "the typesafe row exists in the existing cell form" "$(printf '%s' "$row" | grep -cF '| `/bf:*` — `grammar-tip-stop.sh` |')" 1
+  eq "the typesafe row copies no number of the hook" "$(printf '%s' "$row" | grep -c '[0-9]' | tr -d ' ')" 0
+}
+
 main() {
   cases_layout
   cases_guards
@@ -347,6 +364,7 @@ main() {
   cases_dedupe
   cases_gate
   cases_tip
+  cases_docs
   [ "$fails" = 0 ]
 }
 
