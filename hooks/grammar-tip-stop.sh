@@ -69,6 +69,19 @@ grammar_limit() {
   fi
 }
 
+# grammar_untag <text>: prints the text with every <text> and </text> removed, so the text cannot close the
+# tag that wraps it and add instructions. The loop runs until nothing is left to remove, because one removal
+# can join the parts of another tag.
+grammar_untag() {
+  local t=$1 prev='' open='<text>' close='</text>'
+  while [ "$t" != "$prev" ]; do
+    prev=$t
+    t=${t//"$open"/}
+    t=${t//"$close"/}
+  done
+  printf '%s' "$t"
+}
+
 # grammar_engine <text>: prints the model answer, or nothing when the engine fails or is too slow. The child
 # has the bf hooks off and the BF_GRAMMAR_CHILD marker set, so it cannot start this hook again. It runs in
 # an empty directory, so the session hooks of the child do not write into the project. Its output goes to a
@@ -79,7 +92,7 @@ grammar_engine() {
   # The directory holds the prompt, so a signal must not leave it behind. The trap covers signals only, so
   # the EXIT trap of prose-lib.sh stays as it is. A normal return removes the directory below.
   trap 'rm -rf "$dir"; exit 0' HUP INT TERM
-  printf '%s\n\n<text>\n%s\n</text>\n' "$GRAMMAR_INSTRUCTION" "$1" > "$dir/in"
+  printf '%s\n\n<text>\n%s\n</text>\n' "$GRAMMAR_INSTRUCTION" "$(grammar_untag "$1")" > "$dir/in"
   (
     cd "$dir" || exit 1
     BF_GRAMMAR_CHILD=1 BF_GRAMMAR_HOOK=off BF_SUGGEST_HOOK=off BF_PROSE_HOOK=off BF_DEPS_HOOK=off \
