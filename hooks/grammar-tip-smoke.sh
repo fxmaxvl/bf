@@ -192,6 +192,13 @@ cases_engine() {
   eq "the engine runs outside the project and the input cwd" "$([ "$d" != "$PWD" ] && [ "$d" != "$tmp" ] && echo yes)" yes
   eq "the engine temp directory is gone afterwards" "$(test -d "$d" && echo yes || echo no)" no
 
+  # The signal goes to the shell that runs grammar_engine, so env starts it directly and not through iso.
+  ctx; estub 0 "$want" 2; mkdir -p "$c_dir/tmpd"
+  GRAMMAR_HOOK=$hook HOME="$c_home" BF_PROSE_RECORD_ROOT="$c_rec" TMPDIR="$c_dir/tmpd" BF_GRAMMAR_CMD="bash $(printf %q "$c_eng")" \
+    bash -c '. "$GRAMMAR_HOOK"; grammar_engine "secret words here" >/dev/null' >/dev/null 2>&1 </dev/null &
+  sleep 1; kill -TERM $! 2>/dev/null; wait $! 2>/dev/null
+  eq "a signal during the engine call leaves no temp directory" "$(ls "$c_dir/tmpd" | wc -l | tr -d ' ')" 0
+
   ctx; estub 1 "$want"; prompt "I did not went there"
   grun "$(input)"
   eq "an engine that exits 1 prints nothing" "$out|$rc" "|0"

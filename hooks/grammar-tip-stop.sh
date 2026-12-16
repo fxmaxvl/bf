@@ -57,7 +57,9 @@ Otherwise reply with one line and nothing else, for the most important mistake o
 TXT
 
 # grammar_limit <seconds> <command...>: runs the command with a time limit. Stock macOS has no timeout
-# command, so the order is timeout, gtimeout, then perl alarm, which survives exec.
+# command, so the order is timeout, gtimeout, then perl alarm, which survives exec. The alarm ends the
+# command only, not a child that the command started. A group kill needs a perl fork and a process group,
+# which is more code than this fallback is worth, so such a child can outlive the limit.
 grammar_limit() {
   local secs=$1
   shift
@@ -74,6 +76,9 @@ grammar_limit() {
 grammar_engine() {
   local dir rc=0
   dir=$(mktemp -d "${TMPDIR:-/tmp}/bf-grammar.XXXXXX" 2>/dev/null) || return 0
+  # The directory holds the prompt, so a signal must not leave it behind. The trap covers signals only, so
+  # the EXIT trap of prose-lib.sh stays as it is. A normal return removes the directory below.
+  trap 'rm -rf "$dir"; exit 0' HUP INT TERM
   printf '%s\n\n<text>\n%s\n</text>\n' "$GRAMMAR_INSTRUCTION" "$1" > "$dir/in"
   (
     cd "$dir" || exit 1
@@ -82,6 +87,7 @@ grammar_engine() {
   ) || rc=$?
   [ "$rc" -ne 0 ] || cat "$dir/out"
   rm -rf "$dir"
+  trap - HUP INT TERM
 }
 
 # grammar_gate <text>: succeeds when the model call should run. TypeSafe scores the text on one question
