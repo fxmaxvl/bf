@@ -86,6 +86,10 @@ cases_registration() {
   eq "hooks.json keeps the prose-stop.sh Stop entry" \
     "$(jq -r '[.hooks.Stop[].hooks[] | select(.command | test("hooks/prose-stop[.]sh"))] | length' "$cfg")" 1
   eq "the registered script exists" "$(test -f "$hook" && echo yes)" yes
+  eq "hooks.json has one UserPromptSubmit command for the tip delete, timeout 5" \
+    "$(jq -r '[.hooks.UserPromptSubmit[].hooks[] | select(.command | test("hooks/skill-suggest-prompt[.]sh\"$")) | .timeout] | join(",")' "$cfg")" 5
+  eq "hooks.json keeps the prose-user-prompt.sh entry" \
+    "$(jq -r '[.hooks.UserPromptSubmit[].hooks[] | select(.command | test("hooks/prose-user-prompt[.]sh"))] | length' "$cfg")" 1
 }
 
 cases_scan() {
@@ -373,6 +377,49 @@ cases_dedupe() {
   eq "a symlinked record file is not written through" "$(cat "$c_dir/victim")" keep
 }
 
+cases_statusline() {
+  local prompt_hook=$hooks/skill-suggest-prompt.sh tipdir
+  ctx; fixture_skills; tipdir=$c_log/tip
+  stub 0 "$(answer 0.9 alpha 0.9)"
+  run "$(input)"
+  eq "a shown tip writes the tip text to the status line file" "$(cat "$tipdir/s1")" "$(tip_text "$out")"
+  eq "the tip dir mode is 700" "$(ls -ld "$tipdir" | cut -c1-10)" "drwx------"
+  run "$(input '{"session_id":"s2"}')"
+  printf '%s' '{"session_id":"s1"}' | iso bash "$prompt_hook" >/dev/null 2>&1
+  eq "the prompt hook deletes the tip of its session" "$(test -e "$tipdir/s1" && echo yes || echo no)" no
+  eq "the prompt hook keeps the tip of another session" "$(test -e "$tipdir/s2" && echo yes || echo no)" yes
+  printf '%s' '{"session_id":"s2"}' | iso BF_SUGGEST_HOOK=off bash "$prompt_hook" >/dev/null 2>&1
+  eq "the prompt hook deletes the tip when the hook is off" "$(test -e "$tipdir/s2" && echo yes || echo no)" no
+  eq "the prompt hook with no tip file prints nothing and exits 0" \
+    "$(printf '%s' '{"session_id":"s3"}' | iso bash "$prompt_hook" 2>&1; echo "rc=$?")" "rc=0"
+  eq "the prompt hook with input that is not JSON exits 0" "$(printf 'nope' | iso bash "$prompt_hook" >/dev/null 2>&1; echo $?)" 0
+
+  ctx; fixture_skills; tipdir=$c_log/tip
+  stub 0 "$(answer 0.9 none 0.95)"
+  run "$(input)"
+  eq "no tip writes no status line file" "$(test -e "$tipdir/s1" && echo yes || echo no)" no
+  stub 0 "$(answer 0.9 alpha 0.9)"
+  run "$(input '{"session_id":"../x"}')"
+  eq "a session id with a path part stays inside the tip dir" "$(find "$c_log" -type f -path '*tip*' | sed "s|$c_log/||")" "tip/x"
+
+  ctx; fixture_skills; tipdir=$c_log/tip
+  mkdir -p -m 700 "$tipdir"; printf 'old\n' > "$tipdir/stale"; touch -t 202001010000 "$tipdir/stale"
+  stub 0 "$(answer 0.9 alpha 0.9)"; run "$(input)"
+  eq "a tip file older than a day goes when a new tip is written" "$(test -e "$tipdir/stale" && echo yes || echo no)" no
+
+  ctx; fixture_skills; tipdir=$c_log/tip
+  mkdir -p -m 700 "$tipdir"; printf 'keep\n' > "$c_dir/victim"; ln -s "$c_dir/victim" "$tipdir/s1"
+  stub 0 "$(answer 0.9 alpha 0.9)"; run "$(input)"
+  eq "a symlinked tip file still prints the tip" "$(tip_text "$out" | cut -c1-20)" "Tip: /bf:alpha fits "
+  eq "a symlinked tip file is not written through" "$(cat "$c_dir/victim")" keep
+
+  ctx; fixture_skills
+  mkdir -p "$c_dir/target" "$c_log"; ln -s "$c_dir/target" "$c_log/tip"
+  stub 0 "$(answer 0.9 alpha 0.9)"; run "$(input)"
+  eq "a symlinked tip dir still prints the tip" "$(tip_text "$out" | cut -c1-20)" "Tip: /bf:alpha fits "
+  eq "a symlinked tip dir is not written through" "$(find "$c_dir/target" -type f | wc -l | tr -d ' ')" 0
+}
+
 cases_log() {
   local reply
   ctx
@@ -433,7 +480,7 @@ cases_real_skills() {
   local f prefix cat bad r q n
   ctx; c_skills=$hooks/../skills
   cat=$(unit 'suggest_catalog')
-  eq "the real catalog has 29 candidates" "$(printf '%s\n' "$cat" | jq -s 'length')" 29
+  eq "the real catalog has 30 candidates" "$(printf '%s\n' "$cat" | jq -s 'length')" 30
   eq "the real catalog has none of the 9 opt-out skills" "$(printf '%s\n' "$cat" | jq -rs '[.[].name | select(. == "self-audit" or . == "self-heal" or . == "write-skill" or . == "onboard-skill" or . == "typesafe" or . == "setup" or . == "kit" or . == "cross-agent" or . == "autopilot")] | length')" 0
   eq "the real catalog gives at least 12 skills with 2 or more trigger phrases" "$(printf '%s\n' "$cat" | jq -s '[.[] | select(.phrases | length >= 2)] | length >= 12')" true
 
@@ -501,6 +548,7 @@ main() {
   cases_unavailable
   cases_tip
   cases_dedupe
+  cases_statusline
   cases_log
   cases_real_skills
   cases_docs
