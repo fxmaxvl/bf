@@ -291,13 +291,9 @@ suggest_tip_write() {
 suggest_main() {
   [ "${BF_SUGGEST_HOOK:-}" = off ] && exit 0
   prose_read_input
-  local sid agent active reply transcript scan catalog prompt outcome decision name tip
-  sid=$(prose_field .session_id)
-  [ -n "$sid" ] || exit 0
-  agent=$(prose_field .agent_id)
-  [ -z "$agent" ] || exit 0
-  active=$(prose_field .stop_hook_active)
-  [ "$active" != true ] || exit 0
+  local sid reply transcript scan catalog prompt outcome decision name tip
+  tip_stop_guard
+  sid=$TIP_SID
   reply=$(prose_field .last_assistant_message)
   suggest_has_banner "$reply" && exit 0
   transcript=$(prose_field .transcript_path)

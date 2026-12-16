@@ -75,3 +75,17 @@ ts_outcome() {
     *) printf 'silent\n' ;;
   esac
 }
+
+# tip_stop_guard: the checks that both Stop hooks make after they read the input. It exits the hook with 0
+# when the session id is empty, the turn belongs to a sub-agent, or a Stop hook is already active. Otherwise it
+# sets TIP_SID. Call it in the main function, never in a subshell, because the exit must end the hook. It
+# needs PROSE_INPUT, so call prose_read_input first.
+tip_stop_guard() {
+  local agent active
+  TIP_SID=$(prose_field .session_id)
+  [ -n "$TIP_SID" ] || exit 0
+  agent=$(prose_field .agent_id)
+  [ -z "$agent" ] || exit 0
+  active=$(prose_field .stop_hook_active)
+  [ "$active" != true ] || exit 0
+}

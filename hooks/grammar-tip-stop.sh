@@ -104,13 +104,9 @@ grammar_digest() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -d ' ' -f1
 grammar_main() {
   [ "${BF_GRAMMAR_HOOK:-}" = on ] || exit 0
   prose_read_input
-  local sid agent active scan prompt text digest msg f
-  sid=$(prose_field .session_id)
-  [ -n "$sid" ] || exit 0
-  agent=$(prose_field .agent_id)
-  [ -z "$agent" ] || exit 0
-  active=$(prose_field .stop_hook_active)
-  [ "$active" != true ] || exit 0
+  local sid scan prompt text digest msg f
+  tip_stop_guard
+  sid=$TIP_SID
   scan=$(suggest_transcript_scan "$(prose_field .transcript_path)")
   prompt=$(printf '%s' "$scan" | jq -r .prompt 2>/dev/null)
   text=$(grammar_text "$prompt")
