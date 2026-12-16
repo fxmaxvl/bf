@@ -84,6 +84,26 @@ grammar_engine() {
   rm -rf "$dir"
 }
 
+# grammar_tip_path <session_id>: prints the path of the grammar tip file of the session, or fails when
+# nothing is left of the id after sanitizing. The path is <grammar root>/tip/<session id>, the same form as
+# the suggest tip file, so one status line snippet reads both.
+grammar_tip_path() {
+  local sid
+  sid=$(printf '%s' "$1" | tr -cd 'A-Za-z0-9_-')
+  [ -n "$sid" ] || return 1
+  printf '%s/tip/%s' "${BF_GRAMMAR_ROOT:-$HOME/.bf/grammar}" "$sid"
+}
+
+# tip_files_clear <session_id>: deletes every tip file of the session. This is the one list of the tip
+# roots, and skill-suggest-prompt.sh calls it.
+tip_files_clear() {
+  local fn f
+  for fn in suggest_tip_path grammar_tip_path; do
+    f=$("$fn" "$1") || continue
+    rm -f "$f"
+  done
+}
+
 # grammar_gate <text>: succeeds when the model call should run. TypeSafe scores the text on one question
 # when its helper answers, and a score under the bar means the text is clean. When the helper is unavailable
 # the model call runs. Any other result, such as a fault or an answer that holds no score, is silent.
@@ -104,7 +124,7 @@ grammar_digest() { printf '%s' "$1" | shasum -a 256 2>/dev/null | cut -d ' ' -f1
 grammar_main() {
   [ "${BF_GRAMMAR_HOOK:-}" = on ] || exit 0
   prose_read_input
-  local sid agent active scan prompt text digest msg
+  local sid agent active scan prompt text digest msg f
   sid=$(prose_field .session_id)
   [ -n "$sid" ] || exit 0
   agent=$(prose_field .agent_id)
@@ -123,6 +143,9 @@ grammar_main() {
   msg=$(grammar_engine "$text" | grammar_answer)
   [ -n "$msg" ] || exit 0
   printf '%s\n' "$msg"
+  if f=$(grammar_tip_path "$sid"); then
+    tip_file_write "$f" "$(printf '%s' "$msg" | jq -r .systemMessage)"
+  fi
   exit 0
 }
 

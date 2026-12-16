@@ -318,18 +318,26 @@ suggest_tip_path() {
   printf '%s/tip/%s' "${BF_SUGGEST_LOG_ROOT:-$HOME/.bf/suggest}" "$sid"
 }
 
-# suggest_tip_write <session_id> <hook output>: writes the tip text to the status line file, so a status line
-# can show it until the next prompt. skill-suggest-prompt.sh deletes it. Files older than a day go first,
-# because the tip of the last turn of a session is never deleted by a prompt. A failed check writes nothing.
-suggest_tip_write() {
-  local f dir
-  f=$(suggest_tip_path "$1") || return 0
+# tip_file_write <file> <text>: writes the text to a status line tip file, so a status line can show it until
+# the next prompt. skill-suggest-prompt.sh deletes it. Files older than a day go first, because the tip of
+# the last turn of a session is never deleted by a prompt. A failed check writes nothing. The text is plain.
+tip_file_write() {
+  local f=$1 dir
   dir=$(dirname "$f")
   [ ! -L "$dir" ] && [ ! -L "$(dirname "$dir")" ] || return 0
   mkdir -p -m 700 "$(dirname "$dir")" 2>/dev/null && mkdir -p -m 700 "$dir" 2>/dev/null || return 0
   find "$dir" -type f -mtime +1 -delete 2>/dev/null
   [ ! -L "$f" ] || return 0
-  printf '%s' "$2" | jq -r '.systemMessage // empty' > "$f" 2>/dev/null || rm -f "$f"
+  printf '%s\n' "$2" > "$f" 2>/dev/null || rm -f "$f"
+}
+
+# suggest_tip_write <session_id> <hook output>: writes the systemMessage of the hook output to the tip file
+# of the session.
+suggest_tip_write() {
+  local f text
+  f=$(suggest_tip_path "$1") || return 0
+  text=$(printf '%s' "$2" | jq -r '.systemMessage // empty' 2>/dev/null) || return 0
+  tip_file_write "$f" "$text"
 }
 
 suggest_main() {

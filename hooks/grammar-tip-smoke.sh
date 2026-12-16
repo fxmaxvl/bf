@@ -228,7 +228,7 @@ cases_dedupe() {
   grun "$(input)"
   eq "a new last prompt makes a second engine call" "$(calls)|$(printf '%s' "$out" | jq -r .systemMessage)" "2|English: $want"
   eq "the record holds a digest of 64 hex characters" "$(cat "$c_rec/bf-grammar-$uid/s1" | grep -cE '^[0-9a-f]{64}$')" 1
-  eq "no file under the case directories holds the prompt text" "$(grep -rl 'did not went' "$c_home" "$c_rec" 2>/dev/null | wc -l | tr -d ' ')" 0
+  eq "no file under the case directories holds the prompt text" "$(grep -rlE 'went (there|home)' "$c_home" "$c_rec" 2>/dev/null | wc -l | tr -d ' ')" 0
   grun "$(input '{"session_id":"s2"}')"
   eq "another session has its own record" "$(calls)" 3
 
@@ -283,6 +283,60 @@ cases_gate() {
   eq "a prompt that the gate judged clean is not asked again" "$(calls)" 0
 }
 
+cases_tip() {
+  local want='did not went -> did not go: base form' tipdir prompt_hook=$hooks/skill-suggest-prompt.sh
+  ctx; estub 0 "$want"; prompt "I did not went there"; tipdir=$c_home/.bf/grammar/tip
+  grun "$(input)"
+  eq "a valid answer writes the correction to the tip file" "$(cat "$tipdir/s1")" "English: $want"
+  eq "the tip dir mode is 700" "$(ls -ld "$tipdir" | cut -c1-10)" "drwx------"
+  eq "the grammar root mode is 700" "$(ls -ld "$c_home/.bf/grammar" | cut -c1-10)" "drwx------"
+  eq "no file under the case directories holds the prompt text" "$(grep -rl 'did not went there' "$c_home" "$c_rec" 2>/dev/null | wc -l | tr -d ' ')" 0
+  eq "the case directories hold only the tip file and the record" "$(find "$c_home" "$c_rec" -type f | sed "s|$c_dir/||" | sort | tr '\n' ' ')" "home/.bf/grammar/tip/s1 rec/bf-grammar-$(id -u)/s1 "
+
+  ctx; estub 0 "$want"; prompt "I did not went there"; tipdir=$c_home/.bf/grammar/tip
+  grun "$(input '{"session_id":"../x"}')"
+  eq "a session id with a path part stays inside the tip dir" "$(find "$c_home" -type f -path '*tip*' | sed "s|$c_home/.bf/grammar/||")" "tip/x"
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  grun "$(input '{"session_id":".."}')"
+  eq "an id with nothing left writes no tip file but still prints the tip" "$(find "$c_home" -type f -path '*tip*' | wc -l | tr -d ' ')|$(printf '%s' "$out" | jq -r .systemMessage)" "0|English: $want"
+
+  ctx; estub 0 "$want"; prompt "I did not went there"; tipdir=$c_home/.bf/grammar/tip
+  mkdir -p -m 700 "$c_home/.bf/grammar" "$c_dir/elsewhere"; ln -s "$c_dir/elsewhere" "$tipdir"
+  grun "$(input)"
+  eq "a symlinked tip dir is not written through" "$(ls "$c_dir/elsewhere" | wc -l | tr -d ' ')|$(printf '%s' "$out" | jq -r .systemMessage)" "0|English: $want"
+  ctx; estub 0 "$want"; prompt "I did not went there"
+  mkdir -p -m 700 "$c_home/.bf" "$c_dir/elsewhere/tip"; ln -s "$c_dir/elsewhere" "$c_home/.bf/grammar"
+  grun "$(input)"
+  eq "a symlinked grammar root is not written through" "$(ls "$c_dir/elsewhere/tip" | wc -l | tr -d ' ')" 0
+  ctx; estub 0 "$want"; prompt "I did not went there"; tipdir=$c_home/.bf/grammar/tip
+  mkdir -p -m 700 "$tipdir"; printf 'keep\n' > "$c_dir/victim"; ln -s "$c_dir/victim" "$tipdir/s1"
+  grun "$(input)"
+  eq "a symlinked tip file is not written through" "$(cat "$c_dir/victim")" keep
+
+  ctx; estub 0 "$want"; prompt "I did not went there"; tipdir=$c_home/.bf/grammar/tip
+  mkdir -p -m 700 "$tipdir"; printf 'old\n' > "$tipdir/stale"; touch -t 202001010000 "$tipdir/stale"
+  grun "$(input)"
+  eq "a tip file older than a day goes when a new tip is written" "$(test -e "$tipdir/stale" && echo yes || echo no)" no
+
+  for v in unset on; do
+    ctx; estub 0 "$want"; prompt "I did not went there"; tipdir=$c_home/.bf/grammar/tip
+    grun "$(input)"
+    grun "$(input '{"session_id":"s2"}')"
+    if [ "$v" = on ]; then
+      printf '%s' '{"session_id":"s1"}' | iso BF_GRAMMAR_HOOK=on bash "$prompt_hook" >/dev/null 2>&1
+    else
+      printf '%s' '{"session_id":"s1"}' | iso bash "$prompt_hook" >/dev/null 2>&1
+    fi
+    eq "the prompt hook deletes the grammar tip of its session (hook $v)" "$(test -e "$tipdir/s1" && echo yes || echo no)" no
+    eq "the prompt hook keeps the grammar tip of another session (hook $v)" "$(test -e "$tipdir/s2" && echo yes || echo no)" yes
+  done
+  ctx; mkdir -p -m 700 "$c_dir/suggest/tip" "$c_home/.bf/grammar/tip"; printf 'a\n' > "$c_dir/suggest/tip/s1"; printf 'b\n' > "$c_home/.bf/grammar/tip/s1"
+  printf '%s' '{"session_id":"s1"}' | iso bash "$prompt_hook" >/dev/null 2>&1
+  eq "the prompt hook deletes both tip files" "$(find "$c_dir/suggest/tip" "$c_home/.bf/grammar/tip" -type f | wc -l | tr -d ' ')" 0
+  eq "the prompt hook with input that is not JSON exits 0" "$(printf 'nope' | iso bash "$prompt_hook" >/dev/null 2>&1; echo $?)" 0
+  eq "the grammar hook defines no suggest_ function" "$(grep -cE '^suggest_[A-Za-z_]*[(][)]' "$hook")" 0
+}
+
 main() {
   cases_layout
   cases_guards
@@ -292,6 +346,7 @@ main() {
   cases_engine
   cases_dedupe
   cases_gate
+  cases_tip
   [ "$fails" = 0 ]
 }
 
