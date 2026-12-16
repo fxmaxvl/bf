@@ -300,10 +300,35 @@ suggest_log() {
     '{time: $t, repo: $r, skill: $d.skill, confidence: $d.confidence, source: $d.source, shown: $d.shown, reply_words: $w}' >> "$log"
 }
 
+# suggest_tip_path <session_id>: prints the path of the status line file of the session, or fails when nothing
+# is left of the id after sanitizing. The path is a contract with the status line snippet in the README:
+# <log root>/tip/<session id>, with the id cut to letters, digits, _ and -. A path change breaks every
+# status line that reads it.
+suggest_tip_path() {
+  local sid
+  sid=$(printf '%s' "$1" | tr -cd 'A-Za-z0-9_-')
+  [ -n "$sid" ] || return 1
+  printf '%s/tip/%s' "${BF_SUGGEST_LOG_ROOT:-$HOME/.bf/suggest}" "$sid"
+}
+
+# suggest_tip_write <session_id> <hook output>: writes the tip text to the status line file, so a status line
+# can show it until the next prompt. skill-suggest-prompt.sh deletes it. Files older than a day go first,
+# because the tip of the last turn of a session is never deleted by a prompt. A failed check writes nothing.
+suggest_tip_write() {
+  local f dir
+  f=$(suggest_tip_path "$1") || return 0
+  dir=$(dirname "$f")
+  [ ! -L "$dir" ] && [ ! -L "$(dirname "$dir")" ] || return 0
+  mkdir -p -m 700 "$(dirname "$dir")" 2>/dev/null && mkdir -p -m 700 "$dir" 2>/dev/null || return 0
+  find "$dir" -type f -mtime +1 -delete 2>/dev/null
+  [ ! -L "$f" ] || return 0
+  printf '%s' "$2" | jq -r '.systemMessage // empty' > "$f" 2>/dev/null || rm -f "$f"
+}
+
 suggest_main() {
   [ "${BF_SUGGEST_HOOK:-}" = off ] && exit 0
   prose_read_input
-  local sid agent active reply transcript scan catalog prompt outcome decision name
+  local sid agent active reply transcript scan catalog prompt outcome decision name tip
   sid=$(prose_field .session_id)
   [ -n "$sid" ] || exit 0
   agent=$(prose_field .agent_id)
@@ -330,7 +355,9 @@ suggest_main() {
     name=$(printf '%s' "$decision" | jq -r .skill)
     if ! suggest_seen "$sid" "$name"; then
       decision=$(printf '%s' "$decision" | jq -c '.shown = true')
-      suggest_tip "$decision"
+      tip=$(suggest_tip "$decision")
+      printf '%s\n' "$tip"
+      suggest_tip_write "$sid" "$tip"
       suggest_mark "$sid" "$name"
     fi
   fi

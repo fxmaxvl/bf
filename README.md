@@ -342,6 +342,22 @@ Each decision that reached a judgment writes one JSON line to `~/.bf/suggest/log
 
 To turn the hook off, set `BF_SUGGEST_HOOK` to `off` in the `env` block of a settings file.
 
+### Show the tip in your status line
+
+Claude Code shows the tip as a dim line under the reply, and that line is easy to miss. The hook also writes the tip text to `~/.bf/suggest/tip/<session id>`, and the UserPromptSubmit hook `hooks/skill-suggest-prompt.sh` deletes that file when you send the next prompt. So a status line that reads the file shows the tip from the end of the reply until your next prompt. The session id in the file name keeps only letters, digits, `_` and `-`.
+
+A plugin cannot change your status line, so add these lines to your status line script. The script gets the status line JSON in `$input` and prints `$output`:
+
+```sh
+sid=$(printf '%s' "$input" | jq -r '.session_id // empty' | tr -cd 'A-Za-z0-9_-')
+tip_file="$HOME/.bf/suggest/tip/$sid"
+if [ -n "$sid" ] && [ -f "$tip_file" ]; then
+  output="$output\n\033[33m$(tr -d '\\' < "$tip_file")\033[0m"
+fi
+```
+
+The snippet puts the tip on a second line in yellow. It removes backslashes from the tip, so `printf '%b'` cannot read them as escapes.
+
 ## Optional: TypeSafe boosting
 
 **bf works fully without this.** You can skip the section and miss nothing. No skill requires it, no
