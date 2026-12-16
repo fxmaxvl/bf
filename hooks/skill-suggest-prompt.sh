@@ -8,10 +8,9 @@
 set -uo pipefail
 
 hooks_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# The grammar hook sources the suggest hook, and neither runs anything when sourced. prose-lib.sh, which they
-# source, sets the EXIT trap that turns every failure into exit 0.
-# shellcheck source=grammar-tip-stop.sh
-. "$hooks_dir/grammar-tip-stop.sh"
+# tip-lib.sh brings prose-lib.sh, which sets the EXIT trap that turns every failure into exit 0.
+# shellcheck source=tip-lib.sh
+. "$hooks_dir/tip-lib.sh"
 
 prose_read_input
 sid=$(prose_field .session_id)

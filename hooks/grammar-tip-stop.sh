@@ -9,8 +9,8 @@ set -uo pipefail
 
 # Found from this file, never from CLAUDE_PLUGIN_ROOT, so the hook also runs outside Claude Code.
 hooks_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# The suggest hook runs nothing when sourced. It brings prose-lib.sh, which sets the EXIT trap that turns
-# every failure into exit 0, and the transcript scan, the TypeSafe call and the tip writer.
+# The suggest hook runs nothing when sourced. It brings tip-lib.sh, which brings prose-lib.sh and its EXIT
+# trap that turns every failure into exit 0, and it has the transcript scan.
 # shellcheck source=skill-suggest-stop.sh
 . "$hooks_dir/skill-suggest-stop.sh"
 
@@ -84,33 +84,13 @@ grammar_engine() {
   rm -rf "$dir"
 }
 
-# grammar_tip_path <session_id>: prints the path of the grammar tip file of the session, or fails when
-# nothing is left of the id after sanitizing. The path is <grammar root>/tip/<session id>, the same form as
-# the suggest tip file, so one status line snippet reads both.
-grammar_tip_path() {
-  local sid
-  sid=$(printf '%s' "$1" | tr -cd 'A-Za-z0-9_-')
-  [ -n "$sid" ] || return 1
-  printf '%s/tip/%s' "${BF_GRAMMAR_ROOT:-$HOME/.bf/grammar}" "$sid"
-}
-
-# tip_files_clear <session_id>: deletes every tip file of the session. This is the one list of the tip
-# roots, and skill-suggest-prompt.sh calls it.
-tip_files_clear() {
-  local fn f
-  for fn in suggest_tip_path grammar_tip_path; do
-    f=$("$fn" "$1") || continue
-    rm -f "$f"
-  done
-}
-
 # grammar_gate <text>: succeeds when the model call should run. TypeSafe scores the text on one question
 # when its helper answers, and a score under the bar means the text is clean. When the helper is unavailable
 # the model call runs. Any other result, such as a fault or an answer that holds no score, is silent.
 grammar_gate() {
   local questions outcome
   questions=$(jq -cn '{grammar: {type: "noul", instructions: "Does this English text contain a grammar mistake? Ignore spelling, typos, capitalization, punctuation and chat style."}}')
-  outcome=$(suggest_ts_outcome "$questions" "$(printf '%s' "$1" | jq -Rs .)" '(.grammar | objects | .noul | type) == "number"')
+  outcome=$(ts_outcome "$questions" "$(printf '%s' "$1" | jq -Rs .)" '(.grammar | objects | .noul | type) == "number"')
   case ${outcome%%$'\t'*} in
     answer) printf '%s' "${outcome#*$'\t'}" | jq_true '.grammar.noul >= $bar' --argjson bar "$GRAMMAR_BAR" ;;
     fallback) return 0 ;;
@@ -143,7 +123,7 @@ grammar_main() {
   msg=$(grammar_engine "$text" | grammar_answer)
   [ -n "$msg" ] || exit 0
   printf '%s\n' "$msg"
-  if f=$(grammar_tip_path "$sid"); then
+  if f=$(tip_path "$(tip_grammar_root)" "$sid"); then
     tip_file_write "$f" "$(printf '%s' "$msg" | jq -r .systemMessage)"
   fi
   exit 0

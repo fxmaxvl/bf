@@ -308,7 +308,7 @@ cases_fallback() {
 
   # The bound is one second under the hooks.json limit, so a loaded machine still ends in time.
   local ask_timeout limit bound t0 t1
-  ask_timeout=$(unit 'printf %s "$SUGGEST_ASK_TIMEOUT"')
+  ask_timeout=$(unit 'printf %s "$TIP_TS_TIMEOUT"')
   limit=$(jq -r '[.hooks.Stop[].hooks[] | select(.command | test("hooks/skill-suggest-stop[.]sh\"$")) | .timeout][0]' "$hooks/hooks.json")
   bound=$((limit - 1))
   stub 3 "" "$ask_timeout"

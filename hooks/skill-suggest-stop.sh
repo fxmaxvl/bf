@@ -9,9 +9,10 @@ set -uo pipefail
 
 # Found from this file, never from CLAUDE_PLUGIN_ROOT, so the hook also runs outside Claude Code.
 hooks_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# prose-lib.sh sets the EXIT trap that turns every failure into exit 0. Do not replace the trap.
-# shellcheck source=prose-lib.sh
-. "$hooks_dir/prose-lib.sh"
+# tip-lib.sh brings prose-lib.sh, which sets the EXIT trap that turns every failure into exit 0. Do not
+# replace the trap.
+# shellcheck source=tip-lib.sh
+. "$hooks_dir/tip-lib.sh"
 # shellcheck source=skill-frontmatter-lib.sh
 . "$hooks_dir/skill-frontmatter-lib.sh"
 
@@ -22,7 +23,6 @@ SUGGEST_WINDOW_PROMPTS=3
 SUGGEST_PROMPT_CHARS=2000
 SUGGEST_REASON_CHARS=80
 SUGGEST_REPLY_CHARS=4000
-SUGGEST_ASK_TIMEOUT=3
 SUGGEST_HELPS_BAR=0.6
 SUGGEST_PICK_BAR=0.8
 SUGGEST_MIN_PHRASES=2
@@ -31,7 +31,6 @@ SUGGEST_LOG_WORD_MIN=4
 SUGGEST_COMMA_MIN=50
 SUGGEST_LOG_MAX_BYTES=${BF_SUGGEST_LOG_MAX_BYTES:-5242880}
 SUGGEST_SKILLS_ROOT=${BF_SUGGEST_SKILLS_ROOT:-$hooks_dir/../skills}
-SUGGEST_TS_ASK=${TYPESAFE_ASK:-$hooks_dir/../skills/typesafe/scripts/typesafe-ask.sh}
 
 # suggest_has_banner <text>: succeeds when the text holds the banner prefix. The prefix is the other side
 # of a contract with every top-level skills/*/SKILL.md that prints a banner. A skill that prints a
@@ -158,36 +157,9 @@ suggest_build_questions() {
 # suggest_build_state <prompt> <reply>: prints the state that TypeSafe judges.
 suggest_build_state() { jq -cn --arg p "$1" --arg r "$2" '{user_prompt: $p, reply: $r}'; }
 
-# suggest_ts_outcome <questions json> <state json> <answer check>: asks TypeSafe and prints one outcome:
-# "answer<TAB><answers json>", "fallback" or "silent". The answer check is a jq filter that the answers must
-# satisfy. This function owns the exit-code table of skills/typesafe/scripts/typesafe-ask.sh. Exit 3 of that
-# script means unavailable (off, no key, timeout, HTTP error, no answers), and only that is "fallback". The
-# script also exits 3 when its own input is bad (questions that are not JSON, a missing state file, no temp
-# file). Those are bugs of the caller, so this function checks both inputs first and answers "silent"
-# instead of hiding the bug behind a fallback.
-suggest_ts_outcome() {
-  local q s ans rc=0
-  q=$(mktemp "${TMPDIR:-/tmp}/bf-suggest.XXXXXX" 2>/dev/null) || { printf 'silent\n'; return 0; }
-  s=$(mktemp "${TMPDIR:-/tmp}/bf-suggest.XXXXXX" 2>/dev/null) || { rm -f "$q"; printf 'silent\n'; return 0; }
-  printf '%s\n' "$1" > "$q"
-  printf '%s\n' "$2" > "$s"
-  if jq_true '.' "$q" && jq_true '.' "$s"; then
-    ans=$(bash "$SUGGEST_TS_ASK" --questions "$q" --state "$s" --timeout "$SUGGEST_ASK_TIMEOUT" 2>/dev/null) || rc=$?
-  else
-    rc=2
-  fi
-  rm -f "$q" "$s"
-  case $rc in
-    0) if printf '%s' "$ans" | jq_true "$3"
-       then printf 'answer\t%s\n' "$ans"; else printf 'silent\n'; fi ;;
-    3) printf 'fallback\n' ;;
-    *) printf 'silent\n' ;;
-  esac
-}
-
 # suggest_ask <catalog> <prompt> <reply>: asks TypeSafe the two questions of the hook.
 suggest_ask() {
-  suggest_ts_outcome "$(suggest_build_questions "$1" 2>/dev/null)" "$(suggest_build_state "$2" "$3" 2>/dev/null)" \
+  ts_outcome "$(suggest_build_questions "$1" 2>/dev/null)" "$(suggest_build_state "$2" "$3" 2>/dev/null)" \
     'type == "object" and has("helps") and has("skill")'
 }
 
@@ -307,35 +279,11 @@ suggest_log() {
     '{time: $t, repo: $r, skill: $d.skill, confidence: $d.confidence, source: $d.source, shown: $d.shown, reply_words: $w}' >> "$log"
 }
 
-# suggest_tip_path <session_id>: prints the path of the status line file of the session, or fails when nothing
-# is left of the id after sanitizing. The path is a contract with the status line snippet in the README:
-# <log root>/tip/<session id>, with the id cut to letters, digits, _ and -. A path change breaks every
-# status line that reads it.
-suggest_tip_path() {
-  local sid
-  sid=$(printf '%s' "$1" | tr -cd 'A-Za-z0-9_-')
-  [ -n "$sid" ] || return 1
-  printf '%s/tip/%s' "${BF_SUGGEST_LOG_ROOT:-$HOME/.bf/suggest}" "$sid"
-}
-
-# tip_file_write <file> <text>: writes the text to a status line tip file, so a status line can show it until
-# the next prompt. skill-suggest-prompt.sh deletes it. Files older than a day go first, because the tip of
-# the last turn of a session is never deleted by a prompt. A failed check writes nothing. The text is plain.
-tip_file_write() {
-  local f=$1 dir
-  dir=$(dirname "$f")
-  [ ! -L "$dir" ] && [ ! -L "$(dirname "$dir")" ] || return 0
-  mkdir -p -m 700 "$(dirname "$dir")" 2>/dev/null && mkdir -p -m 700 "$dir" 2>/dev/null || return 0
-  find "$dir" -type f -mtime +1 -delete 2>/dev/null
-  [ ! -L "$f" ] || return 0
-  printf '%s\n' "$2" > "$f" 2>/dev/null || rm -f "$f"
-}
-
 # suggest_tip_write <session_id> <hook output>: writes the systemMessage of the hook output to the tip file
 # of the session.
 suggest_tip_write() {
   local f text
-  f=$(suggest_tip_path "$1") || return 0
+  f=$(tip_path "$(tip_suggest_root)" "$1") || return 0
   text=$(printf '%s' "$2" | jq -r '.systemMessage // empty' 2>/dev/null) || return 0
   tip_file_write "$f" "$text"
 }
