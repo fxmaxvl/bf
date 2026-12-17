@@ -9,10 +9,12 @@ set -uo pipefail
 
 # Found from this file, never from CLAUDE_PLUGIN_ROOT, so the hook also runs outside Claude Code.
 hooks_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# The suggest hook runs nothing when sourced. It brings tip-lib.sh, which brings prose-lib.sh and its EXIT
-# trap that turns every failure into exit 0, and it has the transcript scan.
-# shellcheck source=skill-suggest-stop.sh
-. "$hooks_dir/skill-suggest-stop.sh"
+# tip-lib.sh brings prose-lib.sh and its EXIT trap that turns every failure into exit 0. Do not replace the
+# trap.
+# shellcheck source=tip-lib.sh
+. "$hooks_dir/tip-lib.sh"
+# shellcheck source=transcript-lib.sh
+. "$hooks_dir/transcript-lib.sh"
 
 # Every limit of the hook is here, so the docs can describe them in words and need no copy of a number.
 GRAMMAR_MIN_WORDS=3
@@ -127,7 +129,7 @@ grammar_main() {
   local sid scan prompt text digest msg f
   tip_stop_guard
   sid=$TIP_SID
-  scan=$(suggest_transcript_scan "$(prose_field .transcript_path)")
+  scan=$(transcript_scan "$(prose_field .transcript_path)")
   prompt=$(printf '%s' "$scan" | jq -r .prompt 2>/dev/null)
   text=$(grammar_text "$prompt")
   [ -n "$text" ] || exit 0

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Shared helpers of the tip hooks: the status line tip files and the TypeSafe call. Source this file. Do not
-# execute it. skill-suggest-stop.sh, grammar-tip-stop.sh and skill-suggest-prompt.sh source it. It brings
+# execute it. skill-suggest-stop.sh, skill-suggest-prompt.sh and grammar-tip-stop.sh source it. It brings
 # prose-lib.sh, which sets the EXIT trap that turns every failure into exit 0. Do not replace the trap.
 
 _tip_hooks_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

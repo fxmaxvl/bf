@@ -56,8 +56,8 @@ tl_pad() { jq -cn --argjson n "$1" '{type:"assistant", message:{role:"assistant"
 
 # scan_state <file> [VAR=value...]: the state that the transcript scan gives for a file.
 # capped <file>: the scan of a file with a small tail cap.
-capped() { BF_SUGGEST_TAIL_BYTES=800 unit 'suggest_transcript_scan "$1"' "$1"; }
-scan_state() { local f=$1; shift; unit 'suggest_transcript_scan "$1"' "$f" | jq -r .state; }
+capped() { BF_SUGGEST_TAIL_BYTES=800 unit 'transcript_scan "$1"' "$1"; }
+scan_state() { local f=$1; shift; unit 'transcript_scan "$1"' "$f" | jq -r .state; }
 
 cases_guards() {
   ctx
@@ -96,7 +96,7 @@ cases_scan() {
   local f cmd skill
   ctx; f=$c_dir/t.jsonl
   eq "fixture as is: a /clear after the invocation is free" "$(scan_state "$fixture")" free
-  eq "fixture as is: the truncated last line does not break the parse" "$(unit 'suggest_transcript_scan "$1"' "$fixture" | jq -r '.state + "|" + .prompt')" "free|"
+  eq "fixture as is: the truncated last line does not break the parse" "$(unit 'transcript_scan "$1"' "$fixture" | jq -r '.state + "|" + .prompt')" "free|"
   head -n 3 "$fixture" > "$f"
   eq "fixture head: a /bf: command in the window is inside" "$(scan_state "$f")" inside
   { tl_cmd bf:research; tl_user a; tl_user b; } > "$f"
@@ -124,11 +124,11 @@ cases_scan() {
   eq "a file over the cap with 3 prompts in the tail and no invocation is free" "$(capped "$f" | jq -r .state)" free
 
   { tl_user first; tl_user "last prompt"; } > "$f"
-  eq "prompt of a string content" "$(unit 'suggest_transcript_scan "$1"' "$f" | jq -r .prompt)" "last prompt"
+  eq "prompt of a string content" "$(unit 'transcript_scan "$1"' "$f" | jq -r .prompt)" "last prompt"
   { tl_user first; jq -cn '{type:"user", message:{role:"user", content:[{type:"text", text:"look"}, {type:"image", source:{}}, {type:"text", text:"here"}]}}'; } > "$f"
-  eq "prompt of an array content joins the text items" "$(unit 'suggest_transcript_scan "$1"' "$f" | jq -r .prompt)" $'look\nhere'
+  eq "prompt of an array content joins the text items" "$(unit 'transcript_scan "$1"' "$f" | jq -r .prompt)" $'look\nhere'
   { tl_user "$(head -c 2500 /dev/zero | tr '\0' 'p')"; } > "$f"
-  eq "prompt is cut to the prompt limit" "$(unit 'suggest_transcript_scan "$1"' "$f" | jq -r '.prompt | length')" 2000
+  eq "prompt is cut to the prompt limit" "$(unit 'transcript_scan "$1"' "$f" | jq -r '.prompt | length')" 2000
 
   { tl_cmd bf:research; tl_user a; } > "$c_dir/tp.jsonl"; c_tp=$c_dir/tp.jsonl
   run "$(input)"
