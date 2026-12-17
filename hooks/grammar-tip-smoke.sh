@@ -177,6 +177,18 @@ cases_answer() {
   eq "a quote and a backslash survive in valid JSON" "$(a 'said "x" -> says "x": a\b')" 'English: said "x" -> says "x": a\b'
 }
 
+# hook_switches: prints each BF_*_HOOK name that a hook script names, once. Smoke files are left out. The
+# case patterns sit in a function, because bash 3.2 cannot parse a case inside a command substitution.
+hook_switches() {
+  local f
+  for f in "$hooks"/*.sh; do
+    case $f in
+      *-smoke.sh) continue ;;
+    esac
+    grep -o 'BF_[A-Z]*_HOOK' "$f"
+  done | sort -u
+}
+
 cases_engine() {
   local want=$'did not went -> did not go: go is the base form after did not' d limit bound t0 t1 sw
   ctx; estub 0 "$want"; prompt $'<command-name>/bf:quick</command-name>\n<command-args>I did not went there</command-args>'
@@ -188,10 +200,8 @@ cases_engine() {
   eq "the engine ran once" "$(calls)" 1
   eq "the engine env turns the other bf hooks off" "$(grep -E '^BF_(GRAMMAR|SUGGEST|PROSE|DEPS|REMOTE)_HOOK=' "$c_dir/env" | sort | tr '\n' ' ')" "BF_DEPS_HOOK=off BF_GRAMMAR_HOOK=off BF_PROSE_HOOK=off BF_REMOTE_HOOK=off BF_SUGGEST_HOOK=off "
   # Every hook switch any hook reads must be off in the child, so a new switch cannot be missed.
-  eq "the engine env turns off every hook switch that a hook names" "$(
-    for f in "$hooks"/*.sh; do case $f in *-smoke.sh) continue ;; esac; grep -o 'BF_[A-Z]*_HOOK' "$f"; done | sort -u |
-      while read -r name; do grep -c "^$name=off\$" "$c_dir/env" | sed "s/^/$name /"; done | tr '\n' ' ')" \
-    "$(for f in "$hooks"/*.sh; do case $f in *-smoke.sh) continue ;; esac; grep -o 'BF_[A-Z]*_HOOK' "$f"; done | sort -u | sed 's/$/ 1/' | tr '\n' ' ')"
+  eq "the engine env turns off every hook switch that a hook names" "$(hook_switches | while read -r name; do grep -c "^$name=off\$" "$c_dir/env" | sed "s/^/$name /"; done | tr '\n' ' ')" \
+    "$(hook_switches | sed 's/$/ 1/' | tr '\n' ' ')"
   eq "the engine env holds the child marker" "$(grep -c '^BF_GRAMMAR_CHILD=1$' "$c_dir/env")" 1
   d=$(cat "$c_dir/pwd")
   eq "the engine runs outside the project and the input cwd" "$([ "$d" != "$PWD" ] && [ "$d" != "$tmp" ] && echo yes)" yes
