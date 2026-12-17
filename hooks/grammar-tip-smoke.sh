@@ -20,7 +20,7 @@ eq() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: got [$2], wa
 
 # iso <command...>: runs a command with the state of the current case and nothing of the real machine.
 iso() {
-  env -u BF_GRAMMAR_HOOK -u BF_GRAMMAR_CHILD -u BF_GRAMMAR_CMD -u BF_GRAMMAR_ROOT -u BF_SUGGEST_HOOK -u BF_PROSE_HOOK -u BF_DEPS_HOOK \
+  env -u BF_GRAMMAR_HOOK -u BF_GRAMMAR_CHILD -u BF_GRAMMAR_CMD -u BF_GRAMMAR_ROOT -u BF_SUGGEST_HOOK -u BF_PROSE_HOOK -u BF_DEPS_HOOK -u BF_REMOTE_HOOK \
     -u CLAUDE_PLUGIN_ROOT HOME="$c_home" BF_SUGGEST_LOG_ROOT="$c_dir/suggest" BF_PROSE_RECORD_ROOT="$c_rec" \
     TYPESAFE_ASK="$c_ts" GIT_CEILING_DIRECTORIES="$tmp" "$@"
 }
@@ -186,7 +186,7 @@ cases_engine() {
   eq "the engine got the stripped text on stdin" "$(grep -c 'I did not went there' "$c_dir/stdin")" 1
   eq "the engine never got the wrappers" "$(grep -c 'command-name' "$c_dir/stdin")" 0
   eq "the engine ran once" "$(calls)" 1
-  eq "the engine env turns the other bf hooks off" "$(grep -E '^BF_(GRAMMAR|SUGGEST|PROSE|DEPS)_HOOK=' "$c_dir/env" | sort | tr '\n' ' ')" "BF_DEPS_HOOK=off BF_GRAMMAR_HOOK=off BF_PROSE_HOOK=off BF_SUGGEST_HOOK=off "
+  eq "the engine env turns the other bf hooks off" "$(grep -E '^BF_(GRAMMAR|SUGGEST|PROSE|DEPS|REMOTE)_HOOK=' "$c_dir/env" | sort | tr '\n' ' ')" "BF_DEPS_HOOK=off BF_GRAMMAR_HOOK=off BF_PROSE_HOOK=off BF_REMOTE_HOOK=off BF_SUGGEST_HOOK=off "
   eq "the engine env holds the child marker" "$(grep -c '^BF_GRAMMAR_CHILD=1$' "$c_dir/env")" 1
   d=$(cat "$c_dir/pwd")
   eq "the engine runs outside the project and the input cwd" "$([ "$d" != "$PWD" ] && [ "$d" != "$tmp" ] && echo yes)" yes

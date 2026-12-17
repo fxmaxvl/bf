@@ -97,7 +97,7 @@ grammar_engine() {
   printf '%s\n\n<text>\n%s\n</text>\n' "$GRAMMAR_INSTRUCTION" "$(grammar_untag "$1")" > "$dir/in"
   (
     cd "$dir" || exit 1
-    BF_GRAMMAR_CHILD=1 BF_GRAMMAR_HOOK=off BF_SUGGEST_HOOK=off BF_PROSE_HOOK=off BF_DEPS_HOOK=off \
+    BF_GRAMMAR_CHILD=1 BF_GRAMMAR_HOOK=off BF_SUGGEST_HOOK=off BF_PROSE_HOOK=off BF_DEPS_HOOK=off BF_REMOTE_HOOK=off \
       grammar_limit "$GRAMMAR_MODEL_TIMEOUT" bash -c "$GRAMMAR_CMD" < "$dir/in" > "$dir/out" 2>/dev/null
   ) || rc=$?
   [ "$rc" -ne 0 ] || cat "$dir/out"
