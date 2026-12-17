@@ -107,8 +107,8 @@ prose_record_write() {
   printf '%s\n' "$2" > "$path"
 }
 
-# prose_record_read <session_id> [name]: prints the record and keeps it. It makes the same owner and mode
-# check as prose_record_take, so a record in a directory that another user made is not read.
+# prose_record_read <session_id> [name]: prints the record and keeps it. It checks the owner and mode of
+# the record directory, so a record in a directory that another user made is not read.
 prose_record_read() {
   local path
   path=$(prose_record_path "$1" "${2:-prose}") || return 0
