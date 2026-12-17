@@ -219,7 +219,7 @@ suggest_words() {
 # skill is the name of the chosen skill when the choice is a catalog name, whatever the gates said, and
 # none otherwise. shown says whether the tip printed.
 suggest_log() {
-  local root=${BF_SUGGEST_LOG_ROOT:-$HOME/.bf/suggest} log repo top size
+  local root=$(tip_suggest_root) log repo top size
   mkdir -p -m 700 "$root" || return 0
   log=$root/log.jsonl
   size=$(wc -c < "$log" 2>/dev/null | tr -d ' ')
