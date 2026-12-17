@@ -97,30 +97,38 @@ prose_record_dir_ensure() {
   _prose_record_dir_owned "$dir"
 }
 
-# prose_record_write <session_id> <line>: overwrites the record. It never appends, because autopilot can
-# stop many times before the next prompt.
+# prose_record_write <session_id> <line> [name]: overwrites the record. It never appends, because autopilot can
+# stop many times before the next prompt. The name defaults to prose.
 prose_record_write() {
   local path
-  path=$(prose_record_path "$1") || return 0
+  path=$(prose_record_path "$1" "${3:-prose}") || return 0
   prose_record_dir_ensure "$(dirname "$path")" || return 0
   [ ! -L "$path" ] || return 0
   printf '%s\n' "$2" > "$path"
 }
 
-# prose_record_take <session_id>: prints the record, then deletes it.
-prose_record_take() {
-  local path line
-  path=$(prose_record_path "$1") || return 0
+# prose_record_read <session_id> [name]: prints the record and keeps it. It checks the owner and mode of
+# the record directory, so a record in a directory that another user made is not read.
+prose_record_read() {
+  local path
+  path=$(prose_record_path "$1" "${2:-prose}") || return 0
   _prose_record_dir_owned "$(dirname "$path")" || return 0
   [ -f "$path" ] && [ ! -L "$path" ] || return 0
-  line=$(cat "$path")
-  rm -f "$path"
+  cat "$path"
+}
+
+# prose_record_take <session_id> [name]: prints the record, then deletes it.
+prose_record_take() {
+  local line
+  line=$(prose_record_read "$@")
+  prose_record_clear "$@"
   printf '%s' "$line"
 }
 
+# prose_record_clear <session_id> [name]: deletes the record, if the directory passes the owner and mode check.
 prose_record_clear() {
   local path
-  path=$(prose_record_path "$1") || return 0
+  path=$(prose_record_path "$1" "${2:-prose}") || return 0
   _prose_record_dir_owned "$(dirname "$path")" || return 0
   rm -f "$path"
 }

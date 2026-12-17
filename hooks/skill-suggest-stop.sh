@@ -9,20 +9,19 @@ set -uo pipefail
 
 # Found from this file, never from CLAUDE_PLUGIN_ROOT, so the hook also runs outside Claude Code.
 hooks_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# prose-lib.sh sets the EXIT trap that turns every failure into exit 0. Do not replace the trap.
-# shellcheck source=prose-lib.sh
-. "$hooks_dir/prose-lib.sh"
+# tip-lib.sh brings prose-lib.sh, which sets the EXIT trap that turns every failure into exit 0. Do not
+# replace the trap.
+# shellcheck source=tip-lib.sh
+. "$hooks_dir/tip-lib.sh"
+# shellcheck source=transcript-lib.sh
+. "$hooks_dir/transcript-lib.sh"
 # shellcheck source=skill-frontmatter-lib.sh
 . "$hooks_dir/skill-frontmatter-lib.sh"
 
 # Every limit of the hook is here, so the docs can describe them in words and need no copy of a number.
 SUGGEST_BANNER_PREFIX='── bf:'
-SUGGEST_TAIL_BYTES=${BF_SUGGEST_TAIL_BYTES:-2097152}
-SUGGEST_WINDOW_PROMPTS=3
-SUGGEST_PROMPT_CHARS=2000
 SUGGEST_REASON_CHARS=80
 SUGGEST_REPLY_CHARS=4000
-SUGGEST_ASK_TIMEOUT=3
 SUGGEST_HELPS_BAR=0.6
 SUGGEST_PICK_BAR=0.8
 SUGGEST_MIN_PHRASES=2
@@ -31,60 +30,11 @@ SUGGEST_LOG_WORD_MIN=4
 SUGGEST_COMMA_MIN=50
 SUGGEST_LOG_MAX_BYTES=${BF_SUGGEST_LOG_MAX_BYTES:-5242880}
 SUGGEST_SKILLS_ROOT=${BF_SUGGEST_SKILLS_ROOT:-$hooks_dir/../skills}
-SUGGEST_TS_ASK=${TYPESAFE_ASK:-$hooks_dir/../skills/typesafe/scripts/typesafe-ask.sh}
 
 # suggest_has_banner <text>: succeeds when the text holds the banner prefix. The prefix is the other side
 # of a contract with every top-level skills/*/SKILL.md that prints a banner. A skill that prints a
 # different form is invisible to the hook, which then suggests a skill while one runs.
 suggest_has_banner() { case $1 in *"$SUGGEST_BANNER_PREFIX"*) return 0 ;; *) return 1 ;; esac; }
-
-# suggest_transcript_scan <transcript_path>: prints {"state": "inside" | "free", "prompt": "<last user prompt>"}.
-# This is the only function that knows the shape of the Claude Code transcript JSONL. The fixture
-# hooks/fixtures/skill-suggest-transcript.jsonl and the cases in hooks/skill-suggest-smoke.sh test it.
-suggest_transcript_scan() {
-  local path=$1 size out
-  if [ ! -r "$path" ] || [ ! -f "$path" ]; then
-    printf '{"state":"free","prompt":""}\n'
-    return 0
-  fi
-  size=$(wc -c < "$path" | tr -d ' ')
-  if [ "${size:-0}" -le "$SUGGEST_TAIL_BYTES" ]; then
-    out=$(jq -nR --argjson start true --argjson n "$SUGGEST_WINDOW_PROMPTS" --argjson cap "$SUGGEST_PROMPT_CHARS" "$SUGGEST_SCAN_JQ" < "$path" 2>/dev/null)
-  else
-    # The first line of a tail is cut in the middle, so it goes.
-    out=$(tail -c "$SUGGEST_TAIL_BYTES" "$path" | tail -n +2 | jq -nR --argjson start false --argjson n "$SUGGEST_WINDOW_PROMPTS" --argjson cap "$SUGGEST_PROMPT_CHARS" "$SUGGEST_SCAN_JQ" 2>/dev/null)
-  fi
-  [ -n "$out" ] || out='{"state":"free","prompt":""}'
-  printf '%s\n' "$out"
-}
-
-# The jq program of suggest_transcript_scan. A line that fails to parse is skipped, so a truncated last
-# line does not fail the scan. A /clear marker ends the walk back, and the part before it does not count.
-# One long skill run writes a line per tool call, so its invocation can sit before the tail that was read.
-# When the tail did not reach the start and holds fewer prompts than the window, the state is "inside".
-SUGGEST_SCAN_JQ='
-def content: (try .message.content catch null);
-def text: (content) as $c
-  | if ($c | type) == "string" then $c
-    elif ($c | type) == "array" then ([$c[] | select(type == "object" and .type == "text") | (.text // "")] | join("\n"))
-    else "" end;
-def prompt: .type == "user" and (.isMeta != true)
-  and (((content) | type) != "array" or ([(content)[] | select(type == "object" and .type == "tool_result")] | length) == 0);
-def clear: .type == "user" and ((content) | type) == "string" and ((content) | contains("<command-name>/clear</command-name>"));
-def bfcmd: .type == "user" and ((content) | type) == "string" and ((content) | contains("<command-name>/bf:"));
-def bfskill: .type == "assistant" and ((content) | type) == "array"
-  and ([(content)[] | select(type == "object" and .type == "tool_use" and .name == "Skill" and (((.input.skill // "") | tostring) | startswith("bf:")))] | length) > 0;
-[inputs | fromjson? | select(type == "object")] as $all
-| ([range(0; $all | length) | select($all[.] | clear)] | last) as $c
-| (if $c == null then $all else $all[($c + 1):] end) as $region
-| (if $c == null then $start else true end) as $reached
-| [range(0; $region | length) | select($region[.] | prompt)] as $p
-| (if ($p | length) >= $n then $p[-$n] else 0 end) as $from
-| ($region[$from:]) as $win
-| ([$win[] | select(bfcmd or bfskill)] | length > 0) as $hit
-| {state: (if $hit or ($reached | not) and ($p | length) < $n then "inside" else "free" end),
-   prompt: (if ($p | length) > 0 then ($region[$p[-1]] | text | .[0:$cap]) else "" end)}
-'
 
 # The jq program of suggest_catalog. It turns one tab-separated row (name, description, suggest) into one
 # catalog entry. The reason is the first clause of the description. A clause over the limit is cut at its
@@ -158,30 +108,10 @@ suggest_build_questions() {
 # suggest_build_state <prompt> <reply>: prints the state that TypeSafe judges.
 suggest_build_state() { jq -cn --arg p "$1" --arg r "$2" '{user_prompt: $p, reply: $r}'; }
 
-# suggest_ask <catalog> <prompt> <reply>: asks TypeSafe and prints one outcome: "answer<TAB><answers json>",
-# "fallback" or "silent". This function owns the exit-code table of skills/typesafe/scripts/typesafe-ask.sh.
-# Exit 3 of that script means unavailable (off, no key, timeout, HTTP error, no answers), and only that is
-# "fallback". The script also exits 3 when its own input is bad (questions that are not JSON, a missing state
-# file, no temp file). Those are bugs of this hook, so the hook checks both files first and answers "silent"
-# instead of hiding the bug behind the keyword fallback.
+# suggest_ask <catalog> <prompt> <reply>: asks TypeSafe the two questions of the hook.
 suggest_ask() {
-  local q s ans rc=0
-  q=$(mktemp "${TMPDIR:-/tmp}/bf-suggest.XXXXXX" 2>/dev/null) || { printf 'silent\n'; return 0; }
-  s=$(mktemp "${TMPDIR:-/tmp}/bf-suggest.XXXXXX" 2>/dev/null) || { rm -f "$q"; printf 'silent\n'; return 0; }
-  suggest_build_questions "$1" > "$q" 2>/dev/null
-  suggest_build_state "$2" "$3" > "$s" 2>/dev/null
-  if jq_true '.' "$q" && jq_true '.' "$s"; then
-    ans=$(bash "$SUGGEST_TS_ASK" --questions "$q" --state "$s" --timeout "$SUGGEST_ASK_TIMEOUT" 2>/dev/null) || rc=$?
-  else
-    rc=2
-  fi
-  rm -f "$q" "$s"
-  case $rc in
-    0) if printf '%s' "$ans" | jq_true 'type == "object" and has("helps") and has("skill")'
-       then printf 'answer\t%s\n' "$ans"; else printf 'silent\n'; fi ;;
-    3) printf 'fallback\n' ;;
-    *) printf 'silent\n' ;;
-  esac
+  ts_outcome "$(suggest_build_questions "$1" 2>/dev/null)" "$(suggest_build_state "$2" "$3" 2>/dev/null)" \
+    'type == "object" and has("helps") and has("skill")'
 }
 
 # suggest_fallback <catalog> <prompt> <reply>: prints the name of the skill with the most distinct trigger
@@ -289,7 +219,7 @@ suggest_words() {
 # skill is the name of the chosen skill when the choice is a catalog name, whatever the gates said, and
 # none otherwise. shown says whether the tip printed.
 suggest_log() {
-  local root=${BF_SUGGEST_LOG_ROOT:-$HOME/.bf/suggest} log repo top size
+  local root=$(tip_suggest_root) log repo top size
   mkdir -p -m 700 "$root" || return 0
   log=$root/log.jsonl
   size=$(wc -c < "$log" 2>/dev/null | tr -d ' ')
@@ -300,45 +230,25 @@ suggest_log() {
     '{time: $t, repo: $r, skill: $d.skill, confidence: $d.confidence, source: $d.source, shown: $d.shown, reply_words: $w}' >> "$log"
 }
 
-# suggest_tip_path <session_id>: prints the path of the status line file of the session, or fails when nothing
-# is left of the id after sanitizing. The path is a contract with the status line snippet in the README:
-# <log root>/tip/<session id>, with the id cut to letters, digits, _ and -. A path change breaks every
-# status line that reads it.
-suggest_tip_path() {
-  local sid
-  sid=$(printf '%s' "$1" | tr -cd 'A-Za-z0-9_-')
-  [ -n "$sid" ] || return 1
-  printf '%s/tip/%s' "${BF_SUGGEST_LOG_ROOT:-$HOME/.bf/suggest}" "$sid"
-}
-
-# suggest_tip_write <session_id> <hook output>: writes the tip text to the status line file, so a status line
-# can show it until the next prompt. skill-suggest-prompt.sh deletes it. Files older than a day go first,
-# because the tip of the last turn of a session is never deleted by a prompt. A failed check writes nothing.
+# suggest_tip_write <session_id> <hook output>: writes the systemMessage of the hook output to the tip file
+# of the session.
 suggest_tip_write() {
-  local f dir
-  f=$(suggest_tip_path "$1") || return 0
-  dir=$(dirname "$f")
-  [ ! -L "$dir" ] && [ ! -L "$(dirname "$dir")" ] || return 0
-  mkdir -p -m 700 "$(dirname "$dir")" 2>/dev/null && mkdir -p -m 700 "$dir" 2>/dev/null || return 0
-  find "$dir" -type f -mtime +1 -delete 2>/dev/null
-  [ ! -L "$f" ] || return 0
-  printf '%s' "$2" | jq -r '.systemMessage // empty' > "$f" 2>/dev/null || rm -f "$f"
+  local f text
+  f=$(tip_path "$(tip_suggest_root)" "$1") || return 0
+  text=$(printf '%s' "$2" | jq -r '.systemMessage // empty' 2>/dev/null) || return 0
+  tip_file_write "$f" "$text"
 }
 
 suggest_main() {
   [ "${BF_SUGGEST_HOOK:-}" = off ] && exit 0
   prose_read_input
-  local sid agent active reply transcript scan catalog prompt outcome decision name tip
-  sid=$(prose_field .session_id)
-  [ -n "$sid" ] || exit 0
-  agent=$(prose_field .agent_id)
-  [ -z "$agent" ] || exit 0
-  active=$(prose_field .stop_hook_active)
-  [ "$active" != true ] || exit 0
+  local sid reply transcript scan catalog prompt outcome decision name tip
+  tip_stop_guard
+  sid=$TIP_SID
   reply=$(prose_field .last_assistant_message)
   suggest_has_banner "$reply" && exit 0
   transcript=$(prose_field .transcript_path)
-  scan=$(suggest_transcript_scan "$transcript")
+  scan=$(transcript_scan "$transcript")
   [ "$(printf '%s' "$scan" | jq -r .state 2>/dev/null)" != inside ] || exit 0
   catalog=$(suggest_catalog)
   [ -n "$catalog" ] || exit 0

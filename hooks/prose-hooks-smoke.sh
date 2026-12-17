@@ -230,6 +230,8 @@ eq "symlinked record file is not written through" "$(cat "$tmp/victim")" keep
 rm -f "$recdir/s8"; ln -s "$tmp/victim" "$recdir/s8"
 hook prose-user-prompt.sh "$(prompt_in s8)" BF_PROSE_RECORD_ROOT=$recroot
 eq "symlinked record file is not read" "$out" ""
+eq "symlinked record file is removed by the take" "$(test -L "$recdir/s8" && echo yes || echo no)" no
+eq "the target of the removed link keeps its text" "$(cat "$tmp/victim")" keep
 rm -f "$recdir/s8"
 hook prose-stop.sh "$(stop_in "$gone" s5 "one; two")" BF_PROSE_RECORD_ROOT=$recroot
 eq "stop no lint result output" "$out" ""; eq "stop no lint result exit" "$rc" 0

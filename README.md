@@ -336,7 +336,7 @@ How it decides:
 2. It asks the TypeSafe model (see below) whether a skill would help, and which one. The model sees the end of the reply and the start of your last prompt. Its answer must pass a confidence bar.
 3. When TypeSafe is off or fails, the hook uses a keyword check. A skill wins when enough of its quoted trigger phrases occur in the text. A tie with another skill gives no tip.
 
-A TypeSafe call sends text to an outside API, so read the TypeSafe section before you turn boosting on. Without boosting, only the keyword check runs and no text leaves the machine. The limits are constants at the top of the hook file. They cover the confidence bars, the text lengths, the look-back size and the time budget.
+A TypeSafe call sends text to an outside API, so read the TypeSafe section before you turn boosting on. Without boosting, only the keyword check runs and no text leaves the machine. The confidence bars and the text lengths are constants at the top of the hook file. The look-back size is in `hooks/transcript-lib.sh`, and the time budget is in `hooks/tip-lib.sh`.
 
 Each decision that reached a judgment writes one JSON line to `~/.bf/suggest/log.jsonl`. The fields are `time`, `repo`, `skill`, `confidence`, `source` (`typesafe` or `keyword`), `shown` and `reply_words`. The `skill` field holds the chosen skill, from TypeSafe or from the keyword check, when it is a catalog skill, even if the tip was not shown, and `none` otherwise. The `reply_words` field holds the most frequent words of the reply. The log holds no sentence of the reply or of your prompt. The directory is private to your user, and the file rotates to `log.jsonl.1` at a size limit. Nothing reads the log automatically. It exists so you can see how often the hook is right.
 
@@ -344,19 +344,47 @@ To turn the hook off, set `BF_SUGGEST_HOOK` to `off` in the `env` block of a set
 
 ### Show the tip in your status line
 
-Claude Code shows the tip as a dim line under the reply, and that line is easy to miss. The hook also writes the tip text to `~/.bf/suggest/tip/<session id>`, and the UserPromptSubmit hook `hooks/skill-suggest-prompt.sh` deletes that file when you send the next prompt. So a status line that reads the file shows the tip from the end of the reply until your next prompt. The session id in the file name keeps only letters, digits, `_` and `-`.
+Claude Code shows the tip as a dim line under the reply, and that line is easy to miss. The hook also writes the tip text to `~/.bf/suggest/tip/<session id>`, and the UserPromptSubmit hook `hooks/skill-suggest-prompt.sh` deletes that file when you send the next prompt. So a status line that reads the file shows the tip from the end of the reply until your next prompt. The grammar tip hook below uses the same form with the root `~/.bf/grammar`. The session id in the file name keeps only letters, digits, `_` and `-`.
 
 A plugin cannot change your status line, so add these lines to your status line script. The script gets the status line JSON in `$input` and prints `$output`:
 
 ```sh
 sid=$(printf '%s' "$input" | jq -r '.session_id // empty' | tr -cd 'A-Za-z0-9_-')
-tip_file="$HOME/.bf/suggest/tip/$sid"
-if [ -n "$sid" ] && [ -f "$tip_file" ]; then
-  output="$output\n\033[33m$(tr -d '\\' < "$tip_file")\033[0m"
-fi
+for tip_file in "$HOME/.bf/suggest/tip/$sid" "$HOME/.bf/grammar/tip/$sid"; do
+  if [ -n "$sid" ] && [ -f "$tip_file" ]; then
+    output="$output\n\033[33m$(tr -d '\\' < "$tip_file")\033[0m"
+  fi
+done
 ```
 
-The snippet puts the tip on a second line in yellow. It removes backslashes from the tip, so `printf '%b'` cannot read them as escapes.
+The snippet puts each tip on its own line in yellow. It removes backslashes from the tip, so `printf '%b'` cannot read them as escapes.
+
+## English grammar tip hook
+
+The Stop hook `hooks/grammar-tip-stop.sh` checks your last prompt for one English grammar mistake and shows it as a tip, for example `English: did not went -> did not go: go is the base form after did not`. The hook is off by default. To turn it on, set `BF_GRAMMAR_HOOK` to `on` in the `env` block of a settings file. Any other value leaves it off.
+
+The hook adds no Claude turn and never blocks a reply. It stays silent when:
+
+- the switch is not `on`, the turn belongs to a sub-agent, or a Stop hook is already active.
+- the prompt has fewer words than the minimum after the hook removes wrapper tags, system reminders and pasted-text placeholders. For a slash command, only the arguments count.
+- the hook already checked the same prompt in this session.
+- TypeSafe is on and judges the text clean.
+- the TypeSafe helper has a fault other than being off or unavailable, or its answer has no score.
+- the model finds nothing, finds only a mistake in spelling, punctuation or chat style, or does not reply in time.
+- the text is not English.
+- the model reply is not one line with an arrow that fits the character limit.
+
+The hook decides in three steps:
+
+1. It reads the last prompt from the transcript and strips it. A hash of the stripped text stops a second check of the same prompt.
+2. When the TypeSafe helper answers, it scores the text on one question. A score under the bar ends the check. The model call runs when the score reaches the bar, or when the helper is off or unavailable. Any other helper fault ends the check. Read the TypeSafe section before you turn boosting on.
+3. It runs `claude -p` with a small model and a time limit. It accepts the reply only when the reply has exactly one non-empty line. Any other reply ends the check with no tip. Set `BF_GRAMMAR_CMD` to change the command. The command gets the instruction and the text on stdin. The child process runs in an empty temp directory. The bf hooks are off in it, so it cannot start this hook again. Hooks of other plugins and your own settings still run in it, and they add delay.
+
+The prompt text goes to the model on every turn that passes the guards, through your own Claude account, as any prompt does. The hook writes no log. It keeps only a hash of the last checked prompt for the session, in a private temp directory. The tip file holds only the correction line.
+
+The hook writes the tip to `~/.bf/grammar/tip/<session id>`, and `hooks/skill-suggest-prompt.sh` deletes it on your next prompt. The status line snippet in the section above reads it. Files older than a day go when a new tip is written.
+
+Limits: the hook strips a pasted block only in its placeholder form `[Pasted text #N ...]`. Pasted text that arrives inline stays in the check. The word minimum, the line length, the time limit of the model call and the score bar are constants at the top of the hook file. The prompt cut is in `hooks/transcript-lib.sh`, and the time limit of the TypeSafe gate is in `hooks/tip-lib.sh`.
 
 ## Optional: TypeSafe boosting
 
