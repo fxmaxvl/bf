@@ -187,6 +187,11 @@ cases_engine() {
   eq "the engine never got the wrappers" "$(grep -c 'command-name' "$c_dir/stdin")" 0
   eq "the engine ran once" "$(calls)" 1
   eq "the engine env turns the other bf hooks off" "$(grep -E '^BF_(GRAMMAR|SUGGEST|PROSE|DEPS|REMOTE)_HOOK=' "$c_dir/env" | sort | tr '\n' ' ')" "BF_DEPS_HOOK=off BF_GRAMMAR_HOOK=off BF_PROSE_HOOK=off BF_REMOTE_HOOK=off BF_SUGGEST_HOOK=off "
+  # Every hook switch any hook reads must be off in the child, so a new switch cannot be missed.
+  eq "the engine env turns off every hook switch that a hook names" "$(
+    for f in "$hooks"/*.sh; do case $f in *-smoke.sh) continue ;; esac; grep -o 'BF_[A-Z]*_HOOK' "$f"; done | sort -u |
+      while read -r name; do grep -c "^$name=off\$" "$c_dir/env" | sed "s/^/$name /"; done | tr '\n' ' ')" \
+    "$(for f in "$hooks"/*.sh; do case $f in *-smoke.sh) continue ;; esac; grep -o 'BF_[A-Z]*_HOOK' "$f"; done | sort -u | sed 's/$/ 1/' | tr '\n' ' ')"
   eq "the engine env holds the child marker" "$(grep -c '^BF_GRAMMAR_CHILD=1$' "$c_dir/env")" 1
   d=$(cat "$c_dir/pwd")
   eq "the engine runs outside the project and the input cwd" "$([ "$d" != "$PWD" ] && [ "$d" != "$tmp" ] && echo yes)" yes
