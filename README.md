@@ -336,7 +336,7 @@ How it decides:
 2. It asks the TypeSafe model (see below) whether a skill would help, and which one. The model sees the end of the reply and the start of your last prompt. Its answer must pass a confidence bar.
 3. When TypeSafe is off or fails, the hook uses a keyword check. A skill wins when enough of its quoted trigger phrases occur in the text. A tie with another skill gives no tip.
 
-A TypeSafe call sends text to an outside API, so read the TypeSafe section before you turn boosting on. Without boosting, only the keyword check runs and no text leaves the machine. The limits are constants at the top of the hook file. They cover the confidence bars, the text lengths, the look-back size and the time budget.
+A TypeSafe call sends text to an outside API, so read the TypeSafe section before you turn boosting on. Without boosting, only the keyword check runs and no text leaves the machine. The confidence bars and the text lengths are constants at the top of the hook file. The look-back size is in `hooks/transcript-lib.sh`, and the time budget is in `hooks/tip-lib.sh`.
 
 Each decision that reached a judgment writes one JSON line to `~/.bf/suggest/log.jsonl`. The fields are `time`, `repo`, `skill`, `confidence`, `source` (`typesafe` or `keyword`), `shown` and `reply_words`. The `skill` field holds the chosen skill, from TypeSafe or from the keyword check, when it is a catalog skill, even if the tip was not shown, and `none` otherwise. The `reply_words` field holds the most frequent words of the reply. The log holds no sentence of the reply or of your prompt. The directory is private to your user, and the file rotates to `log.jsonl.1` at a size limit. Nothing reads the log automatically. It exists so you can see how often the hook is right.
 
@@ -384,7 +384,7 @@ The prompt text goes to the model on every turn that passes the guards, through 
 
 The hook writes the tip to `~/.bf/grammar/tip/<session id>`, and `hooks/skill-suggest-prompt.sh` deletes it on your next prompt. The status line snippet in the section above reads it. Files older than a day go when a new tip is written.
 
-Limits: the hook strips a pasted block only in its placeholder form `[Pasted text #N ...]`. Pasted text that arrives inline stays in the check. The limits of the hook are constants at the top of the hook file. They cover the word minimum, the line length, the time limit and the score bar.
+Limits: the hook strips a pasted block only in its placeholder form `[Pasted text #N ...]`. Pasted text that arrives inline stays in the check. The word minimum, the line length, the time limit of the model call and the score bar are constants at the top of the hook file. The prompt cut is in `hooks/transcript-lib.sh`, and the time limit of the TypeSafe gate is in `hooks/tip-lib.sh`.
 
 ## Optional: TypeSafe boosting
 
