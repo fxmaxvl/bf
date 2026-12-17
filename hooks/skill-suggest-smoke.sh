@@ -56,7 +56,7 @@ tl_pad() { jq -cn --argjson n "$1" '{type:"assistant", message:{role:"assistant"
 
 # scan_state <file> [VAR=value...]: the state that the transcript scan gives for a file.
 # capped <file>: the scan of a file with a small tail cap.
-capped() { BF_SUGGEST_TAIL_BYTES=800 unit 'transcript_scan "$1"' "$1"; }
+capped() { BF_TRANSCRIPT_TAIL_BYTES=800 unit 'transcript_scan "$1"' "$1"; }
 scan_state() { local f=$1; shift; unit 'transcript_scan "$1"' "$f" | jq -r .state; }
 
 cases_guards() {

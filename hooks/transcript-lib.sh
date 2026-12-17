@@ -3,7 +3,7 @@
 # running. Source this file. Do not execute it. skill-suggest-stop.sh and grammar-tip-stop.sh source it.
 
 # Every limit of the scan is here, so the docs can describe them in words and need no copy of a number.
-TRANSCRIPT_TAIL_BYTES=${BF_SUGGEST_TAIL_BYTES:-2097152}
+TRANSCRIPT_TAIL_BYTES=${BF_TRANSCRIPT_TAIL_BYTES:-2097152}
 TRANSCRIPT_WINDOW_PROMPTS=3
 TRANSCRIPT_PROMPT_CHARS=2000
 
