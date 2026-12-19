@@ -138,6 +138,10 @@ check "quick refused in another repo" "d['error']=='mode_not_for_other_repo'" "$
 out=$(bash "$BOARD" add x2 --title "Api tweak" --mode micro --repo nope || true)
 check "unknown repo refused" "d['error']=='unknown_repo'" "$out"
 bash "$BOARD" add x2 --title "Api tweak" --mode micro --repo api >/dev/null
+bash "$BOARD" add x3 --title "Api tweak two" --mode micro --repo api >/dev/null
+out=$(bash "$BOARD" ready)
+check "one other-repo micro task at a time" "'x2' in [t['id'] for t in d['ready']] and d['held']==['x3']" "$out"
+bash "$BOARD" set x3 status=dropped >/dev/null
 out=$(bash "$BOARD" branch x2 || true)
 check "other-repo task gets no team branch" "d['error']=='other_repo_task'" "$out"
 

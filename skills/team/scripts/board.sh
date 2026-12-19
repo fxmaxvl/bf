@@ -13,7 +13,8 @@
 #                                              # a task in another repo is micro or research, and micro makes its
 #                                              # checkout: record it with set branch=<b> worktree=<path>
 #   board.sh set <id> key=value...              # keys: status assignee model title deps worktree branch, and rework=+1 counts a rework
-#   board.sh ready                              # todo tasks whose dependencies are done or dropped
+#   board.sh ready                              # todo tasks whose dependencies are done or dropped. Other-repo
+#                                              # micro tasks come one at a time, and the rest are listed as held.
 #   board.sh branch <id>                        # task branch team/<slug>/<id>, cut from the feature branch tip
 #   board.sh merge <id>                         # merges the task branch into the feature branch, removes its worktree
 #                                               # (the developer's worktree comes from the harness, recorded with set worktree=)
@@ -269,9 +270,20 @@ def cmd_set(args):
 def cmd_ready(args):
     p, board = load()
     finished = {t['id'] for t in board['tasks'] if t['status'] in ('done', 'dropped')}
+    active = [t for t in board['tasks'] if t['status'] in ('in_progress', 'review', 'rework')]
     ready = [t for t in board['tasks'] if t['status'] == 'todo' and all(d in finished for d in t['deps'])]
-    running = sum(1 for t in board['tasks'] if t['status'] in ('in_progress', 'review', 'rework'))
-    emit({'ready': ready, 'running': running, 'counts': summary(board)})
+    # An other-repo micro task keeps its state in the session repo's one build-state.json,
+    # so two at once would overwrite each other: hand out one, and none while one is active.
+    other_busy = any(t.get('repo') and t['mode'] == 'micro' for t in active)
+    held, kept = [], []
+    for t in ready:
+        if t.get('repo') and t['mode'] == 'micro':
+            if other_busy:
+                held.append(t['id'])
+                continue
+            other_busy = True
+        kept.append(t)
+    emit({'ready': kept, 'held': held, 'running': len(active), 'counts': summary(board)})
 
 
 def cmd_repo(args):

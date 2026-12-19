@@ -69,12 +69,16 @@ source path. Planning and briefs draw from these two sections.
   a task is `micro` or `research`, because only `/bf:micro` can work in another repo's checkout.
   Split bigger work there into micro-sized tasks. A change that spans repos becomes one task per
   repo, ordered with `--deps` (the producer before the consumer, the contract before its users).
-- **Dispatch:** no `board.sh branch` and no `isolation`. In the brief, name the target repo and its
+- **Dispatch:** `board.sh ready` hands out one other-repo micro task at a time, and lists the rest
+  under `held`. The developer runs from the session repo, so micro keeps its state in the session
+  repo's single `.bf/sessions/build-state.json`, and a second run would overwrite it. No `board.sh branch` and no `isolation`. In the brief, name the target repo and its
   checkout path as micro's target, and add the other-repo lines from `dev-brief.md`.
 - **Review:** the report gives the checkout and branch. Record them with
   `board.sh set <id> branch=<branch> worktree=<checkout>`, and review the diff with
   `git -C <checkout> diff <repo feature branch>...HEAD`. `board.sh merge <id>` merges into that
-  repo's lead worktree.
+  repo's lead worktree. Once it is merged, archive the task's micro state, so the next other-repo task
+  and any later bf run start clean:
+  `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" --archive`.
 - **Phase 5:** run the checks in each repo's lead worktree. Open one PR per target repo
   (`cd <lead worktree> && bash .../finalize-git.sh ...`), and make each PR body link the others. A
   DoD item that holds for one repo must hold for each.
