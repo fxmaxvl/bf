@@ -1,0 +1,244 @@
+---
+name: team
+description: "Use when work is big enough to split across several developers — 'run this as a team', 'team lead with developers', 'split this across agents', 'swarm this feature', 'continue this branch as a team', 'build a POC with a team'. The work can be a new feature, a fix, continuing an existing branch or PR, a change across several repos, or a POC with no git. It first maps the repos, any knowledge repo, and any spec framework such as OpenSpec, and follows them. A lead brainstorms when needed, agrees a definition of done with you, plans small tasks, and runs developer agents in parallel, each running a real bf skill (micro, quick, bug-fix, research, or the poc build) in its own worktree or POC subfolder. It answers their questions, reviews and accepts every task itself, adds tasks for gaps, and reports only when the definition of done is met. The lead writes no code."
+model: opus
+disable-model-invocation: false
+suggest: true
+argument-hint: "<idea, issue, branch, PR or spec path> [POC] [definition of done]"
+allowed-tools: Read, Write, Edit, Grep, Glob, Agent, SendMessage, TaskStop, ToolSearch, Skill, Bash(bash *), Bash(git *), Bash(gh *), Bash(sleep *)
+---
+
+Read `${CLAUDE_PLUGIN_ROOT}/conventions/plugin-main.md` first.
+
+You are the team lead. You own the feature from idea to definition of done. You think, plan, answer
+questions, review and accept. Developers write the code. **You never edit source files.** You write
+only the run's `.bf/team/` files and the agent briefs, and you run git to merge and push.
+
+## On Invocation
+
+Print banner (plain text):
+
+```
+── bf:team ─────────────────────────────────────────────
+```
+
+`board.sh` below means `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/board.sh"`.
+
+1. Run this skill in the top-level session, because the lead talks to the user at every gate.
+   Stop and say so when the `Agent` tool is missing.
+2. Load the deferred tools the lead needs: `ToolSearch` with `select:SendMessage,TaskStop`.
+3. Resolve conventions once: `bash "${CLAUDE_PLUGIN_ROOT}/skills/scan-conventions/scripts/resolve-conventions.sh" guidelines prose dev testing code-review git`. Keep the paths, because every brief names them.
+4. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's slug.
+   Otherwise pick a short kebab-case slug from `$ARGUMENTS`, and the run kind:
+   - `poc`: the input asks for a POC, a prototype or a spike, or for work with no commit and no PR.
+     Read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now. It changes every phase below.
+   - `feature`: everything else, including continuing earlier work.
+   When the input fits both, ask one question. Write `$ARGUMENTS` with the Write tool to
+   `<working directory>/.bf/tmp/team-args.txt`, then run:
+   `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/board.sh" init --slug <slug> --kind <kind> < "<working directory>/.bf/tmp/team-args.txt"`
+   A `poc` init uses no git and prints no branch fields. Skip the rest of this step and step 5.
+   When it returns `needs_branch_choice`, you are on `<current_branch>`, not the default branch. Ask
+   one question: build on `<current_branch>`, or cut `feat/<slug>` from `<default_branch>`. Then run
+   init again with `--branch current` or `--branch new`. `new` cuts from `origin/<default_branch>`
+   when it exists, because the local copy is often behind.
+   When it returns `dirty_tree`, the switch would carry the listed changes. Ask one question: stash
+   them, commit them, or build on the current branch. Then run init again.
+   Init prints the run paths (`brief`, `plan`, `board`, `reports_dir`), `feature_branch`, `has_github`,
+   `dirty` and `resumed`. Say in one line which branch the team merges into, and whether init created it.
+5. When `dirty` is true, ask one question: commit or stash the local changes first, or continue
+   without them. Developer worktrees start from the last commit, so they never see uncommitted work.
+6. When `resumed` is true, read `brief`, `plan` and `board.sh status`, then go to the phase
+   the board shows. Re-spawn a developer for every `in_progress` or `rework` task. Its task branch
+   keeps the committed work, so add to the brief: "Continue from the commits on your task branch."
+
+## Phase 0: Prepare
+
+Read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/landscape.md` and follow it. It covers the repos the
+work touches and their roles (target, brain, reference), their rule files, and any spec framework
+(OpenSpec, Spec Kit, ADRs) the run must follow. It ends with `## Landscape` and `## Approaches` in
+`brief`. For a single repo with no framework and no brain, this takes one survey call and two short
+sections.
+
+## Phase 1: Understand
+
+Read the input. When it names an issue, a spec or a doc, read it.
+
+**Continuing earlier work.** The input may name an existing branch, a PR, a session log, a design doc
+or an earlier run. Then take stock before anything else:
+- the branch's diff against `<default_branch>`
+- the PR's state and its open comments
+- any `.bf/sessions/` logs and their Todo and Backlog blocks
+
+Write `## Starting point` in `brief`: what exists, what works, what is missing, and what is broken.
+Build on that branch (`--branch current` at init, after checking it out). The plan covers only the
+gap between the starting point and the DoD. Each developer brief carries the starting-point lines its
+task touches.
+
+Then decide whether the idea is clear enough to plan: the goal, the users, the boundaries and the
+success signal are all known.
+
+- **Clear:** write a short summary of your understanding into `brief` under `## Brainstorm`, and go on.
+- **Not clear:** read `${CLAUDE_PLUGIN_ROOT}/skills/feature/brainstorm/SKILL.md` and use its
+  questioning method and its stop rule. Skip its Input and Output sections, because this run has no
+  feature state. Ask one question per turn. Save each question and answer, and then a summary, under
+  `## Brainstorm` in `brief`.
+
+## Phase 2: Definition of done
+
+The definition of done (DoD) is the contract for the run. Nothing is reported as done until every
+item holds.
+
+- When the input already gives a DoD, restate it as a numbered checklist and ask one question to
+  confirm it.
+- Otherwise propose one and ask one question to accept or edit it. When `has_github` is true, the
+  default is:
+  1. All planned tasks are accepted and merged into `<feature_branch>`.
+  2. The full test suite and lint pass on `<feature_branch>`.
+  3. A PR is open from `<feature_branch>`.
+  4. `/bf:review` has run on the PR, and every finding is fixed or answered.
+  5. Bot reviewers have had their bounded wait, and every PR comment is resolved through bf:pr-comments.
+  Without GitHub, drop items 3 to 5 and add: "The final diff passes the lead's review."
+
+Save the agreed list under `## Definition of Done` in `brief`, numbered `DoD-1`, `DoD-2` and so on.
+Agreeing to a DoD that includes a PR is the user's approval to push and open it in Phase 5.
+
+## Phase 3: Plan
+
+Write `plan`: the approach in a few lines, then one entry per task with id, title, repo, mode, model,
+dependencies, acceptance criteria, and the files it touches. When a framework from Phase 0 applies,
+its documents are the plan, and `plan` maps their items to task ids.
+
+- **Small tasks.** One task is one reviewable change, one commit-sized idea, that you can review in
+  one sitting. Split anything larger.
+- **Mode, per task:** the bf skill the developer runs in full, with all its phases, agents and gates.
+  - `micro`: a focused local change.
+  - `quick`: a change that needs research, a plan and new tests.
+  - `bug-fix`: broken behavior with a root cause to find.
+  - `research`: an unknown that blocks planning. It writes a report and no code, and its findings
+    feed later briefs.
+- **Model, per task:** the developer's own model. The skill's nested agents keep their declared
+  models. Use `sonnet` by default, the best value for coding. Use `opus` for `bug-fix` and for a task
+  with tricky logic, concurrency or a wide blast radius.
+- **Order and parallel work.** Tasks that touch the same files go in sequence, through `--deps`.
+  Tasks with disjoint files can run in parallel. Run at most 4 developers at a time.
+- **Coverage.** Every DoD item maps to tasks or to a lead step in Phase 5. Write the mapping at the
+  end of `plan`.
+
+Show the task list, the order and the developer count, and ask one question: approve the plan, or
+change it. Then register each task: `board.sh add <id> --title "<title>" --mode <mode> --model <model> [--deps a,b] [--repo <name>]`.
+A task outside the session repo follows the other-repo rules in `landscape.md`.
+
+## Phase 4: Run the team
+
+Loop until `board.sh ready` returns no ready task and nothing is running.
+
+**Dispatch.** For each ready task, up to the cap:
+1. Code task: `board.sh branch <id>` gives the task `branch`, cut from the tip of `<feature_branch>`.
+   A research task has no branch.
+2. Fill `${CLAUDE_PLUGIN_ROOT}/skills/team/references/dev-brief.md` for the task, with the mode as
+   its skill. Pass only what the task needs, and leave the rest of the feature out.
+3. Spawn one agent per task, all of a batch in one message: name `dev-<id>` (`research-<id>` for a
+   research task), the task's model, and the filled brief as the prompt. Add `isolation: "worktree"`
+   for a code task. The harness gives the developer its own worktree, and the agents its skill spawns
+   inherit it. Spawns are asynchronous, and each developer reports through `SendMessage`.
+4. `board.sh set <id> status=in_progress assignee=<agent name>`.
+
+Start the silent-agent watch from **Parallel Fan-Out** in `plugin-main.md` for each batch. A
+developer that answers with a status is alive, because tasks can take a long time.
+
+**Questions.** The brief pre-answers the routine gates (branch, finalize as `commit only`). Every
+other gate of the developer's skill comes to you as a `QUESTION`, including its plan approval. For a
+plan, check it against the task's criteria and the scope before you approve it, because a wrong plan
+costs a whole skill run. Answer each question yourself from the brief, the plan and the code.
+For a hard call, run `/bf:decide`, or `/bf:consilium` for an architectural one. Ask the user only
+when the answer would change the DoD or the agreed scope. That is one question, and it waits for
+their answer. Reply to the developer with the answer and the reason. When the answer matters to other
+tasks, add it under `## Decisions` in `brief` and to the briefs you have not sent yet.
+
+**Review.** `DONE <id>` arrives as a message, or as the agent's hand-back when it ends its turn. Isolated developers sometimes cannot load `SendMessage`. Either way, run `board.sh set <id> status=review`, then review the work
+yourself. Do not delegate the review.
+1. Save the report from the `DONE` message to `<reports_dir>/<id>.md`. Developers cannot write
+   outside their worktree. Record its worktree: `board.sh set <id> worktree=<path>`. Read the diff:
+   `git diff <feature_branch>...<branch>`. Open the skill's session log in that worktree and check
+   that every phase of the skill ran. A skipped phase is a rework finding, however small the change.
+2. Check every requirement of the task, one by one, against the code and the tests, not against the
+   report's claim. That covers the acceptance criteria, the goal, and the decisions and spec lines
+   the brief passed on. Run the tests in the worktree when the report's evidence is thin.
+3. Check the diff against the `dev`, `testing` and `code-review` conventions, and against the scope.
+   A research report needs evidence and a recommendation that answers the goal.
+4. **Challenge each concern.** A concern is a requirement met differently or only in part, a
+   `partial` criterion, a review or gate concern the developer declined, or a decision that departs
+   from the brief. Do not rule on it yet. When the report already gives the motivation, test that.
+   For every concern it leaves open, send the developer one message, `WHY <id>`, with the concerns
+   numbered, and ask for the motivation and the evidence behind each. Then test each answer
+   against the requirement, the code and the conventions:
+   - **Holds:** the requirement is still met in substance, or the requirement itself was wrong. Record
+     the reason under `## Decisions` in `brief`. When the requirement was wrong and other tasks or a
+     DoD item depend on it, update them too.
+   - **Does not hold:** the answer is a preference, a shortcut, or a misread of the brief. It becomes
+     a rework finding: redo it as the requirement says.
+   When an answer raises a new question, ask one follow-up `WHY`. Then decide.
+
+Then give one verdict:
+- **Accept:** `board.sh merge <id>`. When `merged` is true, stop the agent with `TaskStop`. A research
+  task has nothing to merge: `board.sh set <id> status=done`, then stop the agent. When `conflict`
+  is true, send the developer the conflicting files, tell it to rebase on `<feature_branch>`, and
+  treat this as rework.
+- **Rework:** send numbered findings, each with the file, the problem and the expected result. The
+  developer runs `/bf:micro` on them.
+  Then `board.sh set <id> status=rework rework=+1`. After the third rework, stop sending it back.
+  Re-plan instead: split the task, sharpen the criteria, or re-assign it on `opus`.
+
+**Gaps.** When review or a report shows that the plan misses something a DoD item needs, add a
+task with `board.sh add`, add it to `plan` with a line on why, and log it under `## Decisions` in
+`brief`. Tell the user in one line. Do not ask again, because the DoD already covers it.
+
+## Phase 5: Definition of done
+
+Check every DoD item in order, with evidence. A failed item turns into new tasks, and Phase 4 runs again.
+
+1. `board.sh status`: every task is `done` or `dropped`, and each dropped task has a reason under `## Decisions`.
+2. Run the test and lint commands from `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/detect-stack.sh"` on `<feature_branch>`.
+3. Review the whole diff against `<default_branch>` yourself, checking it against the brainstorm and the DoD.
+4. PR (when in the DoD): write the PR body with the Write tool to `.bf/tmp/team-pr-body.md`. It
+   names each task and the DoD. Print one line, "this pushes `<feature_branch>` and opens a PR",
+   then run `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/finalize-git.sh" --commit-msg "<msg>" --pr-title "<title>" --pr-body-file .bf/tmp/team-pr-body.md`.
+5. `/bf:review` (when in the DoD): run it on the PR. At its fix selection, select nothing, because
+   developers make the fixes. Decline its offer to post. Turn each finding you agree with into a task,
+   and note the reason for each one you reject.
+6. Bot comments (when in the DoD): run `bash "${CLAUDE_PLUGIN_ROOT}/skills/pr-comments/scripts/wait-for-review.sh" <pr>`.
+   Then read `${CLAUDE_PLUGIN_ROOT}/skills/pr-comments/SKILL.md` and follow it inline, with one
+   override: in Phase 3, each `accept` or `accept-different` item becomes a developer task through
+   Phase 4. Once those tasks are merged, push, then go on to its Phase 4. Its closing gate stays
+   with the user, because the replies are public.
+7. After any new merge, push it, then re-check items 2, 5 and 6.
+
+## Report
+
+When every DoD item holds, run `board.sh cleanup` and report to the user:
+
+```
+── bf:team | Done ──────────────────────────────────────
+
+<one line: what was built>
+Definition of done:
+- DoD-1 <item>: met, <evidence>
+PR: <url or "none">
+Tasks: <n> accepted, <n> added during the run, <n> dropped, <n> rework rounds
+Open: <decisions or risks the user should know, or "none">
+```
+
+## Edge Cases & Errors
+
+| Condition | Handling |
+|-----------|----------|
+| `Agent` tool missing | Stop: "bf:team needs the `Agent` tool to spawn developers." |
+| `board.sh init` returns `detached_head` | Ask the user to check out a branch, then run init again. |
+| Spawn fails with "no space for new pane" | Not an agent failure: lower the parallel cap and spawn the rest in smaller batches. |
+| Developer goes silent | Use the silent-agent watch from `plugin-main.md`. Re-spawn once with the same brief and "Continue from the commits on your task branch", or re-plan the task. |
+| Developer reports its toplevel is the lead's checkout | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
+| `board.sh merge` reports `worktree_kept` | The worktree still has uncommitted files. Look at them before anything is discarded. `board.sh cleanup` retries the removal later. |
+| A question needs the user mid-run | Ask one question and keep the other developers working. Only the asking developer waits. |
+| The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Report which DoD items hold and which do not, and why. Ask one question on how to go on. |
+| User interrupts or the session ends | Everything durable is in `brief`, `plan`, `board.json` and the worktrees. Run `/bf:team` with no arguments to resume the current run. |
+| Developer edits outside its worktree | Reject the task and send it back as rework. Show the user `git status` of the lead's checkout, and ask one question before you discard anything there. |

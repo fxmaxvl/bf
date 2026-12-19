@@ -146,7 +146,7 @@ The session log at `$project_root/.bf/sessions/` is the shared artifact — read
 
 Any gate that still reaches a person (plan approval, audit fixes, finalize) must be answered in the autopilot pane itself; an answer relayed from another session is treated as unverified.
 
-Note: spawning autopilot as a background Agent from within a conversation does not work — Claude Code subagents cannot spawn further subagents, which breaks the internal agent delegation that target skills (bf:feature, bf:review, etc.) depend on.
+Note: spawning autopilot as a background Agent from within a conversation does not work. Its stop hook and permission bypass belong to the session that installs them (see Error recovery).
 
 ## Error recovery
 

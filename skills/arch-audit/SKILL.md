@@ -73,7 +73,7 @@ is the `prose` entry from
 resolved once per run. Fragments are what make a run resumable and what Phase 3 reads — a subtree that exists only
 in the orchestrator's context is lost the moment the session ends.
 
-A branch agent descends **sequentially** — subagents cannot spawn subagents, so the recursion is
+A branch agent descends **sequentially**, so the recursion is
 recursive in structure but not in execution. Its loop, per node:
 
 1. `detect-units.sh <path>` → write this node's layer section.
