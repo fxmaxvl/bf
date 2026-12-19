@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Smoke cases for board.sh against a throwaway repo.
+set -euo pipefail
+
+BOARD="$(cd "$(dirname "$0")" && pwd)/board.sh"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.com
+export GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@example.com
+
+pass=0
+check() {
+  if python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if ($2) else 1)" <<<"$3"; then
+    pass=$((pass + 1))
+  else
+    echo "FAIL: $1"; echo "  got: $3"; exit 1
+  fi
+}
+
+repo="$tmp/repo with space (x)"
+mkdir -p "$repo"
+cd "$repo"
+git init -q -b main
+printf 'a\n' > a.txt
+printf 'b\n' > b.txt
+git add . && git commit -qm init
+
+printf '%s\n' "#123 don't \"break\" \$(echo pwned) here" 'PY' 'EOF' > "$tmp/idea.txt"
+out=$(bash "$BOARD" init --slug add-login < "$tmp/idea.txt")
+check "init creates feature branch" "d['feature_branch']=='feat/add-login' and d['created_branch'] and not d['resumed']" "$out"
+[ "$(git branch --show-current)" = "feat/add-login" ] || { echo "FAIL: not on feature branch"; exit 1; }
+out=$(python3 -c "import json;print(json.dumps(json.load(open('$repo/.bf/team/add-login/board.json'))))")
+check "idea kept verbatim" "d['idea']==open('$tmp/idea.txt').read().rstrip('\n')" "$out"
+
+out=$(bash "$BOARD" init --slug add-login < /dev/null)
+check "init resumes" "d['resumed'] and not d['created_branch']" "$out"
+
+git checkout -q -b side && printf 's\n' > s.txt && git add s.txt && git commit -qm side
+out=$(bash "$BOARD" init --slug other < /dev/null)
+check "off default branch asks for a choice" "d['needs_branch_choice'] and d['current_branch']=='side'" "$out"
+[ ! -d .bf/team/other ] || { echo "FAIL: run created before the branch choice"; exit 1; }
+printf 'dirty\n' >> a.txt
+out=$(bash "$BOARD" init --slug other --branch new < /dev/null || true)
+check "dirty tree refused before a switch" "d['error']=='dirty_tree' and 'a.txt' in d['detail']" "$out"
+[ ! -d .bf/team/other ] || { echo "FAIL: run created on a dirty refusal"; exit 1; }
+git checkout -q -- a.txt
+out=$(bash "$BOARD" init --slug other --branch new < /dev/null)
+check "--branch new cuts from default" "d['feature_branch']=='feat/other' and d['created_branch']" "$out"
+[ ! -f s.txt ] || { echo "FAIL: feat/other carries the side branch commit"; exit 1; }
+git checkout -q side
+out=$(bash "$BOARD" init --slug third --branch current < /dev/null)
+check "--branch current adopts the branch" "d['feature_branch']=='side' and not d['created_branch']" "$out"
+git checkout -q feat/add-login
+bash "$BOARD" init --slug add-login < /dev/null >/dev/null
+
+out=$(bash "$BOARD" init --slug 'Bad Slug' < /dev/null || true)
+check "bad slug rejected" "d['error']=='bad_slug'" "$out"
+
+bash "$BOARD" add t1 --title "Edit a" --mode micro >/dev/null
+bash "$BOARD" add t2 --title "Edit b" --mode quick --model opus >/dev/null
+bash "$BOARD" add t3 --title "Both" --mode micro --deps t1,t2 >/dev/null
+bash "$BOARD" add r1 --title "Look around" --mode research >/dev/null
+out=$(bash "$BOARD" add t1 --title dup --mode micro || true)
+check "duplicate id rejected" "d['error']=='duplicate_task'" "$out"
+out=$(bash "$BOARD" add t9 --title x --mode micro --deps nope || true)
+check "unknown dep rejected" "d['error']=='unknown_task'" "$out"
+
+out=$(bash "$BOARD" ready)
+check "ready skips blocked task" "sorted(t['id'] for t in d['ready'])==['r1','t1','t2']" "$out"
+
+out=$(bash "$BOARD" branch r1 || true)
+check "research gets no branch" "d['error']=='mode_has_no_branch'" "$out"
+
+out=$(bash "$BOARD" branch t1)
+check "task branch made" "d['branch']=='team/add-login/t1' and d['base']=='feat/add-login'" "$out"
+out=$(bash "$BOARD" branch t1)
+check "branch is idempotent" "d['branch']=='team/add-login/t1'" "$out"
+bash "$BOARD" branch t2 >/dev/null
+
+# The harness gives each developer a locked worktree on its own branch; the developer checks out the task branch.
+wt1="$tmp/wt one"; wt2="$tmp/wt two"
+git worktree add -q --lock -b worktree-agent-1 "$wt1" feat/add-login
+git worktree add -q --lock -b worktree-agent-2 "$wt2" feat/add-login
+git -C "$wt1" checkout -q team/add-login/t1
+git -C "$wt2" checkout -q team/add-login/t2
+printf 'a1\n' > "$wt1/a.txt" && git -C "$wt1" commit -qam "t1"
+mkdir -p "$wt1/.bf/sessions" && printf 'log\n' > "$wt1/.bf/sessions/x.md"
+printf 'a2\n' > "$wt2/a.txt" && git -C "$wt2" commit -qam "t2"
+bash "$BOARD" set t1 "worktree=$wt1" >/dev/null
+bash "$BOARD" set t2 "worktree=$wt2" >/dev/null
+
+out=$(bash "$BOARD" set t1 status=review rework=+1 assignee=dev-t1)
+check "set updates fields" "d['task']['status']=='review' and d['task']['rework']==1" "$out"
+out=$(bash "$BOARD" set t1 status=bogus || true)
+check "bad status rejected" "d['error']=='bad_status'" "$out"
+
+out=$(bash "$BOARD" merge t1)
+check "merge succeeds" "d['merged'] and d['worktree_kept']==''" "$out"
+[ ! -d "$wt1" ] || { echo "FAIL: locked worktree left behind"; exit 1; }
+! git rev-parse --verify --quiet refs/heads/team/add-login/t1 >/dev/null || { echo "FAIL: merged branch left behind"; exit 1; }
+
+out=$(bash "$BOARD" merge t2)
+check "conflict reported, not raised" "not d['merged'] and d['conflict'] and 'a.txt' in d['files']" "$out"
+[ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "FAIL: merge not aborted"; exit 1; }
+
+printf 'stray\n' > "$wt2/stray.txt"
+bash "$BOARD" set t2 status=dropped >/dev/null
+out=$(bash "$BOARD" cleanup)
+check "stray file keeps the worktree" "d['kept']==['$wt2']" "$out"
+rm "$wt2/stray.txt"
+bash "$BOARD" set t2 status=todo >/dev/null
+
+out=$(cd "$wt2" && bash "$BOARD" status)
+check "status works from inside a worktree" "d['counts']['done']==1" "$out"
+
+bash "$BOARD" set t2 status=dropped >/dev/null
+out=$(bash "$BOARD" ready)
+check "done and dropped deps unblock" "'t3' in [t['id'] for t in d['ready']]" "$out"
+
+out=$(bash "$BOARD" cleanup)
+check "cleanup removes dropped worktree" "len(d['removed'])==1 and d['kept']==[]" "$out"
+! git rev-parse --verify --quiet refs/heads/team/add-login/t1 >/dev/null || { echo "FAIL: cleanup left a merged branch"; exit 1; }
+
+out=$(bash "$BOARD" status)
+check "status names the kind" "d['kind']=='feature'" "$out"
+
+other="$tmp/other repo"
+mkdir -p "$other" && ( cd "$other" && git init -q -b main && printf 'o\n' > o.txt && git add . && git commit -qm init )
+out=$(bash "$BOARD" repo api --path "$other")
+check "repo registered with a lead worktree" "d['created'] and d['feature_branch']=='feat/add-login' and d['worktree'].endswith('/repos/api')" "$out"
+lead_wt=$(python3 -c "import json,sys;print(json.load(sys.stdin)['worktree'])" <<<"$out")
+out=$(bash "$BOARD" repo api --path "$other")
+check "repo is idempotent" "not d['created']" "$out"
+out=$(bash "$BOARD" repo self --path "$repo" || true)
+check "session repo refused as other repo" "d['error']=='session_repo'" "$out"
+out=$(bash "$BOARD" add x1 --title "Big api change" --mode quick --repo api || true)
+check "quick refused in another repo" "d['error']=='mode_not_for_other_repo'" "$out"
+out=$(bash "$BOARD" add x2 --title "Api tweak" --mode micro --repo nope || true)
+check "unknown repo refused" "d['error']=='unknown_repo'" "$out"
+bash "$BOARD" add x2 --title "Api tweak" --mode micro --repo api >/dev/null
+out=$(bash "$BOARD" branch x2 || true)
+check "other-repo task gets no team branch" "d['error']=='other_repo_task'" "$out"
+
+# micro's target-worktree.sh makes a checkout on its own branch; the developer rebases it on the repo's team branch.
+chk="$tmp/micro checkout"
+git -C "$other" worktree add -q -b feat/api-tweak "$chk" feat/add-login
+printf 'o2\n' > "$chk/o.txt" && git -C "$chk" commit -qam "api tweak"
+mkdir -p "$chk/.bf/sessions" && printf 'log\n' > "$chk/.bf/sessions/x.md"
+bash "$BOARD" set x2 branch=feat/api-tweak "worktree=$chk" >/dev/null
+out=$(bash "$BOARD" merge x2)
+check "other-repo task merges into its lead worktree" "d['merged'] and d['repo']=='api' and d['worktree_kept']==''" "$out"
+[ "$(cat "$lead_wt/o.txt")" = "o2" ] || { echo "FAIL: lead worktree lacks the merge"; exit 1; }
+[ "$(git branch --show-current)" = "feat/add-login" ] && [ ! -f o.txt ] || { echo "FAIL: session checkout touched"; exit 1; }
+! git -C "$other" rev-parse --verify --quiet refs/heads/feat/api-tweak >/dev/null || { echo "FAIL: merged other-repo branch left"; exit 1; }
+out=$(bash "$BOARD" status)
+check "status lists repos and task repo" "'api' in d['repos'] and [t['repo'] for t in d['tasks'] if t['id']=='x2']==['api']" "$out"
+bash "$BOARD" set t3 status=dropped >/dev/null
+bash "$BOARD" set r1 status=dropped >/dev/null
+out=$(bash "$BOARD" cleanup)
+check "cleanup removes the lead worktree once all tasks finish" "'$lead_wt' in d['removed']" "$out"
+git -C "$other" rev-parse --verify --quiet refs/heads/feat/add-login >/dev/null || { echo "FAIL: cleanup lost the repo team branch"; exit 1; }
+pass=$((pass + 1))
+
+nogit="$tmp/no git home"
+mkdir -p "$nogit/work"
+out=$(cd "$nogit/work" && HOME="$nogit" bash "$BOARD" init --slug proof --kind poc < "$tmp/idea.txt")
+check "poc runs outside a repo" "d['kind']=='poc' and d['run_dir']=='$nogit/.bf/team/proof'" "$out"
+out=$(cd "$nogit/work" && HOME="$nogit" bash "$BOARD" add c1 --title "Parser" --mode poc)
+check "poc task added" "d['added']=='c1'" "$out"
+out=$(cd "$nogit/work" && HOME="$nogit" bash "$BOARD" branch c1 || true)
+check "poc has no branches" "d['error']=='poc_has_no_git'" "$out"
+out=$(cd "$nogit/work" && HOME="$nogit" bash "$BOARD" init --slug proof < /dev/null)
+check "poc resumes without --kind" "d['kind']=='poc' and d['resumed']" "$out"
+out=$(cd "$nogit/work" && HOME="$nogit" bash "$BOARD" init --slug feat-x < /dev/null || true)
+check "feature run needs a repo" "d['error']=='not_a_git_repo'" "$out"
+
+out=$(bash "$BOARD" init --slug inrepo-poc --kind poc < /dev/null)
+check "poc in a repo leaves the branch alone" "d['kind']=='poc' and 'feature_branch' not in d" "$out"
+[ "$(git branch --show-current)" = "feat/add-login" ] || { echo "FAIL: poc init switched branches"; exit 1; }
+
+git checkout -q main
+up="$tmp/upstream.git"; git clone -q --bare "$repo" "$up"
+git remote add origin "$up" && git fetch -q origin
+other="$tmp/other clone"; git clone -q "$up" "$other"
+printf 'r\n' > "$other/remote.txt" && git -C "$other" add remote.txt && git -C "$other" commit -qm remote && git -C "$other" push -q origin main
+git fetch -q origin
+out=$(bash "$BOARD" init --slug from-remote --branch new < /dev/null)
+check "--branch new on default branch made" "d['feature_branch']=='feat/from-remote'" "$out"
+[ -f remote.txt ] || { echo "FAIL: feat/from-remote cut from stale local main"; exit 1; }
+pass=$((pass + 1))
+
+echo "board-smoke: $pass passed"

@@ -1,0 +1,418 @@
+#!/usr/bin/env bash
+# Task board for bf:team: run paths, tasks and their dependencies, task worktrees and merges.
+# Usage:
+#   board.sh init --slug <slug> [--kind feature|poc] [--branch current|new] < <idea file>
+#                                              # creates the run or resumes it, with the idea text on stdin.
+#                                              # Off the default branch, a new run needs --branch: work on the
+#                                              # current branch, or cut feat/<slug> from the default branch.
+#                                              # A poc run uses no git: no branches, and outside a repo the
+#                                              # state goes under ~/.bf/team/.
+#   board.sh paths
+#   board.sh repo <name> --path <local checkout>   # another target repo: a lead worktree on feat/<slug> in the run folder
+#   board.sh add <id> --title <title> --mode micro|quick|bug-fix|research|poc [--deps a,b] [--model <m>] [--repo <name>]
+#                                              # a task in another repo is micro or research, and micro makes its
+#                                              # checkout: record it with set branch=<b> worktree=<path>
+#   board.sh set <id> key=value...              # keys: status assignee model title deps worktree branch, and rework=+1 counts a rework
+#   board.sh ready                              # todo tasks whose dependencies are done or dropped
+#   board.sh branch <id>                        # task branch team/<slug>/<id>, cut from the feature branch tip
+#   board.sh merge <id>                         # merges the task branch into the feature branch, removes its worktree
+#                                               # (the developer's worktree comes from the harness, recorded with set worktree=)
+#   board.sh status
+#   board.sh cleanup                            # removes the worktrees of done and dropped tasks
+# Output: one JSON object on stdout. Errors: {"error":...} and exit 1. A merge conflict is not an error.
+set -euo pipefail
+
+idea=""
+if [ "${1:-}" = "init" ]; then
+  idea=$(cat)
+fi
+
+BOARD_IDEA="$idea" python3 - "$@" <<'PY'
+import json, os, re, subprocess, sys
+from datetime import datetime, timezone
+
+MODES = ('micro', 'quick', 'bug-fix', 'research', 'poc')
+KINDS = ('feature', 'poc')
+STATUSES = ('todo', 'in_progress', 'review', 'rework', 'done', 'dropped')
+SETTABLE = ('status', 'assignee', 'model', 'title', 'deps', 'worktree', 'branch')
+OTHER_REPO_MODES = ('micro', 'research')
+
+
+def emit(obj):
+    print(json.dumps(obj))
+
+
+def fail(code, detail=''):
+    emit({'error': code, 'detail': detail})
+    sys.exit(1)
+
+
+def git(*args, cwd=None, check=True):
+    r = subprocess.run(['git', *args], capture_output=True, text=True, cwd=cwd)
+    if check and r.returncode != 0:
+        fail('git_failed', 'git %s: %s' % (' '.join(args), r.stderr.strip()))
+    return r
+
+
+# The main checkout, even when called from inside a task worktree.
+r = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+                   capture_output=True, text=True)
+IN_GIT = r.returncode == 0
+ROOT = os.path.dirname(r.stdout.strip()) if IN_GIT else os.path.expanduser('~')
+TEAM_DIR = os.path.join(ROOT, '.bf', 'team')
+CURRENT = os.path.join(TEAM_DIR, 'current')
+
+
+def paths(slug):
+    run = os.path.join(TEAM_DIR, slug)
+    return {'root': ROOT, 'run_dir': run, 'brief': os.path.join(run, 'brief.md'),
+            'plan': os.path.join(run, 'plan.md'), 'board': os.path.join(run, 'board.json'),
+            'reports_dir': os.path.join(run, 'reports')}
+
+
+def current_slug():
+    if not os.path.exists(CURRENT):
+        fail('no_run', 'run board.sh init first')
+    return open(CURRENT).read().strip()
+
+
+def load():
+    slug = current_slug()
+    p = paths(slug)
+    if not os.path.exists(p['board']):
+        fail('no_run', p['board'])
+    return p, json.load(open(p['board']))
+
+
+def save(p, board):
+    tmp = p['board'] + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(board, f, indent=2)
+    os.replace(tmp, p['board'])
+
+
+def task(board, tid):
+    for t in board['tasks']:
+        if t['id'] == tid:
+            return t
+    fail('unknown_task', tid)
+
+
+def flags(args):
+    out, i = {}, 0
+    while i < len(args):
+        if not args[i].startswith('--') or i + 1 >= len(args):
+            fail('bad_args', args[i])
+        out[args[i][2:]] = args[i + 1]
+        i += 2
+    return out
+
+
+def default_branch():
+    r = git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD', cwd=ROOT, check=False)
+    if r.returncode == 0 and r.stdout.strip():
+        return r.stdout.strip().split('/', 1)[-1]
+    for name in ('main', 'master'):
+        if git('rev-parse', '--verify', '--quiet', 'refs/heads/' + name, cwd=ROOT, check=False).returncode == 0:
+            return name
+    return ''
+
+
+def start_point(branch):
+    """Prefer the remote's copy: a local default branch is often behind it."""
+    remote = 'origin/' + branch
+    if git('rev-parse', '--verify', '--quiet', 'refs/remotes/' + remote, cwd=ROOT, check=False).returncode == 0:
+        return remote
+    return branch
+
+
+def summary(board):
+    counts = {s: 0 for s in STATUSES}
+    for t in board['tasks']:
+        counts[t['status']] += 1
+    return counts
+
+
+def write_run(p, slug, board):
+    os.makedirs(p['reports_dir'], exist_ok=True)
+    save(p, board)
+    with open(CURRENT, 'w') as fh:
+        fh.write(slug + '\n')
+
+
+def init_poc(p, slug, resumed):
+    board = json.load(open(p['board'])) if resumed else {
+        'slug': slug, 'kind': 'poc', 'idea': os.environ.get('BOARD_IDEA', ''),
+        'created': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'feature_branch': '', 'default_branch': '', 'has_github': False, 'tasks': []}
+    write_run(p, slug, board)
+    emit(dict(p, slug=slug, kind='poc', resumed=resumed, counts=summary(board)))
+
+
+def no_git_for_poc(board):
+    if board.get('kind') == 'poc':
+        fail('poc_has_no_git', 'a poc run has no branches or merges')
+
+
+def cmd_init(args):
+    f = flags(args)
+    slug = f.get('slug', '')
+    if not re.match(r'^[a-z0-9][a-z0-9-]{0,48}$', slug):
+        fail('bad_slug', slug)
+    p = paths(slug)
+    resumed = os.path.exists(p['board'])
+    kind = json.load(open(p['board'])).get('kind', 'feature') if resumed else f.get('kind', 'feature')
+    if kind not in KINDS:
+        fail('bad_kind', kind)
+    if kind == 'poc':
+        init_poc(p, slug, resumed)
+        return
+    if not IN_GIT:
+        fail('not_a_git_repo', 'a feature run needs a git repo')
+    current = git('branch', '--show-current', cwd=ROOT).stdout.strip()
+    if not current:
+        fail('detached_head', 'check out a branch first')
+    if resumed:
+        board = json.load(open(p['board']))
+    else:
+        base = default_branch()
+        choice = f.get('branch', '')
+        if choice not in ('', 'current', 'new'):
+            fail('bad_args', '--branch takes current or new')
+        if current != base and not choice:
+            emit({'needs_branch_choice': True, 'current_branch': current, 'default_branch': base})
+            return
+        feature = current if choice == 'current' else 'feat/' + slug
+        origin = git('remote', 'get-url', 'origin', cwd=ROOT, check=False).stdout.strip()
+        board = {'slug': slug, 'kind': 'feature', 'idea': os.environ.get('BOARD_IDEA', ''),
+                 'created': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                 'feature_branch': feature, 'default_branch': base,
+                 'has_github': 'github.com' in origin, 'tasks': []}
+    feature = board['feature_branch']
+    created_branch = False
+    changed = git('status', '--porcelain', '--untracked-files=no', cwd=ROOT).stdout.splitlines()
+    if current != feature:
+        if changed:
+            fail('dirty_tree', 'switching to %s needs a clean tree: %s' % (feature, ', '.join(l[3:] for l in changed)))
+        exists = git('rev-parse', '--verify', '--quiet', 'refs/heads/' + feature, cwd=ROOT, check=False).returncode == 0
+        if exists:
+            git('checkout', feature, cwd=ROOT)
+        else:
+            git('checkout', '-b', feature, start_point(board['default_branch'] or current), cwd=ROOT)
+        created_branch = not exists
+    write_run(p, slug, board)
+    dirty = bool(changed)
+    emit(dict(p, slug=slug, kind='feature', resumed=resumed, feature_branch=feature,
+              default_branch=board['default_branch'], has_github=board['has_github'],
+              created_branch=created_branch, dirty=dirty, counts=summary(board)))
+
+
+def cmd_paths(args):
+    p, board = load()
+    emit(dict(p, slug=board['slug'], kind=board.get('kind', 'feature'), feature_branch=board['feature_branch'],
+              default_branch=board['default_branch'], has_github=board['has_github']))
+
+
+def cmd_add(args):
+    if not args:
+        fail('bad_args', 'add <id>')
+    tid, f = args[0], flags(args[1:])
+    if not re.match(r'^[A-Za-z0-9][A-Za-z0-9-]{0,30}$', tid):
+        fail('bad_id', tid)
+    p, board = load()
+    if any(t['id'] == tid for t in board['tasks']):
+        fail('duplicate_task', tid)
+    mode = f.get('mode', '')
+    if mode not in MODES:
+        fail('bad_mode', mode)
+    if not f.get('title'):
+        fail('bad_args', '--title is required')
+    deps = [d for d in f.get('deps', '').split(',') if d]
+    for d in deps:
+        task(board, d)
+    repo = f.get('repo', '')
+    if repo:
+        if repo not in board.get('repos', {}):
+            fail('unknown_repo', repo)
+        if mode not in OTHER_REPO_MODES:
+            fail('mode_not_for_other_repo', '%s runs only in the session repo' % mode)
+    board['tasks'].append({'id': tid, 'title': f['title'], 'mode': mode, 'deps': deps, 'repo': repo,
+                           'model': f.get('model', 'sonnet'), 'status': 'todo', 'assignee': '',
+                           'rework': 0, 'branch': '', 'worktree': ''})
+    save(p, board)
+    emit({'added': tid, 'counts': summary(board)})
+
+
+def cmd_set(args):
+    if len(args) < 2:
+        fail('bad_args', 'set <id> key=value...')
+    p, board = load()
+    t = task(board, args[0])
+    for kv in args[1:]:
+        key, sep, value = kv.partition('=')
+        if key == 'rework' and value == '+1':
+            t['rework'] += 1
+            continue
+        if not sep or key not in SETTABLE:
+            fail('bad_key', kv)
+        if key == 'status' and value not in STATUSES:
+            fail('bad_status', value)
+        if key == 'deps':
+            value = [d for d in value.split(',') if d]
+            for d in value:
+                task(board, d)
+        t[key] = value
+    save(p, board)
+    emit({'task': t})
+
+
+def cmd_ready(args):
+    p, board = load()
+    finished = {t['id'] for t in board['tasks'] if t['status'] in ('done', 'dropped')}
+    ready = [t for t in board['tasks'] if t['status'] == 'todo' and all(d in finished for d in t['deps'])]
+    running = sum(1 for t in board['tasks'] if t['status'] in ('in_progress', 'review', 'rework'))
+    emit({'ready': ready, 'running': running, 'counts': summary(board)})
+
+
+def cmd_repo(args):
+    if not args:
+        fail('bad_args', 'repo <name> --path <checkout>')
+    name, f = args[0], flags(args[1:])
+    if not re.match(r'^[a-z0-9][a-z0-9._-]{0,40}$', name):
+        fail('bad_repo_name', name)
+    p, board = load()
+    no_git_for_poc(board)
+    repos = board.setdefault('repos', {})
+    if name in repos and os.path.isdir(repos[name]['worktree']):
+        emit(dict(repos[name], name=name, created=False))
+        return
+    r = subprocess.run(['git', 'rev-parse', '--show-toplevel'], cwd=f.get('path', ''),
+                       capture_output=True, text=True) if os.path.isdir(f.get('path', '')) else None
+    if not r or r.returncode != 0:
+        fail('not_a_git_repo', f.get('path', ''))
+    src = r.stdout.strip()
+    if os.path.realpath(src) == os.path.realpath(ROOT):
+        fail('session_repo', 'tasks in the session repo need no --repo')
+    feature = 'feat/' + board['slug']
+    wt = os.path.join(p['run_dir'], 'repos', name)
+    has_branch = git('rev-parse', '--verify', '--quiet', 'refs/heads/' + feature, cwd=src, check=False).returncode == 0
+    if has_branch:
+        git('worktree', 'add', wt, feature, cwd=src)
+    else:
+        head = git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD', cwd=src, check=False).stdout.strip()
+        base = head or git('branch', '--show-current', cwd=src).stdout.strip()
+        git('worktree', 'add', '-b', feature, wt, base, cwd=src)
+    repos[name] = {'path': src, 'worktree': wt, 'feature_branch': feature}
+    save(p, board)
+    emit(dict(repos[name], name=name, created=True))
+
+
+def merge_home(board, t):
+    """Where a task merges: the main checkout, or the lead worktree of the task's repo."""
+    if t.get('repo'):
+        r = board['repos'][t['repo']]
+        return r['worktree'], r['feature_branch']
+    return ROOT, board['feature_branch']
+
+
+def cmd_branch(args):
+    if not args:
+        fail('bad_args', 'branch <id>')
+    p, board = load()
+    no_git_for_poc(board)
+    t = task(board, args[0])
+    if t['mode'] in ('research', 'poc'):
+        fail('mode_has_no_branch', t['mode'])
+    if t.get('repo'):
+        fail('other_repo_task', 'micro makes the checkout with target-worktree.sh; record it with set branch= worktree=')
+    branch = 'team/%s/%s' % (board['slug'], t['id'])
+    if git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, cwd=ROOT, check=False).returncode != 0:
+        git('branch', branch, board['feature_branch'], cwd=ROOT)
+    t['branch'] = branch
+    save(p, board)
+    emit({'id': t['id'], 'branch': branch, 'base': board['feature_branch']})
+
+
+def remove_worktree(path, cwd=None):
+    """The harness locks the worktrees it creates, so unlock before removing.
+    A bf skill leaves its session files under .bf/, which blocks a plain remove. Only those
+    leftovers justify --force: any other change keeps the worktree for a person to look at."""
+    if not path or not os.path.isdir(path):
+        return True
+    cwd = cwd or ROOT
+    git('worktree', 'unlock', path, cwd=cwd, check=False)
+    lines = git('status', '--porcelain', '--ignored', cwd=path, check=False).stdout.splitlines()
+    only_bf = all(l[3:].startswith('.bf/') or l[3:] == '.bf' for l in lines)
+    args = ['worktree', 'remove'] + (['--force'] if lines and only_bf else []) + [path]
+    return git(*args, cwd=cwd, check=False).returncode == 0
+
+
+def cmd_merge(args):
+    if not args:
+        fail('bad_args', 'merge <id>')
+    p, board = load()
+    no_git_for_poc(board)
+    t = task(board, args[0])
+    if not t['branch']:
+        fail('no_branch', t['id'])
+    home, feature = merge_home(board, t)
+    current = git('branch', '--show-current', cwd=home).stdout.strip()
+    if current != feature:
+        fail('wrong_branch', '%s is on %s, not %s' % (home, current, feature))
+    r = git('merge', '--no-ff', '-m', 'Merge task %s: %s' % (t['id'], t['title']), t['branch'], cwd=home, check=False)
+    if r.returncode != 0:
+        conflicts = git('diff', '--name-only', '--diff-filter=U', cwd=home, check=False).stdout.split()
+        git('merge', '--abort', cwd=home, check=False)
+        emit({'merged': False, 'conflict': True, 'files': conflicts, 'detail': r.stdout.strip()[-400:]})
+        return
+    head = git('rev-parse', 'HEAD', cwd=home).stdout.strip()
+    kept = '' if remove_worktree(t['worktree'], home) else t['worktree']
+    if not kept:
+        git('branch', '-d', t['branch'], cwd=home, check=False)
+    t['status'] = 'done'
+    save(p, board)
+    emit({'merged': True, 'repo': t.get('repo', ''), 'commit': head, 'worktree_kept': kept, 'counts': summary(board)})
+
+
+def cmd_status(args):
+    p, board = load()
+    emit({'slug': board['slug'], 'kind': board.get('kind', 'feature'), 'feature_branch': board['feature_branch'], 'counts': summary(board),
+          'repos': board.get('repos', {}),
+          'tasks': [dict({k: t[k] for k in ('id', 'title', 'mode', 'status', 'deps', 'rework', 'assignee')},
+                         repo=t.get('repo', '')) for t in board['tasks']]})
+
+
+def cmd_cleanup(args):
+    p, board = load()
+    removed, kept = [], []
+    for t in board['tasks']:
+        if not t['worktree'] or not os.path.isdir(t['worktree']):
+            continue
+        if t['status'] in ('done', 'dropped') and remove_worktree(t['worktree'], merge_home(board, t)[0]):
+            removed.append(t['worktree'])
+        else:
+            kept.append(t['worktree'])
+    for t in board['tasks']:
+        if t['status'] == 'done' and t['branch'] and t['worktree'] not in kept:
+            git('branch', '-d', t['branch'], cwd=merge_home(board, t)[0], check=False)
+    if IN_GIT:
+        git('worktree', 'prune', cwd=ROOT, check=False)
+    finished = all(t['status'] in ('done', 'dropped') for t in board['tasks'])
+    for r in board.get('repos', {}).values():
+        # The lead's worktree goes once no task can merge into it; its branch keeps the work.
+        if finished and os.path.isdir(r['worktree']):
+            if git('worktree', 'remove', r['worktree'], cwd=r['path'], check=False).returncode == 0:
+                removed.append(r['worktree'])
+            else:
+                kept.append(r['worktree'])
+        git('worktree', 'prune', cwd=r['path'], check=False)
+    emit({'removed': removed, 'kept': kept})
+
+
+COMMANDS = {'init': cmd_init, 'paths': cmd_paths, 'add': cmd_add, 'set': cmd_set, 'ready': cmd_ready,
+            'branch': cmd_branch, 'repo': cmd_repo, 'merge': cmd_merge, 'status': cmd_status, 'cleanup': cmd_cleanup}
+argv = sys.argv[1:]
+if not argv or argv[0] not in COMMANDS:
+    fail('bad_command', argv[0] if argv else '')
+COMMANDS[argv[0]](argv[1:])
+PY
