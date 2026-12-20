@@ -21,7 +21,7 @@ Ask ONE question at a time (per plugin-main.md). Clarify in this order, stopping
 1. **What should the skill do?** — the core capability, trigger phrase, and expected output.
 2. **Does it need interactive Q&A, or is it fully autonomous?** — determines whether to include a gather/clarify phase.
 3. **Does it need scripts, agents, or external tools?** — determines `allowed-tools` and whether a companion script is warranted. Scripts are the right call for any deterministic operation (path computation, JSON state, stack detection, status parsing) — they run once and pass a compact result to Claude instead of burning tokens on inline derivation.
-4. **What is the target model?** — default is `sonnet`; use `opus` for multi-phase reasoning; `haiku` for cheap, fast tasks.
+4. **What is the target model?** — default is `sonnet`; use `opus` or `fable` for multi-phase reasoning; `haiku` for cheap, fast tasks. A skill whose quality should follow the session's `/model` sets `inherit-model: true` instead of `model:`.
 5. **Should the skill-suggestion hook ever suggest this skill to users?** — internal or maintainer skills answer no and get `suggest: false`.
 
 Stop gathering when you have enough to fill all frontmatter fields and sketch the top-level sections.
@@ -87,7 +87,7 @@ For bash commands that produce verbose output (git log, gh queries), pipe throug
 ---
 name: <skill-name>
 description: <see Description Requirements below>
-model: <opus | sonnet | haiku>
+model: <fable | opus | sonnet | haiku>
 disable-model-invocation: false
 suggest: true
 argument-hint: "[free-form hint shown to user, e.g. 'idea or Jira URL']"
@@ -123,6 +123,9 @@ Print banner (plain text):
 | <condition> | <how to handle> |
 ````
 
+A skill that must run on the session's model omits `model:` and sets `inherit-model: true`.
+Only that marker exempts a skill from the audit's missing `model` finding.
+
 The `suggest` key is for the skill-suggestion hook. `suggest: false` keeps the hook from naming the skill to users. Write the value as plain `true` or `false`, with no comment after it.
 
 ---
@@ -155,7 +158,7 @@ The `description:` field must:
 
 Before finishing, verify each item. Fix any gap before marking done.
 
-- [ ] **Frontmatter complete** — `name`, `description`, `model`, `disable-model-invocation`, `argument-hint`, `allowed-tools` all present and filled.
+- [ ] **Frontmatter complete** — `name`, `description`, `model` (or `inherit-model: true`), `disable-model-invocation`, `argument-hint`, `allowed-tools` all present and filled.
 - [ ] **suggest set on purpose** — `suggest: true` for a skill users should discover, `suggest: false` for an internal or maintainer skill. The key is optional and a missing key means true.
 - [ ] **Reads plugin-main.md first** — the exact line `Read \`${CLAUDE_PLUGIN_ROOT}/conventions/plugin-main.md\` first` appears as the first non-frontmatter line.
 - [ ] **ONE-question-per-turn respected** — any interactive gather phase asks one question, then waits. No batched questions anywhere in the skill.

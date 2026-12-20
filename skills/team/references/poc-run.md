@@ -45,3 +45,8 @@ share files go in sequence, through `--deps`. A task may also be `research`. The
 2. Run the sync check from its Phase 5 section. Fix drift in `BRIEF.md` yourself.
    Drift in the code turns into a task.
 3. End with the summary from bf:poc's Wrap-up section, in place of the team report's PR line.
+
+## Retrospective
+
+The retrospective runs unchanged. `gh issue` posts to fxmaxvl/bf and touches no git state in the
+POC, so the no-git rule allows it.

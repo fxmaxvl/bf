@@ -1,7 +1,7 @@
 ---
 name: team
 description: "Use when work is big enough to split across several developers — 'run this as a team', 'team lead with developers', 'split this across agents', 'swarm this feature', 'continue this branch as a team', 'build a POC with a team'. The work can be a new feature, a fix, continuing an existing branch or PR, a change across several repos, or a POC with no git. It first maps the repos, any knowledge repo, and any spec framework such as OpenSpec, and follows them. A lead brainstorms when needed, agrees a definition of done with you, plans small tasks, and runs developer agents in parallel, each running a real bf skill (micro, quick, bug-fix, research, or the poc build) in its own worktree or POC subfolder. It answers their questions, reviews and accepts every task itself, adds tasks for gaps, and reports only when the definition of done is met. The lead writes no code."
-model: opus
+inherit-model: true
 disable-model-invocation: false
 suggest: true
 argument-hint: "<idea, issue, branch, PR or spec path> [POC] [definition of done]"
@@ -28,7 +28,15 @@ Print banner (plain text):
    Stop and say so when the `Agent` tool is missing.
 2. Load the deferred tools the lead needs: `ToolSearch` with `select:SendMessage,TaskStop`.
 3. Resolve conventions once: `bash "${CLAUDE_PLUGIN_ROOT}/skills/scan-conventions/scripts/resolve-conventions.sh" guidelines prose dev testing code-review git`. Keep the paths, because every brief names them.
-4. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's stored slug and kind.
+4. The lead runs on the session's model, because the frontmatter pins none. Read the model name from
+   your system context and say in one line which model you run on. The strength order is fable,
+   opus, sonnet, haiku. On opus or fable, go on. On a weaker model, or when the context names no
+   model, warn plainly. The lead's judgment (answers to `QUESTION`, `WHY` rulings, reviews) sets the
+   quality bar of the run. Recommend `/model opus` or `/model fable`. Then ask one question:
+   continue on this model, or stop to switch. On stop, nothing is initialized yet. Tell the user to
+   switch with `/model` and run the same `/bf:team` command again, or `/bf:team` with no arguments
+   for a resumed run. This step runs on a resumed run too, because it comes before the resume step.
+5. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's stored slug and kind.
    `board.sh paths` prints the kind. Call init with that `--kind`, so it never hits `kind_mismatch`.
    When the kind is `poc`, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now.
    Otherwise pick a short kebab-case slug from `$ARGUMENTS`, and the run kind:
@@ -38,7 +46,7 @@ Print banner (plain text):
    When the input fits both, ask one question. Write `$ARGUMENTS` with the Write tool to
    `<working directory>/.bf/tmp/team-args.txt`, then run:
    `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/board.sh" init --slug <slug> --kind <kind> < "<working directory>/.bf/tmp/team-args.txt"`
-   A `poc` init uses no git and prints no branch fields. Skip the rest of this step and step 5.
+   A `poc` init uses no git and prints no branch fields. Skip the rest of this step and the `dirty` step.
    When it returns `needs_branch_choice`, you are on `<current_branch>`, not the default branch. Ask
    one question: build on `<current_branch>`, or cut `feat/<slug>` from `<default_branch>`. Then run
    init again with `--branch current` or `--branch new`. `new` cuts from `origin/<default_branch>`
@@ -50,9 +58,9 @@ Print banner (plain text):
    them, commit them, or build on the current branch. Then run init again.
    Init prints the run paths (`brief`, `plan`, `board`, `reports_dir`), `feature_branch`, `has_github`,
    `dirty` and `resumed`. Say in one line which branch the team merges into, and whether init created it.
-5. When `dirty` is true, ask one question: commit or stash the local changes first, or continue
+6. When `dirty` is true, ask one question: commit or stash the local changes first, or continue
    without them. Developer worktrees start from the last commit, so they never see uncommitted work.
-6. When `resumed` is true, read `brief`, `plan` and `board.sh status`, then go to the phase
+7. When `resumed` is true, read `brief`, `plan` and `board.sh status`, then go to the phase
    the board shows. Re-spawn a developer for every `in_progress` or `rework` task. Its task branch
    keeps the committed work, so add to the brief: "Continue from the commits on your task branch."
 
@@ -220,9 +228,16 @@ Check every DoD item in order, with evidence. A failed item turns into new tasks
    with the user, because the replies are public.
 7. After any new merge, push it, then re-check items 2, 5 and 6.
 
+## Retrospective
+
+Once every DoD item holds, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/retro.md` and follow
+it. It writes `retro.md` in the run folder. It files at most one new issue on fxmaxvl/bf and may
+comment on matching open issues. Then go to Report.
+
 ## Report
 
-When every DoD item holds, run `board.sh cleanup` and report to the user:
+When every DoD item holds, and after the retrospective and any issue, run `board.sh cleanup` as the
+last action before the report text. Then report to the user:
 
 ```
 ── bf:team | Done ──────────────────────────────────────
@@ -231,6 +246,7 @@ When every DoD item holds, run `board.sh cleanup` and report to the user:
 Definition of done:
 - DoD-1 <item>: met, <evidence>
 PR: <url or "none">
+Issue: <new issue url, commented issue numbers, or "none (<reason>)">
 Tasks: <n> accepted, <n> added during the run, <n> dropped, <n> rework rounds
 Open: <decisions or risks the user should know, or "none">
 ```
@@ -240,12 +256,16 @@ Open: <decisions or risks the user should know, or "none">
 | Condition | Handling |
 |-----------|----------|
 | `Agent` tool missing | Stop: "bf:team needs the `Agent` tool to spawn developers." |
+| The system context names no model | Treat it as weaker than opus and ask the same one question. A model outside fable, opus, sonnet and haiku counts as unknown too. |
+| The user stops to switch the model | Stop before init. The same command, or `/bf:team` with no arguments for a resumed run, starts again after `/model`. |
 | `board.sh init` returns `detached_head` | Ask the user to check out a branch, then run init again. |
 | Spawn fails with "no space for new pane" | Not an agent failure: lower the parallel cap and spawn the rest in smaller batches. |
 | Developer goes silent | Use the silent-agent watch from `plugin-main.md`. Re-spawn once with the same brief and "Continue from the commits on your task branch", or re-plan the task. |
 | Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
 | `board.sh merge` reports `worktree_kept` | The worktree still has uncommitted files. Look at them before anything is discarded. `board.sh cleanup` retries the removal later. |
 | A question needs the user mid-run | Ask one question and keep the other developers working. Only the asking developer waits. |
-| The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Report which DoD items hold and which do not, and why. Ask one question on how to go on. |
+| The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Run the Retrospective, then report which DoD items hold and which do not, and why. Ask one question on how to go on. When the run later meets the DoD, run the Retrospective again (`retro.md` step 1). |
+| `gh` fails or is not signed in when the retro files | Follow `retro.md` step 7. |
+| The user declines the retro issue, or the retro finds nothing new | Follow `retro.md` steps 5 and 6. |
 | User interrupts or the session ends | Everything durable is in `brief`, `plan`, `board.json` and the worktrees. Run `/bf:team` with no arguments to resume the current run. |
 | Developer edits outside its worktree | Reject the task and send it back as rework. Show the user `git status` of the lead's checkout, and ask one question before you discard anything there. |

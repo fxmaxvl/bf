@@ -8,7 +8,7 @@ Path rule: inside a skill, refer to kit files as `${CLAUDE_PLUGIN_ROOT}/<path>`,
 ---
 name: <name>
 description: Use when <trigger situations, phrased as the user would say them>.
-model: <opus | sonnet | haiku>
+model: <fable | opus | sonnet | haiku>
 disable-model-invocation: false
 argument-hint: "[<what the user passes>]"
 allowed-tools: <only what the skill needs, e.g. Read, Write, Edit, Glob, Grep, WebFetch, WebSearch, Bash(git *)>

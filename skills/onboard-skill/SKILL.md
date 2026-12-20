@@ -87,7 +87,7 @@ Synthesize a complete bf design spec from the analysis. This is the spec that wi
 <list>
 
 ### Model
-<opus | sonnet | haiku — justify if non-default>
+<fable | opus | sonnet | haiku — justify if non-default>
 
 ### Boundaries / when NOT to use
 <lifted or adapted from source, if present>
