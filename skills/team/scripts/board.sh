@@ -310,7 +310,7 @@ def cmd_repo(args):
     if not r or r.returncode != 0:
         fail('not_a_git_repo', f.get('path', ''))
     src = r.stdout.strip()
-    if os.path.realpath(src) == os.path.realpath(ROOT):
+    if is_main_checkout(src, ROOT):
         fail('session_repo', 'tasks in the session repo need no --repo')
     feature = feature_branch_name(board['slug'])
     wt = os.path.join(p['run_dir'], 'repos', name)
@@ -361,6 +361,13 @@ def is_leftover(line):
     return line[:2] == '!!' and '__pycache__' in path.split('/')
 
 
+def is_main_checkout(path, repo):
+    """True when path is the main checkout of the repo that holds the directory repo."""
+    out = git('worktree', 'list', '--porcelain', cwd=repo, check=False).stdout
+    first = out.splitlines()[0][len('worktree '):] if out.startswith('worktree ') else repo
+    return os.path.realpath(path) == os.path.realpath(first)
+
+
 def worktree_of(branch, cwd):
     """The worktree that has the branch checked out, or '' when none has."""
     out = git('worktree', 'list', '--porcelain', cwd=cwd, check=False).stdout
@@ -368,7 +375,7 @@ def worktree_of(branch, cwd):
     for line in out.splitlines():
         if line.startswith('worktree '):
             path = line[len('worktree '):]
-        elif line == 'branch refs/heads/' + branch and os.path.realpath(path) != os.path.realpath(ROOT):
+        elif line == 'branch refs/heads/' + branch and not is_main_checkout(path, cwd):
             return path
     return ''
 
@@ -381,10 +388,12 @@ def remove_worktree(path, cwd=None):
     if not path or not os.path.isdir(path):
         return True
     cwd = cwd or ROOT
+    if is_main_checkout(path, cwd):
+        return False  # a recorded path that is the main checkout is never removed
     git('worktree', 'unlock', path, cwd=cwd, check=False)
     lines = git('status', '--porcelain', '--ignored=matching', cwd=path, check=False).stdout.splitlines()
-    only_bf = all(is_leftover(l) for l in lines)
-    args = ['worktree', 'remove'] + (['--force'] if lines and only_bf else []) + [path]
+    only_leftovers = all(is_leftover(l) for l in lines)
+    args = ['worktree', 'remove'] + (['--force'] if lines and only_leftovers else []) + [path]
     return git(*args, cwd=cwd, check=False).returncode == 0
 
 
@@ -430,8 +439,8 @@ def cmd_cleanup(args):
     for t in board['tasks']:
         if not t['worktree'] or not os.path.isdir(t['worktree']):
             continue
-        if os.path.realpath(t['worktree']) == os.path.realpath(ROOT):
-            continue  # a recorded path that is the main checkout is never removed
+        if is_main_checkout(t['worktree'], merge_home(board, t)[0]):
+            continue  # reported neither removed nor kept
         if t['status'] in ('done', 'dropped') and remove_worktree(t['worktree'], merge_home(board, t)[0]):
             removed.append(t['worktree'])
         else:
