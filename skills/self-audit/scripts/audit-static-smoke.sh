@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Smoke test for audit-static.sh's kit-template reference check against a throwaway copy of the repo.
+# Smoke test for audit-static.sh against a throwaway copy of the repo.
+# Cases: the kit-template reference check, sub-skill refs, and the model-field check with its
+# inherit-model exemption.
 #
 # Usage: audit-static-smoke.sh
 # Output: one PASS/FAIL line per case; exit 0 when every case passes, 1 otherwise.
@@ -40,5 +42,16 @@ out=$(audit)
 eq "no scaffold: no kit-template finding" "$(jq -c "$kit_findings" <<<"$out")" '[]'
 eq "no scaffold: notes say refs were not checked" \
   "$(jq '[.notes[]|select(contains("were not checked"))]|length' <<<"$out")" 1
+
+model_findings() { audit | jq -c "[.findings[]|select(.check==\"missing-frontmatter-field\" and (.path|startswith(\"skills/$1/\")))|.audit_id]"; }
+probe_fm() { printf -- '---\nname: %s\ndescription: probe\nallowed-tools: Read\n%s---\n\nRead `${CLAUDE_PLUGIN_ROOT}/conventions/plugin-main.md` first.\n' "$1" "$2"; }
+
+mkdir -p "$copy/skills/zz-probe-inherit" "$copy/skills/zz-probe-nomodel"
+probe_fm zz-probe-inherit $'inherit-model: true\n' > "$copy/skills/zz-probe-inherit/SKILL.md"
+probe_fm zz-probe-nomodel '' > "$copy/skills/zz-probe-nomodel/SKILL.md"
+eq "inherit-model skill: no model finding" "$(model_findings zz-probe-inherit)" '[]'
+eq "no model and no marker: flagged" "$(model_findings zz-probe-nomodel)" \
+  '["missing-frontmatter-field:skills/zz-probe-nomodel/SKILL.md:model"]'
+rm -r "$copy/skills/zz-probe-inherit" "$copy/skills/zz-probe-nomodel"
 
 [ "$fails" -eq 0 ]

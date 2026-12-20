@@ -100,6 +100,8 @@ while IFS= read -r skill; do
   fm=$(skill_frontmatter "$f")
   for field in name description model allowed-tools; do
     printf '%s\n' "$fm" | grep -q "^$field:" && continue
+    # inherit-model: true marks a skill that must run on the session's /model, so it has no pin
+    [ "$field" = model ] && printf '%s\n' "$fm" | grep -q '^inherit-model:[[:space:]]*true[[:space:]]*$' && continue
     # name/description/model gate discovery and dispatch; allowed-tools is drift
     case "$field" in name|description|model) sev=high ;; *) sev=medium ;; esac
     emit_id "missing-frontmatter-field:$rel:$field" missing-frontmatter-field "$sev" "$rel" "" \

@@ -87,7 +87,7 @@ For bash commands that produce verbose output (git log, gh queries), pipe throug
 ---
 name: <skill-name>
 description: <see Description Requirements below>
-model: <opus | sonnet | haiku>
+model: <fable | opus | sonnet | haiku>
 disable-model-invocation: false
 suggest: true
 argument-hint: "[free-form hint shown to user, e.g. 'idea or Jira URL']"
@@ -122,6 +122,9 @@ Print banner (plain text):
 |-----------|----------|
 | <condition> | <how to handle> |
 ````
+
+A skill that must run on the session's model omits `model:` and sets `inherit-model: true`.
+Only that marker exempts a skill from the audit's missing `model` finding.
 
 The `suggest` key is for the skill-suggestion hook. `suggest: false` keeps the hook from naming the skill to users. Write the value as plain `true` or `false`, with no comment after it.
 
