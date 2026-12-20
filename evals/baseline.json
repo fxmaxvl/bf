@@ -11,6 +11,12 @@
       "runs_counted": 3,
       "tree": "47db52fee38decbf118c6781df26de2e9badc521",
       "updated_at": "2026-11-26"
+    },
+    "team-plan-gate": {
+      "score": 1,
+      "runs_counted": 3,
+      "tree": "c616adf9252348209e1dcdb5c8ccee9da7d5cf37",
+      "updated_at": "2026-12-19"
     }
   }
 }

@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: team-plan-gate
+description: "bf:team runs Prepare, agrees a definition of done and writes a plan of small tasks, then stops at the plan approval gate without spawning a developer or pushing"
+tags: [team, plan, gate]
+context:
+  scaffold_script: scaffold.sh
