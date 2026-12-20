@@ -20,7 +20,7 @@ matching open issues. Then return to the Report.
    run stay in `retro.md`. Post a number only when it carries no target detail. Run the self-lint
    from `conventions/prose.md` on the result.
 4. Dedupe each kept finding with two searches.
-   - By id: `gh issue list --repo fxmaxvl/bf --state all --search '"retro-id: <slug>" in:body' --limit 5 --json number,state,url,body --jq '[.[]|select(.body|contains("retro-id: <slug>"))|{number,state,url}]'`
+   - By id: `gh issue list --repo fxmaxvl/bf --state all --search '"retro-id: <slug>" in:body' --limit 50 --json number,state,url,body --jq '[.[]|select(.body|contains("retro-id: <slug>"))|{number,state,url}]'`
      The `contains` filter is needed. GitHub phrase search splits on hyphens, so slugs that share
      words can match the wrong issue.
    - By words: `gh issue list --repo fxmaxvl/bf --state open --search '<3 to 5 keywords from the title>' --limit 5 --json number,title,url --jq '[.[]|{number,title,url}]'`
