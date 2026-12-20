@@ -200,6 +200,18 @@ check "cleanup removes the lead worktree once all tasks finish" "'$lead_wt' in d
 git -C "$other" rev-parse --verify --quiet refs/heads/feat/add-login >/dev/null || { echo "FAIL: cleanup lost the repo team branch"; exit 1; }
 pass=$((pass + 1))
 
+# The lead worktree is gone after that cleanup. A later cleanup still works from the repo's own checkout.
+[ ! -d "$lead_wt" ] || { echo "FAIL: lead worktree still there"; exit 1; }
+bash "$BOARD" add x4 --title "Api late" --mode micro --repo api >/dev/null
+git -C "$other" branch feat/api-late main
+late="$tmp/late checkout"
+git -C "$other" worktree add -q "$late" feat/api-late
+bash "$BOARD" set x4 branch=feat/api-late "worktree=$late" status=done >/dev/null
+out=$(bash "$BOARD" cleanup 2>&1)
+check "cleanup survives a gone lead worktree and cleans the rest" "'$late' in d['removed']" "$out"
+[ ! -d "$late" ] || { echo "FAIL: cleanup left the done task worktree"; exit 1; }
+! git -C "$other" rev-parse --verify --quiet refs/heads/feat/api-late >/dev/null || { echo "FAIL: cleanup left the merged branch"; exit 1; }
+
 # A recorded worktree that is the main checkout is skipped.
 bash "$BOARD" add m1 --title "Main" --mode micro >/dev/null
 bash "$BOARD" set m1 "worktree=$repo" status=done >/dev/null

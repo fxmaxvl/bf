@@ -28,7 +28,8 @@ Print banner (plain text):
    Stop and say so when the `Agent` tool is missing.
 2. Load the deferred tools the lead needs: `ToolSearch` with `select:SendMessage,TaskStop`.
 3. Resolve conventions once: `bash "${CLAUDE_PLUGIN_ROOT}/skills/scan-conventions/scripts/resolve-conventions.sh" guidelines prose dev testing code-review git`. Keep the paths, because every brief names them.
-4. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's slug.
+4. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's stored slug and kind.
+   `board.sh paths` prints the kind. Call init with that `--kind`, so it never hits `kind_mismatch`.
    Otherwise pick a short kebab-case slug from `$ARGUMENTS`, and the run kind:
    - `poc`: the input asks for a POC, a prototype or a spike, or for work with no commit and no PR.
      Read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now. It changes every phase below.
