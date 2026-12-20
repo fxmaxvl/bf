@@ -155,10 +155,12 @@ when the answer would change the DoD or the agreed scope. That is one question, 
 their answer. Reply to the developer with the answer and the reason. When the answer matters to other
 tasks, add it under `## Decisions` in `brief` and to the briefs you have not sent yet.
 
-**Review.** `DONE <id>` arrives as a message, or as the agent's hand-back when it ends its turn. Isolated developers sometimes cannot load `SendMessage`. Either way, run `board.sh set <id> status=review`, then review the work
-yourself. Do not delegate the review.
-1. Save the report from the `DONE` message to `<reports_dir>/<id>.md`. Developers cannot write
-   outside their worktree. Record its worktree: `board.sh set <id> worktree=<path>`. Read the diff:
+**Review.** `DONE <id>` arrives as a message, or as the agent's hand-back when it ends its turn.
+Isolated developers sometimes cannot load `SendMessage`. Either way, run
+`board.sh set <id> status=review`, then review the work yourself. Do not delegate the review.
+1. Save the report from the `DONE` message to `<reports_dir>/<id>.md`. The lead saves it because the
+   report arrives as a message. For a code task, record its worktree:
+   `board.sh set <id> worktree=<path>`. A research task has no worktree. Read the diff:
    `git diff <feature_branch>...<branch>`. Open the skill's session log in that worktree and check
    that every phase of the skill ran. A skipped phase is a rework finding, however small the change.
 2. Check every requirement of the task, one by one, against the code and the tests, not against the
@@ -236,7 +238,7 @@ Open: <decisions or risks the user should know, or "none">
 | `board.sh init` returns `detached_head` | Ask the user to check out a branch, then run init again. |
 | Spawn fails with "no space for new pane" | Not an agent failure: lower the parallel cap and spawn the rest in smaller batches. |
 | Developer goes silent | Use the silent-agent watch from `plugin-main.md`. Re-spawn once with the same brief and "Continue from the commits on your task branch", or re-plan the task. |
-| Developer reports its toplevel is the lead's checkout | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
+| Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
 | `board.sh merge` reports `worktree_kept` | The worktree still has uncommitted files. Look at them before anything is discarded. `board.sh cleanup` retries the removal later. |
 | A question needs the user mid-run | Ask one question and keep the other developers working. Only the asking developer waits. |
 | The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Report which DoD items hold and which do not, and why. Ask one question on how to go on. |
