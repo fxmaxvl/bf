@@ -5,7 +5,7 @@ Run this once every DoD item holds, or when the run is blocked and cannot meet t
 matching open issues. Then return to the Report.
 
 1. Find the run folder: the `run_dir` field of `board.sh paths`. Read `board.sh status` and the
-   developer reports in `<reports_dir>`. `board.sh cleanup` touches neither, so the order is free.
+   developer reports in `<reports_dir>`. `board.sh cleanup` runs after the retro.
    Then read `<run_dir>/retro.md` if it exists. When it records an outcome (a filed issue URL,
    commented issue numbers, "declined" or "nothing new"), skip steps 3 to 7 and reuse that outcome
    for step 8. Update the local numbers only. Never file or ask again.
