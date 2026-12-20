@@ -193,4 +193,36 @@ check "--branch new on default branch made" "d['feature_branch']=='feat/from-rem
 [ -f remote.txt ] || { echo "FAIL: feat/from-remote cut from stale local main"; exit 1; }
 pass=$((pass + 1))
 
+# Without origin/HEAD, board.sh (init and repo) and landscape.sh agree on the default branch.
+LANDSCAPE="$(dirname "$BOARD")/landscape.sh"
+for name in main master; do
+  sess="$tmp/session-$name"; tgt="$tmp/target-$name"
+  for r in "$sess" "$tgt"; do
+    mkdir -p "$r" && ( cd "$r" && git init -q -b "$name" && printf 'x\n' > x.txt && git add . && git commit -qm init )
+  done
+  out=$(cd "$sess" && bash "$BOARD" init --slug nohead < /dev/null)
+  check "init default branch without origin/HEAD ($name)" "d['default_branch']=='$name'" "$out"
+  out=$(cd "$sess" && bash "$BOARD" repo tgt --path "$tgt")
+  check "repo base without origin/HEAD ($name)" "d['created']" "$out"
+  [ "$(git -C "$tgt" rev-parse feat/nohead)" = "$(git -C "$tgt" rev-parse "$name")" ] || { echo "FAIL: repo not cut from $name"; exit 1; }
+  out=$(printf '%s\n' "$tgt" | bash "$LANDSCAPE")
+  check "landscape agrees with board ($name)" "d['repos'][0]['default_branch']=='$name'" "$out"
+done
+pass=$((pass + 1))
+
+# A repo with no origin/HEAD, main or master has an unknown default branch.
+sess="$tmp/session-trunk"; tgt="$tmp/target-trunk"
+for r in "$sess" "$tgt"; do
+  mkdir -p "$r" && ( cd "$r" && git init -q -b trunk && printf 'x\n' > x.txt && git add . && git commit -qm init )
+done
+out=$(cd "$sess" && bash "$BOARD" init --slug nohead < /dev/null)
+check "init asks for a choice when the default branch is unknown" "d['needs_branch_choice'] and d['current_branch']=='trunk' and d['default_branch']==''" "$out"
+(cd "$sess" && bash "$BOARD" init --slug nohead --branch current < /dev/null >/dev/null)
+out=$(cd "$sess" && bash "$BOARD" repo tgt --path "$tgt" || true)
+check "repo refuses an unknown default branch" "d['error']=='no_default_branch'" "$out"
+git -C "$tgt" rev-parse --verify -q feat/nohead >/dev/null && { echo "FAIL: branch made despite no_default_branch"; exit 1; }
+out=$(printf '%s\n' "$tgt" | bash "$LANDSCAPE")
+check "landscape reports an unknown default branch as empty" "d['repos'][0]['default_branch']==''" "$out"
+pass=$((pass + 1))
+
 echo "board-smoke: $pass passed"

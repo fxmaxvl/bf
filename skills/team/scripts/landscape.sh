@@ -13,8 +13,11 @@ HOST_RULES="$PLUGIN_ROOT/skills/scan-conventions/scripts/host-rules.sh"
 RESOLVE_ADR="$PLUGIN_ROOT/skills/adr-writer/scripts/resolve-adr.sh"
 paths=$(cat)
 
-HOST_RULES="$HOST_RULES" RESOLVE_ADR="$RESOLVE_ADR" PATHS="$paths" python3 - <<'PY'
-import json, os, shutil, subprocess
+TEAM_SCRIPTS="$(cd "$(dirname "$0")" && pwd)" HOST_RULES="$HOST_RULES" RESOLVE_ADR="$RESOLVE_ADR" PATHS="$paths" python3 -B - <<'PY'
+import json, os, shutil, subprocess, sys
+
+sys.path.insert(0, os.environ['TEAM_SCRIPTS'])
+import team_git
 
 def run(cmd, cwd):
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
@@ -35,9 +38,8 @@ def git_facts(path):
     if 'github.com' in url:
         remote = url.split('github.com', 1)[1].lstrip(':/')
         remote = remote[:-4] if remote.endswith('.git') else remote
-    head = run(['git', 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], top)[1]
     return {'git': True, 'root': top, 'remote': remote,
-            'default_branch': head.split('/', 1)[-1] if head else '',
+            'default_branch': team_git.default_branch(top),
             'current_branch': run(['git', 'branch', '--show-current'], top)[1],
             'dirty': bool(run(['git', 'status', '--porcelain', '--untracked-files=no'], top)[1])}
 
@@ -62,9 +64,9 @@ def spec_kit(root):
 
 repos = []
 for raw in os.environ['PATHS'].splitlines():
-    path = os.path.abspath(os.path.expanduser(raw.strip()))
     if not raw.strip():
         continue
+    path = os.path.abspath(os.path.expanduser(raw.strip()))
     if not os.path.isdir(path):
         repos.append({'path': path, 'error': 'missing'})
         continue
