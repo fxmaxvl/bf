@@ -217,7 +217,7 @@ for r in "$sess" "$tgt"; do
 done
 out=$(cd "$sess" && bash "$BOARD" init --slug nohead < /dev/null)
 check "init asks for a choice when the default branch is unknown" "d['needs_branch_choice'] and d['current_branch']=='trunk' and d['default_branch']==''" "$out"
-out=$(cd "$sess" && bash "$BOARD" init --slug nohead --branch current < /dev/null)
+(cd "$sess" && bash "$BOARD" init --slug nohead --branch current < /dev/null >/dev/null)
 out=$(cd "$sess" && bash "$BOARD" repo tgt --path "$tgt" || true)
 check "repo refuses an unknown default branch" "d['error']=='no_default_branch'" "$out"
 git -C "$tgt" rev-parse --verify -q feat/nohead >/dev/null && { echo "FAIL: branch made despite no_default_branch"; exit 1; }
