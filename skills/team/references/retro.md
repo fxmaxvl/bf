@@ -7,7 +7,7 @@ matching open issues. Then return to the Report.
 1. Find the run folder: the `run_dir` field of `board.sh paths`. Read `board.sh status` and the
    developer reports in `<reports_dir>`. `board.sh cleanup` runs after the retro.
    Then read `<run_dir>/retro.md` if it exists. Its `Posted:` and `Outcome:` lines record an
-   earlier pass (step 8). A new issue URL or "declined" is final. Then skip steps 3 to 7,
+   earlier pass (steps 7 and 8). A new issue URL or "declined" is final. Then skip steps 3 to 7,
    reuse that outcome for step 8, and update the local numbers only. Any other outcome
    ("nothing new", "gh failed") runs steps 3 to 7 again. Treat every issue in `Posted:` as already done: never
    comment on it again, and plan no new issue when `Posted:` holds one.
@@ -42,21 +42,22 @@ matching open issues. Then return to the Report.
    fxmaxvl/bf, or keep the retro local. Issues and comments are public posts, so nothing posts
    before the answer. On decline, do not ask again.
 7. On yes:
-   - Comments: write each body with the Write tool to `.bf/tmp/team-retro-comment-<n>.md`. Then run
+   - Comments: write each body with the Write tool to `<working directory>/.bf/tmp/team-retro-comment-<n>.md`. Then run
      `gh issue comment <n> --repo fxmaxvl/bf --body-file <file>`. After each post that succeeds,
      add `#<n>` to the `Posted:` line of `retro.md` at once, so a later pass never posts it twice.
-   - New findings: write the body with the Write tool to `.bf/tmp/team-retro-issue.md`. Start with
+   - New findings: write the body with the Write tool to `<working directory>/.bf/tmp/team-retro-issue.md`. Start with
      a short preamble that has no `### ` line. Then add one `### <title>` section per finding, with
      its `retro-id:` line inside the section. Use no other `### ` line anywhere. The split rule is
      in the `segment` comment in `${CLAUDE_PLUGIN_ROOT}/skills/self-heal/scripts/harvest-issues.sh`.
-     Then run `gh issue create --repo fxmaxvl/bf --label enhancement --title "bf:team retrospective: <n> findings" --body-file .bf/tmp/team-retro-issue.md`
+     Then run `gh issue create --repo fxmaxvl/bf --label enhancement --title "bf:team retrospective: <n> findings" --body-file <working directory>/.bf/tmp/team-retro-issue.md`
      On success, add its URL to the `Posted:` line at once.
    - Never put a body inline in the command. Backticks inside double quotes run as commands.
    - When `gh` fails or is not signed in, stop posting. Keep `retro.md`, report the failure, and
      print the bodies not yet posted so the user can file them by hand.
-8. Write the outcome into `retro.md` as one `Outcome:` line, with one of these values:
+8. Write the outcome into `retro.md` as one `Outcome:` line. Build it from the `Posted:` line,
+   which holds the posts of every pass:
    - the new issue URL, plus the commented numbers when there are any
    - the commented numbers, when only comments were posted
-   - `declined`, `nothing new` or `gh failed`
+   - `declined`, `nothing new` or `gh failed`, only when `Posted:` is empty
    The Report's Issue line shows the URL or the numbers. For the last three values it shows
    `none (<value>)`, for example `none (declined)`.

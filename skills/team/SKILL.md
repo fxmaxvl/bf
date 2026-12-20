@@ -264,9 +264,8 @@ Open: <decisions or risks the user should know, or "none">
 | Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
 | `board.sh merge` reports `worktree_kept` | The worktree still has uncommitted files. Look at them before anything is discarded. `board.sh cleanup` retries the removal later. |
 | A question needs the user mid-run | Ask one question and keep the other developers working. Only the asking developer waits. |
-| The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Run the Retrospective, then report which DoD items hold and which do not, and why. Ask one question on how to go on. When the run later meets the DoD, the retro runs again. It skips what an earlier pass filed, posted or had declined. |
-| `gh` fails or is not signed in when the retro files | Stop posting. Keep `retro.md` with its `Posted:` line, report the failure, and print the bodies not yet posted so the user can file them by hand. |
-| The user declines the retro issue | The retro stays local. Do not ask again. |
-| The retro finds nothing new | File nothing. Say so in one line. |
+| The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Run the Retrospective, then report which DoD items hold and which do not, and why. Ask one question on how to go on. When the run later meets the DoD, run the Retrospective again (`retro.md` step 1). |
+| `gh` fails or is not signed in when the retro files | Follow `retro.md` step 7. |
+| The user declines the retro issue, or the retro finds nothing new | Follow `retro.md` steps 5 and 6. |
 | User interrupts or the session ends | Everything durable is in `brief`, `plan`, `board.json` and the worktrees. Run `/bf:team` with no arguments to resume the current run. |
 | Developer edits outside its worktree | Reject the task and send it back as rework. Show the user `git status` of the lead's checkout, and ask one question before you discard anything there. |
