@@ -43,7 +43,7 @@ check "spec kit found" "d['repos'][1]['frameworks']['spec_kit']['feature_specs']
 check "adr dir found" "d['repos'][1]['adr']['dir']=='docs/adr' and d['repos'][1]['adr']['count']==1" "$out"
 check "missing path reported" "d['repos'][2]['error']=='missing'" "$out"
 out=$(printf '%s\n' "$brain" "$trunk" | bash "$SCRIPT")
-check "default branch without origin/HEAD" "d['repos'][0]['default_branch']=='main' and d['repos'][1]['default_branch']=='trunk'" "$out"
+check "default branch without origin/HEAD, unknown is empty" "d['repos'][0]['default_branch']=='main' and d['repos'][1]['default_branch']==''" "$out"
 check "cli flags present" "isinstance(d['openspec_cli'],bool)" "$out"
 
 echo "landscape-smoke: $pass passed"

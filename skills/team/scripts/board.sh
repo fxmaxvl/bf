@@ -33,7 +33,7 @@ import json, os, re, subprocess, sys
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.environ['TEAM_SCRIPTS'])
-import team_git
+from team_git import default_branch
 
 MODES = ('micro', 'quick', 'bug-fix', 'research', 'poc')
 KINDS = ('feature', 'poc')
@@ -112,18 +112,14 @@ def flags(args):
     return out
 
 
-def default_branch():
-    return team_git.default_branch(ROOT)
-
-
 def feature_branch_name(slug):
     return 'feat/' + slug
 
 
-def new_board(slug, kind, feature_branch, default_branch, has_github):
+def new_board(slug, kind, feature_branch, base, has_github):
     return {'slug': slug, 'kind': kind, 'idea': os.environ.get('BOARD_IDEA', ''),
             'created': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-            'feature_branch': feature_branch, 'default_branch': default_branch,
+            'feature_branch': feature_branch, 'default_branch': base,
             'has_github': has_github, 'tasks': []}
 
 
@@ -181,7 +177,7 @@ def cmd_init(args):
     if resumed:
         board = json.load(open(p['board']))
     else:
-        base = default_branch()
+        base = default_branch(ROOT)
         choice = f.get('branch', '')
         if choice not in ('', 'current', 'new'):
             fail('bad_args', '--branch takes current or new')
@@ -313,7 +309,10 @@ def cmd_repo(args):
     if has_branch:
         git('worktree', 'add', wt, feature, cwd=src)
     else:
-        git('worktree', 'add', '-b', feature, wt, start_point(team_git.default_branch(src), src), cwd=src)
+        base = default_branch(src)
+        if not base:
+            fail('no_default_branch', '%s has no origin/HEAD, main or master. Run git remote set-head origin -a, or name the base branch.' % src)
+        git('worktree', 'add', '-b', feature, wt, start_point(base, src), cwd=src)
     repos[name] = {'path': src, 'worktree': wt, 'feature_branch': feature}
     save(p, board)
     emit(dict(repos[name], name=name, created=True))

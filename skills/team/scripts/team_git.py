@@ -14,8 +14,8 @@ def _git(repo, *args):
 def default_branch(repo):
     """The bare name of the default branch of repo, never raising.
 
-    Order: origin/HEAD, then local main or master, then the current branch.
-    The result is '' when none apply, such as a detached HEAD with no main or master.
+    Order: origin/HEAD, then local main, then local master.
+    The result is '' when none exist, which means the default branch is unknown.
     """
     code, head = _git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD')
     if code == 0 and head:
@@ -23,4 +23,4 @@ def default_branch(repo):
     for name in ('main', 'master'):
         if _git(repo, 'rev-parse', '--verify', '--quiet', 'refs/heads/' + name)[0] == 0:
             return name
-    return _git(repo, 'branch', '--show-current')[1]
+    return ''
