@@ -46,6 +46,8 @@ eq "no scaffold: notes say refs were not checked" \
 model_findings() { audit | jq -c "[.findings[]|select(.check==\"missing-frontmatter-field\" and (.path|startswith(\"skills/$1/\")))|.audit_id]"; }
 probe_fm() { printf -- '---\nname: %s\ndescription: probe\nallowed-tools: Read\n%s---\n\nRead `${CLAUDE_PLUGIN_ROOT}/conventions/plugin-main.md` first.\n' "$1" "$2"; }
 
+eq "team skill: no frontmatter finding" "$(model_findings team)" '[]'
+
 mkdir -p "$copy/skills/zz-probe-inherit" "$copy/skills/zz-probe-nomodel"
 probe_fm zz-probe-inherit $'inherit-model: true\n' > "$copy/skills/zz-probe-inherit/SKILL.md"
 probe_fm zz-probe-nomodel '' > "$copy/skills/zz-probe-nomodel/SKILL.md"
