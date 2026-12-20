@@ -6,9 +6,9 @@ matching open issues. Then return to the Report.
 
 1. Find the run folder: the `run_dir` field of `board.sh paths`. Read `board.sh status` and the
    developer reports in `<reports_dir>`. `board.sh cleanup` runs after the retro.
-   Then read `<run_dir>/retro.md` if it exists. When it records an outcome (a filed issue URL,
-   commented issue numbers, "declined" or "nothing new"), skip steps 3 to 7 and reuse that outcome
-   for step 8. Update the local numbers only. Never file or ask again.
+   Then read `<run_dir>/retro.md` if it exists. It may record an outcome: a filed issue URL,
+   commented issue numbers, "declined" or "nothing new". If so, skip steps 3 to 7. Reuse that
+   outcome for step 8. Update the local numbers only. Never file or ask again.
 2. Write `<run_dir>/retro.md` with the Write tool.
    - Numbers: tasks accepted, added and dropped, rework rounds (the board's `rework` counter),
      questions answered, and time and tokens per task when a report gives them. Write "unknown"
