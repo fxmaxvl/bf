@@ -28,6 +28,9 @@ printf 's\n' > "$brain/specs/001-search/spec.md"
 printf '# ADR\n' > "$brain/docs/adr/0001-use-sdd.md"
 ( cd "$brain" && git init -q -b main && git add . && git commit -qm init )
 
+trunk="$tmp/trunk repo"
+mkdir -p "$trunk" && ( cd "$trunk" && git init -q -b trunk && printf 'x\n' > x.txt && git add . && git commit -qm init )
+
 printf '%s\n' "$code" "$brain" "$tmp/nope" "" > "$tmp/paths.txt"
 out=$(bash "$SCRIPT" < "$tmp/paths.txt")
 
@@ -39,6 +42,8 @@ check "bf conventions listed" "d['repos'][0]['bf_conventions'][0].endswith('api.
 check "spec kit found" "d['repos'][1]['frameworks']['spec_kit']['feature_specs']==['001-search']" "$out"
 check "adr dir found" "d['repos'][1]['adr']['dir']=='docs/adr' and d['repos'][1]['adr']['count']==1" "$out"
 check "missing path reported" "d['repos'][2]['error']=='missing'" "$out"
+out=$(printf '%s\n' "$brain" "$trunk" | bash "$SCRIPT")
+check "default branch without origin/HEAD" "d['repos'][0]['default_branch']=='main' and d['repos'][1]['default_branch']=='trunk'" "$out"
 check "cli flags present" "isinstance(d['openspec_cli'],bool)" "$out"
 
 echo "landscape-smoke: $pass passed"

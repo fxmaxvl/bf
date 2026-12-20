@@ -28,9 +28,12 @@ if [ "${1:-}" = "init" ]; then
   idea=$(cat)
 fi
 
-BOARD_IDEA="$idea" python3 - "$@" <<'PY'
+TEAM_SCRIPTS="$(cd "$(dirname "$0")" && pwd)" BOARD_IDEA="$idea" python3 -B - "$@" <<'PY'
 import json, os, re, subprocess, sys
 from datetime import datetime, timezone
+
+sys.path.insert(0, os.environ['TEAM_SCRIPTS'])
+import team_git
 
 MODES = ('micro', 'quick', 'bug-fix', 'research', 'poc')
 KINDS = ('feature', 'poc')
@@ -110,19 +113,24 @@ def flags(args):
 
 
 def default_branch():
-    r = git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD', cwd=ROOT, check=False)
-    if r.returncode == 0 and r.stdout.strip():
-        return r.stdout.strip().split('/', 1)[-1]
-    for name in ('main', 'master'):
-        if git('rev-parse', '--verify', '--quiet', 'refs/heads/' + name, cwd=ROOT, check=False).returncode == 0:
-            return name
-    return ''
+    return team_git.default_branch(ROOT)
 
 
-def start_point(branch):
+def feature_branch_name(slug):
+    return 'feat/' + slug
+
+
+def new_board(slug, kind, feature_branch, default_branch, has_github):
+    return {'slug': slug, 'kind': kind, 'idea': os.environ.get('BOARD_IDEA', ''),
+            'created': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'feature_branch': feature_branch, 'default_branch': default_branch,
+            'has_github': has_github, 'tasks': []}
+
+
+def start_point(branch, cwd=ROOT):
     """Prefer the remote's copy: a local default branch is often behind it."""
     remote = 'origin/' + branch
-    if git('rev-parse', '--verify', '--quiet', 'refs/remotes/' + remote, cwd=ROOT, check=False).returncode == 0:
+    if git('rev-parse', '--verify', '--quiet', 'refs/remotes/' + remote, cwd=cwd, check=False).returncode == 0:
         return remote
     return branch
 
@@ -142,10 +150,7 @@ def write_run(p, slug, board):
 
 
 def init_poc(p, slug, resumed):
-    board = json.load(open(p['board'])) if resumed else {
-        'slug': slug, 'kind': 'poc', 'idea': os.environ.get('BOARD_IDEA', ''),
-        'created': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-        'feature_branch': '', 'default_branch': '', 'has_github': False, 'tasks': []}
+    board = json.load(open(p['board'])) if resumed else new_board(slug, 'poc', '', '', False)
     write_run(p, slug, board)
     emit(dict(p, slug=slug, kind='poc', resumed=resumed, counts=summary(board)))
 
@@ -183,12 +188,9 @@ def cmd_init(args):
         if current != base and not choice:
             emit({'needs_branch_choice': True, 'current_branch': current, 'default_branch': base})
             return
-        feature = current if choice == 'current' else 'feat/' + slug
+        feature = current if choice == 'current' else feature_branch_name(slug)
         origin = git('remote', 'get-url', 'origin', cwd=ROOT, check=False).stdout.strip()
-        board = {'slug': slug, 'kind': 'feature', 'idea': os.environ.get('BOARD_IDEA', ''),
-                 'created': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-                 'feature_branch': feature, 'default_branch': base,
-                 'has_github': 'github.com' in origin, 'tasks': []}
+        board = new_board(slug, 'feature', feature, base, 'github.com' in origin)
     feature = board['feature_branch']
     created_branch = False
     changed = git('status', '--porcelain', '--untracked-files=no', cwd=ROOT).stdout.splitlines()
@@ -305,15 +307,13 @@ def cmd_repo(args):
     src = r.stdout.strip()
     if os.path.realpath(src) == os.path.realpath(ROOT):
         fail('session_repo', 'tasks in the session repo need no --repo')
-    feature = 'feat/' + board['slug']
+    feature = feature_branch_name(board['slug'])
     wt = os.path.join(p['run_dir'], 'repos', name)
     has_branch = git('rev-parse', '--verify', '--quiet', 'refs/heads/' + feature, cwd=src, check=False).returncode == 0
     if has_branch:
         git('worktree', 'add', wt, feature, cwd=src)
     else:
-        head = git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD', cwd=src, check=False).stdout.strip()
-        base = head or git('branch', '--show-current', cwd=src).stdout.strip()
-        git('worktree', 'add', '-b', feature, wt, base, cwd=src)
+        git('worktree', 'add', '-b', feature, wt, start_point(team_git.default_branch(src), src), cwd=src)
     repos[name] = {'path': src, 'worktree': wt, 'feature_branch': feature}
     save(p, board)
     emit(dict(repos[name], name=name, created=True))

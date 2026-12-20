@@ -193,4 +193,21 @@ check "--branch new on default branch made" "d['feature_branch']=='feat/from-rem
 [ -f remote.txt ] || { echo "FAIL: feat/from-remote cut from stale local main"; exit 1; }
 pass=$((pass + 1))
 
+# Without origin/HEAD, board.sh (init and repo) and landscape.sh agree on the default branch.
+LANDSCAPE="$(dirname "$BOARD")/landscape.sh"
+for name in main trunk; do
+  sess="$tmp/session-$name"; tgt="$tmp/target-$name"
+  for r in "$sess" "$tgt"; do
+    mkdir -p "$r" && ( cd "$r" && git init -q -b "$name" && printf 'x\n' > x.txt && git add . && git commit -qm init )
+  done
+  out=$(cd "$sess" && bash "$BOARD" init --slug nohead < /dev/null)
+  check "init default branch without origin/HEAD ($name)" "d['default_branch']=='$name'" "$out"
+  out=$(cd "$sess" && bash "$BOARD" repo tgt --path "$tgt")
+  check "repo base without origin/HEAD ($name)" "d['created']" "$out"
+  [ "$(git -C "$tgt" rev-parse feat/nohead)" = "$(git -C "$tgt" rev-parse "$name")" ] || { echo "FAIL: repo not cut from $name"; exit 1; }
+  out=$(printf '%s\n' "$tgt" | bash "$LANDSCAPE")
+  check "landscape agrees with board ($name)" "d['repos'][0]['default_branch']=='$name'" "$out"
+done
+pass=$((pass + 1))
+
 echo "board-smoke: $pass passed"
