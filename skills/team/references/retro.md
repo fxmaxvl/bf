@@ -26,9 +26,11 @@ matching open issues. Then return to the Report.
    - By words: `gh issue list --repo fxmaxvl/bf --state open --search '<3 to 5 keywords from the title>' --limit 5 --json number,title,url --jq '[.[]|{number,title,url}]'`
      This finds issues that bf:session-summary or bf:self-audit filed with no `retro-id`. Judge from
      the title. Read a body only when the title is unclear.
-   - Open match: plan a comment on that issue. When one id matches both a closed and an open
-     issue, the open issue wins.
-   - Closed match by id: skip it, because it is fixed or settled. Note it in `retro.md`.
+   - Open match: plan a comment on that issue. The open issue wins over a closed one. This holds
+     when one id matches both, and when the id search hits a closed issue while the word search
+     hits an open one. Comment on the open issue.
+   - Closed match by id and no open match: skip it, because it is fixed or settled. Note it in
+     `retro.md`.
    - No match: the finding is new.
 5. When no new finding and no planned comment remains, say so in one line and file nothing.
 6. Otherwise ask one question. List the new findings and the planned comments. Ask: file them on
