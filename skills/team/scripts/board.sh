@@ -311,7 +311,7 @@ def cmd_repo(args):
     else:
         base = default_branch(src)
         if not base:
-            fail('no_default_branch', '%s has no origin/HEAD, main or master. Run git remote set-head origin -a.' % src)
+            fail('no_default_branch', '%s has no origin/HEAD, main or master. Run git remote set-head origin -a, or create a local main or master branch.' % src)
         git('worktree', 'add', '-b', feature, wt, start_point(base, src), cwd=src)
     repos[name] = {'path': src, 'worktree': wt, 'feature_branch': feature}
     save(p, board)
