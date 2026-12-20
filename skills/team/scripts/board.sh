@@ -380,16 +380,19 @@ def worktree_of(branch, cwd):
     return ''
 
 
+def nothing_to_remove(path, cwd):
+    """True for a path with no worktree to remove: unset, gone, or the main checkout."""
+    return not path or not os.path.isdir(path) or is_main_checkout(path, cwd)
+
+
 def remove_worktree(path, cwd=None):
     """The harness locks the worktrees it creates, so unlock before removing.
     A bf skill leaves its session files under .bf/, and a test run leaves ignored __pycache__/
     directories. They block a plain remove. Only those leftovers justify --force: any other change
     keeps the worktree for a person to look at."""
-    if not path or not os.path.isdir(path):
-        return True
     cwd = cwd or ROOT
-    if is_main_checkout(path, cwd):
-        return False  # a recorded path that is the main checkout is never removed
+    if nothing_to_remove(path, cwd):
+        return True
     git('worktree', 'unlock', path, cwd=cwd, check=False)
     lines = git('status', '--porcelain', '--ignored=matching', cwd=path, check=False).stdout.splitlines()
     only_leftovers = all(is_leftover(l) for l in lines)
@@ -437,9 +440,7 @@ def cmd_cleanup(args):
     p, board = load()
     removed, kept = [], []
     for t in board['tasks']:
-        if not t['worktree'] or not os.path.isdir(t['worktree']):
-            continue
-        if is_main_checkout(t['worktree'], merge_home(board, t)[0]):
+        if nothing_to_remove(t['worktree'], merge_home(board, t)[0]):
             continue  # reported neither removed nor kept
         if t['status'] in ('done', 'dropped') and remove_worktree(t['worktree'], merge_home(board, t)[0]):
             removed.append(t['worktree'])

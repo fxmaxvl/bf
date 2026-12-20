@@ -189,6 +189,18 @@ out=$(bash "$BOARD" cleanup)
 check "cleanup skips the main checkout" "d['removed']==[] and d['kept']==[]" "$out"
 [ -d "$repo/.git" ] || { echo "FAIL: cleanup removed the main checkout"; exit 1; }
 
+# Merge treats it the same way: nothing to remove, the merged branch goes, the checkout stays.
+bash "$BOARD" add m2 --title "Main merge" --mode micro >/dev/null
+bash "$BOARD" branch m2 >/dev/null
+git checkout -q team/add-login/m2
+printf 'm2\n' > m2.txt && git add m2.txt && git commit -qm m2
+git checkout -q feat/add-login
+bash "$BOARD" set m2 "worktree=$repo" >/dev/null
+out=$(bash "$BOARD" merge m2)
+check "merge with the main checkout recorded keeps nothing" "d['merged'] and d['worktree_kept']==''" "$out"
+[ -d "$repo/.git" ] || { echo "FAIL: merge removed the main checkout"; exit 1; }
+! git rev-parse --verify --quiet refs/heads/team/add-login/m2 >/dev/null || { echo "FAIL: merge left the merged branch"; exit 1; }
+
 nogit="$tmp/no git home"
 mkdir -p "$nogit/work"
 out=$(cd "$nogit/work" && HOME="$nogit" bash "$BOARD" init --slug proof --kind poc < "$tmp/idea.txt")
