@@ -1,8 +1,8 @@
 # Developer brief template
 
 The lead fills this template once per task and passes the result as the agent's whole prompt.
-Fill every `<placeholder>`, and expand `${CLAUDE_PLUGIN_ROOT}` to its absolute path, because the
-agent cannot. Delete the Branch section for a research task. Keep the brief to what this one task
+Fill every `<placeholder>`. Put the absolute plugin path in `<plugin root>`, because the agent
+cannot resolve it. Delete the Branch section for a research task. Keep the brief to what this one task
 needs: the acceptance criteria, the files, and only the decisions and spec lines that bear on them.
 Never paste the whole brief, plan or session history.
 
@@ -119,14 +119,15 @@ mark it `partial` and say why.
 
 ## Report
 
-Write nothing outside your worktree: the harness refuses it. The report goes in a message. As your
+Write only where your task allows: a code task in its worktree, an other-repo task in its target
+checkout, a POC task in its subfolder. The report goes in a message. As your
 final act, send `team-lead` one message whose first line is `DONE <id>`, followed by the report in
 this shape:
 
 ```
 STATUS: done | blocked
 Task: <id>
-Worktree: <your toplevel path>
+Worktree: <your toplevel path, or "none" for a research task>
 Branch: <task branch> @ <head sha>
 Skill: <skill> · session log: <path, or "none">
 Criteria:

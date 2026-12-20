@@ -71,7 +71,8 @@ source path. Planning and briefs draw from these two sections.
   repo, ordered with `--deps` (the producer before the consumer, the contract before its users).
 - **Dispatch:** `board.sh ready` hands out one other-repo micro task at a time, and lists the rest
   under `held`. The developer runs from the session repo, so micro keeps its state in the session
-  repo's single `.bf/sessions/build-state.json`, and a second run would overwrite it. No `board.sh branch` and no `isolation`. In the brief, name the target repo and its
+  repo's single `.bf/sessions/build-state.json`, and a second run would overwrite it. No
+  `board.sh branch` and no `isolation`. In the brief, name the target repo and its
   checkout path as micro's target, and add the other-repo lines from `dev-brief.md`.
 - **Review:** the report gives the checkout and branch. Record them with
   `board.sh set <id> branch=<branch> worktree=<checkout>`, and review the diff with
@@ -80,5 +81,5 @@ source path. Planning and briefs draw from these two sections.
   and any later bf run start clean:
   `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" --archive`.
 - **Phase 5:** run the checks in each repo's lead worktree. Open one PR per target repo
-  (`cd <lead worktree> && bash .../finalize-git.sh ...`), and make each PR body link the others. A
-  DoD item that holds for one repo must hold for each.
+  with this command, and make each PR body link the others:
+  `bash -c 'cd "<lead worktree>" && bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/finalize-git.sh" <args>'`. A DoD item that holds for one repo must hold for each.
