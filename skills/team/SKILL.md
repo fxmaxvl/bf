@@ -246,7 +246,7 @@ last action before the report text. Then report to the user:
 Definition of done:
 - DoD-1 <item>: met, <evidence>
 PR: <url or "none">
-Issue: <new issue url, commented issue numbers, or "none">
+Issue: <new issue url, commented issue numbers, or "none (<reason>)">
 Tasks: <n> accepted, <n> added during the run, <n> dropped, <n> rework rounds
 Open: <decisions or risks the user should know, or "none">
 ```
@@ -264,8 +264,8 @@ Open: <decisions or risks the user should know, or "none">
 | Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
 | `board.sh merge` reports `worktree_kept` | The worktree still has uncommitted files. Look at them before anything is discarded. `board.sh cleanup` retries the removal later. |
 | A question needs the user mid-run | Ask one question and keep the other developers working. Only the asking developer waits. |
-| The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Run the Retrospective, then report which DoD items hold and which do not, and why. Ask one question on how to go on. When the run later meets the DoD, the retro updates its local file and does not file or ask again. |
-| `gh` fails or is not signed in when the retro files | Keep `retro.md`, report the failure, and print the issue body so the user can file it by hand. |
+| The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Run the Retrospective, then report which DoD items hold and which do not, and why. Ask one question on how to go on. When the run later meets the DoD, the retro runs again. It skips what an earlier pass filed, posted or had declined. |
+| `gh` fails or is not signed in when the retro files | Stop posting. Keep `retro.md` with its `Posted:` line, report the failure, and print the bodies not yet posted so the user can file them by hand. |
 | The user declines the retro issue | The retro stays local. Do not ask again. |
 | The retro finds nothing new | File nothing. Say so in one line. |
 | User interrupts or the session ends | Everything durable is in `brief`, `plan`, `board.json` and the worktrees. Run `/bf:team` with no arguments to resume the current run. |

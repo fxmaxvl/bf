@@ -6,10 +6,12 @@ matching open issues. Then return to the Report.
 
 1. Find the run folder: the `run_dir` field of `board.sh paths`. Read `board.sh status` and the
    developer reports in `<reports_dir>`. `board.sh cleanup` runs after the retro.
-   Then read `<run_dir>/retro.md` if it exists. It may record an outcome: a filed issue URL,
-   commented issue numbers, "declined" or "nothing new". If so, skip steps 3 to 7. Reuse that
-   outcome for step 8. Update the local numbers only. Never file or ask again.
-2. Write `<run_dir>/retro.md` with the Write tool.
+   Then read `<run_dir>/retro.md` if it exists. Its `Posted:` and `Outcome:` lines record an
+   earlier pass (step 8). A new issue URL or "declined" is final. Then skip steps 3 to 7,
+   reuse that outcome for step 8, and update the local numbers only. Any other outcome
+   ("nothing new", "gh failed") runs steps 3 to 7 again. Treat every issue in `Posted:` as already done: never
+   comment on it again, and plan no new issue when `Posted:` holds one.
+2. Write `<run_dir>/retro.md` with the Write tool. Keep any `Posted:` line from an earlier pass.
    - Numbers: tasks accepted, added and dropped, rework rounds (the board's `rework` counter),
      questions answered, and time and tokens per task when a report gives them. Write "unknown"
      for a missing value. The board stores no time or token fields.
@@ -21,7 +23,7 @@ matching open issues. Then return to the Report.
    detail, because fxmaxvl/bf is public. This covers every posted text: the issue title, the
    preamble, each finding section and each comment body. Never post the run slug. Numbers from the
    run stay in `retro.md`. Post a number only when it carries no target detail. Run the self-lint
-   from `conventions/prose.md` on the result.
+   from `${CLAUDE_PLUGIN_ROOT}/conventions/prose.md` on the result.
 4. Dedupe each kept finding with two searches.
    - By id: `gh issue list --repo fxmaxvl/bf --state all --search '"retro-id: <slug>" in:body' --limit 50 --json number,state,url,body --jq '[.[]|select(.body|contains("retro-id: <slug>"))|{number,state,url}]'`
      The `contains` filter is needed. GitHub phrase search splits on hyphens, so slugs that share
@@ -41,14 +43,20 @@ matching open issues. Then return to the Report.
    before the answer. On decline, do not ask again.
 7. On yes:
    - Comments: write each body with the Write tool to `.bf/tmp/team-retro-comment-<n>.md`. Then run
-     `gh issue comment <n> --repo fxmaxvl/bf --body-file <file>`.
+     `gh issue comment <n> --repo fxmaxvl/bf --body-file <file>`. After each post that succeeds,
+     add `#<n>` to the `Posted:` line of `retro.md` at once, so a later pass never posts it twice.
    - New findings: write the body with the Write tool to `.bf/tmp/team-retro-issue.md`. Start with
      a short preamble that has no `### ` line. Then add one `### <title>` section per finding, with
      its `retro-id:` line inside the section. Use no other `### ` line anywhere. The split rule is
      in the `segment` comment in `${CLAUDE_PLUGIN_ROOT}/skills/self-heal/scripts/harvest-issues.sh`.
      Then run `gh issue create --repo fxmaxvl/bf --label enhancement --title "bf:team retrospective: <n> findings" --body-file .bf/tmp/team-retro-issue.md`
+     On success, add its URL to the `Posted:` line at once.
    - Never put a body inline in the command. Backticks inside double quotes run as commands.
-   - When `gh` fails or is not signed in, keep `retro.md`, report the failure, and print the body so
-     the user can file it by hand.
-8. Write the outcome into `retro.md` as an `Outcome:` line: the new issue URL, every commented
-   issue number, "declined" or "nothing new". Use the same value for the Issue line of the Report.
+   - When `gh` fails or is not signed in, stop posting. Keep `retro.md`, report the failure, and
+     print the bodies not yet posted so the user can file them by hand.
+8. Write the outcome into `retro.md` as one `Outcome:` line, with one of these values:
+   - the new issue URL, plus the commented numbers when there are any
+   - the commented numbers, when only comments were posted
+   - `declined`, `nothing new` or `gh failed`
+   The Report's Issue line shows the URL or the numbers. For the last three values it shows
+   `none (<value>)`, for example `none (declined)`.
