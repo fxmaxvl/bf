@@ -29,9 +29,9 @@ share files go in sequence, through `--deps`. A task may also be `research`. The
 
 ## Phase 4: Run the team
 
-- **Dispatch:** no `board.sh branch`, and no `isolation`. Fill the developer brief with mode `poc`,
-  delete its Branch and Run the skill sections, and name the task's subfolder as the developer's
-  only write area.
+- **Dispatch:** no `board.sh branch`, and no `isolation`. Fill the developer brief with mode `poc`.
+  The poc block replaces its Branch and Run the skill sections. Name the task's subfolder as the
+  developer's only write area.
 - **ADR entries:** developers propose ADR entries and shortcuts in their reports. Only the lead writes
   `BRIEF.md`, so parallel developers never edit it at the same time. Add each accepted entry when you
   accept the task.
