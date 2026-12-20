@@ -231,7 +231,8 @@ Check every DoD item in order, with evidence. A failed item turns into new tasks
 ## Retrospective
 
 Once every DoD item holds, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/retro.md` and follow
-it. It writes `retro.md` in the run folder and may file one issue on fxmaxvl/bf. Then go to Report.
+it. It writes `retro.md` in the run folder. It files at most one new issue on fxmaxvl/bf and may
+comment on matching open issues. Then go to Report.
 
 ## Report
 

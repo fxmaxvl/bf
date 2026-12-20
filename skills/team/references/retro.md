@@ -1,7 +1,8 @@
 # Retrospective
 
 Run this once every DoD item holds, or when the run is blocked and cannot meet the DoD. It writes
-`retro.md` in the run folder and may file one issue on fxmaxvl/bf. Then return to the Report.
+`retro.md` in the run folder. It files at most one new issue on fxmaxvl/bf and may comment on
+matching open issues. Then return to the Report.
 
 1. Find the run folder: the `run_dir` field of `board.sh paths`. Read `board.sh status` and the
    developer reports in `<reports_dir>`. `board.sh cleanup` touches neither, so the order is free.
