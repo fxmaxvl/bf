@@ -2,9 +2,9 @@
 
 The lead fills this template once per task and passes the result as the agent's whole prompt.
 Fill every `<placeholder>`. Put the absolute plugin path in `<plugin root>`, because the agent
-cannot resolve it. Delete the Branch section for a research task. Keep the brief to what this one task
-needs: the acceptance criteria, the files, and only the decisions and spec lines that bear on them.
-Never paste the whole brief, plan or session history.
+cannot resolve it. Delete the Branch section for a research task. Keep the brief to what this one
+task needs: the acceptance criteria, the files, and only the decisions and spec lines that bear on
+them. Never paste the whole brief, plan or session history.
 
 ---
 
