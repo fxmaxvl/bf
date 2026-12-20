@@ -123,6 +123,41 @@ check "cleanup removes dropped worktree" "len(d['removed'])==1 and d['kept']==[]
 
 out=$(bash "$BOARD" status)
 check "status names the kind" "d['kind']=='feature'" "$out"
+out=$(bash "$BOARD" init --slug add-login --kind poc < /dev/null || true)
+check "resume with another kind refused" "d['error']=='kind_mismatch'" "$out"
+
+# A task with no recorded worktree: merge finds the harness worktree from its branch.
+# Its only leftovers are .bf/ and an ignored __pycache__/, so --force removes it.
+printf '__pycache__/\n' >> "$(git rev-parse --git-common-dir)/info/exclude"
+bash "$BOARD" add t4 --title "Edit c" --mode micro >/dev/null
+bash "$BOARD" branch t4 >/dev/null
+wt4="$tmp/wt four"
+git worktree add -q --lock -b worktree-agent-4 "$wt4" feat/add-login
+git -C "$wt4" checkout -q team/add-login/t4
+printf 'c\n' > "$wt4/b.txt" && git -C "$wt4" commit -qam "t4"
+mkdir -p "$wt4/.bf/sessions" "$wt4/pkg/__pycache__" && printf 'log\n' > "$wt4/.bf/sessions/x.md" && printf 'pyc\n' > "$wt4/pkg/__pycache__/m.pyc"
+out=$(bash "$BOARD" merge t4)
+check "merge finds the worktree from the branch" "d['merged'] and d['worktree_kept']==''" "$out"
+[ ! -d "$wt4" ] || { echo "FAIL: unrecorded worktree left behind"; exit 1; }
+! git rev-parse --verify --quiet refs/heads/team/add-login/t4 >/dev/null || { echo "FAIL: unrecorded task branch left behind"; exit 1; }
+
+# A stray file that is not ignored keeps the worktree, and the board records it so cleanup retries.
+bash "$BOARD" add t5 --title "Edit d" --mode micro >/dev/null
+bash "$BOARD" branch t5 >/dev/null
+wt5="$tmp/wt five"
+git worktree add -q --lock -b worktree-agent-5 "$wt5" feat/add-login
+git -C "$wt5" checkout -q team/add-login/t5
+printf 'd\n' > "$wt5/d.txt" && git -C "$wt5" add d.txt && git -C "$wt5" commit -qm "t5"
+printf 'stray\n' > "$wt5/stray.txt"
+out=$(bash "$BOARD" merge t5)
+check "a stray file keeps the worktree" "d['merged'] and d['worktree_kept'].endswith('wt five')" "$out"
+[ -d "$wt5" ] || { echo "FAIL: stray-file worktree removed"; exit 1; }
+out=$(bash "$BOARD" cleanup)
+check "cleanup retries a kept worktree" "[w for w in d['kept'] if w.endswith('wt five')] and not d['removed']" "$out"
+rm "$wt5/stray.txt"
+out=$(bash "$BOARD" cleanup)
+check "cleanup removes it once the stray file is gone" "[w for w in d['removed'] if w.endswith('wt five')]" "$out"
+[ ! -d "$wt5" ] || { echo "FAIL: kept worktree not removed on retry"; exit 1; }
 
 other="$tmp/other repo"
 mkdir -p "$other" && ( cd "$other" && git init -q -b main && printf 'o\n' > o.txt && git add . && git commit -qm init )
@@ -164,6 +199,37 @@ out=$(bash "$BOARD" cleanup)
 check "cleanup removes the lead worktree once all tasks finish" "'$lead_wt' in d['removed']" "$out"
 git -C "$other" rev-parse --verify --quiet refs/heads/feat/add-login >/dev/null || { echo "FAIL: cleanup lost the repo team branch"; exit 1; }
 pass=$((pass + 1))
+
+# The lead worktree is gone after that cleanup. A later cleanup still works from the repo's own checkout.
+[ ! -d "$lead_wt" ] || { echo "FAIL: lead worktree still there"; exit 1; }
+bash "$BOARD" add x4 --title "Api late" --mode micro --repo api >/dev/null
+git -C "$other" branch feat/api-late main
+late="$tmp/late checkout"
+git -C "$other" worktree add -q "$late" feat/api-late
+bash "$BOARD" set x4 branch=feat/api-late "worktree=$late" status=done >/dev/null
+out=$(bash "$BOARD" cleanup 2>&1 || true)
+check "cleanup survives a gone lead worktree and cleans the rest" "'$late' in d['removed']" "$out"
+[ ! -d "$late" ] || { echo "FAIL: cleanup left the done task worktree"; exit 1; }
+! git -C "$other" rev-parse --verify --quiet refs/heads/feat/api-late >/dev/null || { echo "FAIL: cleanup left the merged branch"; exit 1; }
+
+# A recorded worktree that is the main checkout is skipped.
+bash "$BOARD" add m1 --title "Main" --mode micro >/dev/null
+bash "$BOARD" set m1 "worktree=$repo" status=done >/dev/null
+out=$(bash "$BOARD" cleanup)
+check "cleanup skips the main checkout" "d['removed']==[] and d['kept']==[]" "$out"
+[ -d "$repo/.git" ] || { echo "FAIL: cleanup removed the main checkout"; exit 1; }
+
+# Merge treats it the same way: nothing to remove, the merged branch goes, the checkout stays.
+bash "$BOARD" add m2 --title "Main merge" --mode micro >/dev/null
+bash "$BOARD" branch m2 >/dev/null
+git checkout -q team/add-login/m2
+printf 'm2\n' > m2.txt && git add m2.txt && git commit -qm m2
+git checkout -q feat/add-login
+bash "$BOARD" set m2 "worktree=$repo" >/dev/null
+out=$(bash "$BOARD" merge m2)
+check "merge with the main checkout recorded keeps nothing" "d['merged'] and d['worktree_kept']==''" "$out"
+[ -d "$repo/.git" ] || { echo "FAIL: merge removed the main checkout"; exit 1; }
+! git rev-parse --verify --quiet refs/heads/team/add-login/m2 >/dev/null || { echo "FAIL: merge left the merged branch"; exit 1; }
 
 nogit="$tmp/no git home"
 mkdir -p "$nogit/work"

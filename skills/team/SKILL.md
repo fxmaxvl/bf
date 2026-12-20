@@ -28,7 +28,9 @@ Print banner (plain text):
    Stop and say so when the `Agent` tool is missing.
 2. Load the deferred tools the lead needs: `ToolSearch` with `select:SendMessage,TaskStop`.
 3. Resolve conventions once: `bash "${CLAUDE_PLUGIN_ROOT}/skills/scan-conventions/scripts/resolve-conventions.sh" guidelines prose dev testing code-review git`. Keep the paths, because every brief names them.
-4. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's slug.
+4. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's stored slug and kind.
+   `board.sh paths` prints the kind. Call init with that `--kind`, so it never hits `kind_mismatch`.
+   When the kind is `poc`, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now.
    Otherwise pick a short kebab-case slug from `$ARGUMENTS`, and the run kind:
    - `poc`: the input asks for a POC, a prototype or a spike, or for work with no commit and no PR.
      Read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now. It changes every phase below.
@@ -40,7 +42,10 @@ Print banner (plain text):
    When it returns `needs_branch_choice`, you are on `<current_branch>`, not the default branch. Ask
    one question: build on `<current_branch>`, or cut `feat/<slug>` from `<default_branch>`. Then run
    init again with `--branch current` or `--branch new`. `new` cuts from `origin/<default_branch>`
-   when it exists, because the local copy is often behind.
+   when it exists, because the local copy is often behind. When `default_branch` is empty, the repo
+   has no `origin/HEAD`, main or master. `--branch current` builds on `<current_branch>`. `--branch
+   new` cuts `feat/<slug>` from `<current_branch>`. Ask one question: which of the two. Or set
+   `origin/HEAD` (`git remote set-head origin -a`) and run init again.
    When it returns `dirty_tree`, the switch would carry the listed changes. Ask one question: stash
    them, commit them, or build on the current branch. Then run init again.
    Init prints the run paths (`brief`, `plan`, `board`, `reports_dir`), `feature_branch`, `has_github`,
