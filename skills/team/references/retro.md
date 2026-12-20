@@ -15,8 +15,10 @@ matching open issues. Then return to the Report.
      names the problem and not this run, so two runs with the same problem pick the same slug.
 3. Filter the findings. Keep only those that generalize to bf:team, `board.sh`, the dev brief, or
    the bf skills the run drove. Strip every target-repo name, path, code snippet and project
-   detail, because fxmaxvl/bf is public. Run the self-lint from `conventions/prose.md` on the
-   result.
+   detail, because fxmaxvl/bf is public. This covers every posted text: the issue title, the
+   preamble, each finding section and each comment body. Never post the run slug. Numbers from the
+   run stay in `retro.md`. Post a number only when it carries no target detail. Run the self-lint
+   from `conventions/prose.md` on the result.
 4. Dedupe each kept finding with two searches.
    - By id: `gh issue list --repo fxmaxvl/bf --state all --search '"retro-id: <slug>" in:body' --limit 5 --json number,state,url,body --jq '[.[]|select(.body|contains("retro-id: <slug>"))|{number,state,url}]'`
      The `contains` filter is needed. GitHub phrase search splits on hyphens, so slugs that share
