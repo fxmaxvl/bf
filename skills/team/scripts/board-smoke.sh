@@ -141,6 +141,24 @@ check "merge finds the worktree from the branch" "d['merged'] and d['worktree_ke
 [ ! -d "$wt4" ] || { echo "FAIL: unrecorded worktree left behind"; exit 1; }
 ! git rev-parse --verify --quiet refs/heads/team/add-login/t4 >/dev/null || { echo "FAIL: unrecorded task branch left behind"; exit 1; }
 
+# A stray file that is not ignored keeps the worktree, and the board records it so cleanup retries.
+bash "$BOARD" add t5 --title "Edit d" --mode micro >/dev/null
+bash "$BOARD" branch t5 >/dev/null
+wt5="$tmp/wt five"
+git worktree add -q --lock -b worktree-agent-5 "$wt5" feat/add-login
+git -C "$wt5" checkout -q team/add-login/t5
+printf 'd\n' > "$wt5/d.txt" && git -C "$wt5" add d.txt && git -C "$wt5" commit -qm "t5"
+printf 'stray\n' > "$wt5/stray.txt"
+out=$(bash "$BOARD" merge t5)
+check "a stray file keeps the worktree" "d['merged'] and d['worktree_kept'].endswith('wt five')" "$out"
+[ -d "$wt5" ] || { echo "FAIL: stray-file worktree removed"; exit 1; }
+out=$(bash "$BOARD" cleanup)
+check "cleanup retries a kept worktree" "[w for w in d['kept'] if w.endswith('wt five')] and not d['removed']" "$out"
+rm "$wt5/stray.txt"
+out=$(bash "$BOARD" cleanup)
+check "cleanup removes it once the stray file is gone" "[w for w in d['removed'] if w.endswith('wt five')]" "$out"
+[ ! -d "$wt5" ] || { echo "FAIL: kept worktree not removed on retry"; exit 1; }
+
 other="$tmp/other repo"
 mkdir -p "$other" && ( cd "$other" && git init -q -b main && printf 'o\n' > o.txt && git add . && git commit -qm init )
 out=$(bash "$BOARD" repo api --path "$other")
