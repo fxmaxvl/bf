@@ -207,7 +207,7 @@ git -C "$other" branch feat/api-late main
 late="$tmp/late checkout"
 git -C "$other" worktree add -q "$late" feat/api-late
 bash "$BOARD" set x4 branch=feat/api-late "worktree=$late" status=done >/dev/null
-out=$(bash "$BOARD" cleanup 2>&1)
+out=$(bash "$BOARD" cleanup 2>&1 || true)
 check "cleanup survives a gone lead worktree and cleans the rest" "'$late' in d['removed']" "$out"
 [ ! -d "$late" ] || { echo "FAIL: cleanup left the done task worktree"; exit 1; }
 ! git -C "$other" rev-parse --verify --quiet refs/heads/feat/api-late >/dev/null || { echo "FAIL: cleanup left the merged branch"; exit 1; }

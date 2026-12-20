@@ -30,6 +30,7 @@ Print banner (plain text):
 3. Resolve conventions once: `bash "${CLAUDE_PLUGIN_ROOT}/skills/scan-conventions/scripts/resolve-conventions.sh" guidelines prose dev testing code-review git`. Keep the paths, because every brief names them.
 4. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's stored slug and kind.
    `board.sh paths` prints the kind. Call init with that `--kind`, so it never hits `kind_mismatch`.
+   When the kind is `poc`, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now.
    Otherwise pick a short kebab-case slug from `$ARGUMENTS`, and the run kind:
    - `poc`: the input asks for a POC, a prototype or a spike, or for work with no commit and no PR.
      Read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now. It changes every phase below.
