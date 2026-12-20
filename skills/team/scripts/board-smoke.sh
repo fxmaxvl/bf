@@ -123,6 +123,23 @@ check "cleanup removes dropped worktree" "len(d['removed'])==1 and d['kept']==[]
 
 out=$(bash "$BOARD" status)
 check "status names the kind" "d['kind']=='feature'" "$out"
+out=$(bash "$BOARD" init --slug add-login --kind poc < /dev/null || true)
+check "resume with another kind refused" "d['error']=='kind_mismatch'" "$out"
+
+# A task with no recorded worktree: merge finds the harness worktree from its branch.
+# Its only leftovers are .bf/ and an ignored __pycache__/, so --force removes it.
+printf '__pycache__/\n' >> "$(git rev-parse --git-common-dir)/info/exclude"
+bash "$BOARD" add t4 --title "Edit c" --mode micro >/dev/null
+bash "$BOARD" branch t4 >/dev/null
+wt4="$tmp/wt four"
+git worktree add -q --lock -b worktree-agent-4 "$wt4" feat/add-login
+git -C "$wt4" checkout -q team/add-login/t4
+printf 'c\n' > "$wt4/b.txt" && git -C "$wt4" commit -qam "t4"
+mkdir -p "$wt4/.bf/sessions" "$wt4/pkg/__pycache__" && printf 'log\n' > "$wt4/.bf/sessions/x.md" && printf 'pyc\n' > "$wt4/pkg/__pycache__/m.pyc"
+out=$(bash "$BOARD" merge t4)
+check "merge finds the worktree from the branch" "d['merged'] and d['worktree_kept']==''" "$out"
+[ ! -d "$wt4" ] || { echo "FAIL: unrecorded worktree left behind"; exit 1; }
+! git rev-parse --verify --quiet refs/heads/team/add-login/t4 >/dev/null || { echo "FAIL: unrecorded task branch left behind"; exit 1; }
 
 other="$tmp/other repo"
 mkdir -p "$other" && ( cd "$other" && git init -q -b main && printf 'o\n' > o.txt && git add . && git commit -qm init )
@@ -164,6 +181,13 @@ out=$(bash "$BOARD" cleanup)
 check "cleanup removes the lead worktree once all tasks finish" "'$lead_wt' in d['removed']" "$out"
 git -C "$other" rev-parse --verify --quiet refs/heads/feat/add-login >/dev/null || { echo "FAIL: cleanup lost the repo team branch"; exit 1; }
 pass=$((pass + 1))
+
+# A recorded worktree that is the main checkout is skipped.
+bash "$BOARD" add m1 --title "Main" --mode micro >/dev/null
+bash "$BOARD" set m1 "worktree=$repo" status=done >/dev/null
+out=$(bash "$BOARD" cleanup)
+check "cleanup skips the main checkout" "d['removed']==[] and d['kept']==[]" "$out"
+[ -d "$repo/.git" ] || { echo "FAIL: cleanup removed the main checkout"; exit 1; }
 
 nogit="$tmp/no git home"
 mkdir -p "$nogit/work"

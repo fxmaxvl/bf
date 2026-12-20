@@ -64,7 +64,9 @@ source path. Planning and briefs draw from these two sections.
 ## Other target repos during the run
 
 - **Setup:** run `board.sh repo <name> --path <checkout>` for each target other than the session
-  repo. It adds the lead's worktree for that repo, on `feat/<slug>`, inside the run folder.
+  repo. It adds the lead's worktree for that repo, on `feat/<slug>`, inside the run folder. When the
+  repo has no `origin/HEAD`, main or master, it fails with `no_default_branch`. Set `origin/HEAD`
+  (`git remote set-head origin -a`) or create a local main or master branch, then run it again.
 - **Tasks:** one task touches one repo. Add `--repo <name>` for a task outside the session repo. There
   a task is `micro` or `research`, because only `/bf:micro` can work in another repo's checkout.
   Split bigger work there into micro-sized tasks. A change that spans repos becomes one task per

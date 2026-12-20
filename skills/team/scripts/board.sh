@@ -3,12 +3,15 @@
 # Usage:
 #   board.sh init --slug <slug> [--kind feature|poc] [--branch current|new] < <idea file>
 #                                              # creates the run or resumes it, with the idea text on stdin.
+#                                              # A resumed run keeps its kind: a different --kind is kind_mismatch.
 #                                              # Off the default branch, a new run needs --branch: work on the
 #                                              # current branch, or cut feat/<slug> from the default branch.
 #                                              # A poc run uses no git: no branches, and outside a repo the
 #                                              # state goes under ~/.bf/team/.
 #   board.sh paths
-#   board.sh repo <name> --path <local checkout>   # another target repo: a lead worktree on feat/<slug> in the run folder
+#   board.sh repo <name> --path <local checkout>   # another target repo: a lead worktree on feat/<slug> in the run folder,
+#                                              # cut from that repo's default branch. Error no_default_branch: the repo
+#                                              # has no origin/HEAD, main or master.
 #   board.sh add <id> --title <title> --mode micro|quick|bug-fix|research|poc [--deps a,b] [--model <m>] [--repo <name>]
 #                                              # a task in another repo is micro or research, and micro makes its
 #                                              # checkout: record it with set branch=<b> worktree=<path>
@@ -16,10 +19,13 @@
 #   board.sh ready                              # todo tasks whose dependencies are done or dropped. Other-repo
 #                                              # micro tasks come one at a time, and the rest are listed as held.
 #   board.sh branch <id>                        # task branch team/<slug>/<id>, cut from the feature branch tip
-#   board.sh merge <id>                         # merges the task branch into the feature branch, removes its worktree
-#                                               # (the developer's worktree comes from the harness, recorded with set worktree=)
+#   board.sh merge <id>                         # merges the task branch into the feature branch, removes its worktree,
+#                                               # deletes the task branch and sets the task status to done. The worktree
+#                                               # is the recorded one (set worktree=), else the one that has the branch.
 #   board.sh status
-#   board.sh cleanup                            # removes the worktrees of done and dropped tasks
+#   board.sh cleanup                            # removes the worktrees of done and dropped tasks (never the main
+#                                               # checkout) and deletes their merged task branches. Once every task is
+#                                               # finished it also removes the lead worktrees of the other repos.
 # Output: one JSON object on stdout. Errors: {"error":...} and exit 1. A merge conflict is not an error.
 set -euo pipefail
 
@@ -163,9 +169,12 @@ def cmd_init(args):
         fail('bad_slug', slug)
     p = paths(slug)
     resumed = os.path.exists(p['board'])
-    kind = json.load(open(p['board'])).get('kind', 'feature') if resumed else f.get('kind', 'feature')
+    stored = json.load(open(p['board'])).get('kind', 'feature') if resumed else ''
+    kind = stored or f.get('kind', 'feature')
     if kind not in KINDS:
         fail('bad_kind', kind)
+    if resumed and f.get('kind', kind) != kind:
+        fail('kind_mismatch', 'run %s is a %s run, not %s' % (slug, kind, f['kind']))
     if kind == 'poc':
         init_poc(p, slug, resumed)
         return
@@ -344,16 +353,37 @@ def cmd_branch(args):
     emit({'id': t['id'], 'branch': branch, 'base': board['feature_branch']})
 
 
+def is_leftover(line):
+    """A porcelain status line for a session file or an ignored Python cache."""
+    path = line[3:].rstrip('/')
+    if path == '.bf' or path.startswith('.bf/'):
+        return True
+    return line[:2] == '!!' and '__pycache__' in path.split('/')
+
+
+def worktree_of(branch, cwd):
+    """The worktree that has the branch checked out, or '' when none has."""
+    out = git('worktree', 'list', '--porcelain', cwd=cwd, check=False).stdout
+    path = ''
+    for line in out.splitlines():
+        if line.startswith('worktree '):
+            path = line[len('worktree '):]
+        elif line == 'branch refs/heads/' + branch and os.path.realpath(path) != os.path.realpath(ROOT):
+            return path
+    return ''
+
+
 def remove_worktree(path, cwd=None):
     """The harness locks the worktrees it creates, so unlock before removing.
-    A bf skill leaves its session files under .bf/, which blocks a plain remove. Only those
-    leftovers justify --force: any other change keeps the worktree for a person to look at."""
+    A bf skill leaves its session files under .bf/, and a test run leaves ignored __pycache__/
+    directories. They block a plain remove. Only those leftovers justify --force: any other change
+    keeps the worktree for a person to look at."""
     if not path or not os.path.isdir(path):
         return True
     cwd = cwd or ROOT
     git('worktree', 'unlock', path, cwd=cwd, check=False)
-    lines = git('status', '--porcelain', '--ignored', cwd=path, check=False).stdout.splitlines()
-    only_bf = all(l[3:].startswith('.bf/') or l[3:] == '.bf' for l in lines)
+    lines = git('status', '--porcelain', '--ignored=matching', cwd=path, check=False).stdout.splitlines()
+    only_bf = all(is_leftover(l) for l in lines)
     args = ['worktree', 'remove'] + (['--force'] if lines and only_bf else []) + [path]
     return git(*args, cwd=cwd, check=False).returncode == 0
 
@@ -377,7 +407,8 @@ def cmd_merge(args):
         emit({'merged': False, 'conflict': True, 'files': conflicts, 'detail': r.stdout.strip()[-400:]})
         return
     head = git('rev-parse', 'HEAD', cwd=home).stdout.strip()
-    kept = '' if remove_worktree(t['worktree'], home) else t['worktree']
+    wt = t['worktree'] or worktree_of(t['branch'], home)
+    kept = '' if remove_worktree(wt, home) else wt
     if not kept:
         git('branch', '-d', t['branch'], cwd=home, check=False)
     t['status'] = 'done'
@@ -399,13 +430,17 @@ def cmd_cleanup(args):
     for t in board['tasks']:
         if not t['worktree'] or not os.path.isdir(t['worktree']):
             continue
+        if os.path.realpath(t['worktree']) == os.path.realpath(ROOT):
+            continue  # a recorded path that is the main checkout is never removed
         if t['status'] in ('done', 'dropped') and remove_worktree(t['worktree'], merge_home(board, t)[0]):
             removed.append(t['worktree'])
         else:
             kept.append(t['worktree'])
     for t in board['tasks']:
         if t['status'] == 'done' and t['branch'] and t['worktree'] not in kept:
-            git('branch', '-d', t['branch'], cwd=merge_home(board, t)[0], check=False)
+            home = merge_home(board, t)[0]
+            if os.path.isdir(home):  # an other-repo lead worktree is gone after an earlier cleanup
+                git('branch', '-d', t['branch'], cwd=home, check=False)
     if IN_GIT:
         git('worktree', 'prune', cwd=ROOT, check=False)
     finished = all(t['status'] in ('done', 'dropped') for t in board['tasks'])

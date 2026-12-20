@@ -40,7 +40,9 @@ Print banner (plain text):
    When it returns `needs_branch_choice`, you are on `<current_branch>`, not the default branch. Ask
    one question: build on `<current_branch>`, or cut `feat/<slug>` from `<default_branch>`. Then run
    init again with `--branch current` or `--branch new`. `new` cuts from `origin/<default_branch>`
-   when it exists, because the local copy is often behind.
+   when it exists, because the local copy is often behind. When `default_branch` is empty, the repo
+   has no `origin/HEAD`, main or master. Ask one question: which branch to build on. The other way
+   out is to set `origin/HEAD` (`git remote set-head origin -a`) and run init again.
    When it returns `dirty_tree`, the switch would carry the listed changes. Ask one question: stash
    them, commit them, or build on the current branch. Then run init again.
    Init prints the run paths (`brief`, `plan`, `board`, `reports_dir`), `feature_branch`, `has_github`,
