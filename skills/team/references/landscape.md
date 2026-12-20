@@ -82,4 +82,5 @@ source path. Planning and briefs draw from these two sections.
   `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" --archive`.
 - **Phase 5:** run the checks in each repo's lead worktree. Open one PR per target repo
   with this command, and make each PR body link the others:
-  `bash -c 'cd "<lead worktree>" && bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/finalize-git.sh" <args>'`. A DoD item that holds for one repo must hold for each.
+  `bash -c 'cd "<lead worktree>" && bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/finalize-git.sh" <args>'`.
+  A DoD item that holds for one repo must hold for each.
