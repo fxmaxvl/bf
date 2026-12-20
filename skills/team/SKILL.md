@@ -228,9 +228,15 @@ Check every DoD item in order, with evidence. A failed item turns into new tasks
    with the user, because the replies are public.
 7. After any new merge, push it, then re-check items 2, 5 and 6.
 
+## Retrospective
+
+Once every DoD item holds, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/retro.md` and follow
+it. It writes `retro.md` in the run folder and may file one issue on fxmaxvl/bf. Then go to Report.
+
 ## Report
 
-When every DoD item holds, run `board.sh cleanup` and report to the user:
+When every DoD item holds, and after the retrospective and any issue, run `board.sh cleanup` as the
+last action before the report text. Then report to the user:
 
 ```
 ── bf:team | Done ──────────────────────────────────────
@@ -239,6 +245,7 @@ When every DoD item holds, run `board.sh cleanup` and report to the user:
 Definition of done:
 - DoD-1 <item>: met, <evidence>
 PR: <url or "none">
+Issue: <new issue url, commented issue numbers, or "none">
 Tasks: <n> accepted, <n> added during the run, <n> dropped, <n> rework rounds
 Open: <decisions or risks the user should know, or "none">
 ```
@@ -256,6 +263,9 @@ Open: <decisions or risks the user should know, or "none">
 | Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
 | `board.sh merge` reports `worktree_kept` | The worktree still has uncommitted files. Look at them before anything is discarded. `board.sh cleanup` retries the removal later. |
 | A question needs the user mid-run | Ask one question and keep the other developers working. Only the asking developer waits. |
-| The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Report which DoD items hold and which do not, and why. Ask one question on how to go on. |
+| The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Run the Retrospective, then report which DoD items hold and which do not, and why. Ask one question on how to go on. |
+| `gh` fails or is not signed in when the retro files | Keep `retro.md`, report the failure, and print the issue body so the user can file it by hand. |
+| The user declines the retro issue | The retro stays local. Do not ask again. |
+| The retro finds nothing new | File nothing. Say so in one line. |
 | User interrupts or the session ends | Everything durable is in `brief`, `plan`, `board.json` and the worktrees. Run `/bf:team` with no arguments to resume the current run. |
 | Developer edits outside its worktree | Reject the task and send it back as rework. Show the user `git status` of the lead's checkout, and ask one question before you discard anything there. |
