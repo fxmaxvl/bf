@@ -23,12 +23,14 @@
 #                                               # deletes the task branch only when it removed the worktree, and sets the
 #                                               # task status to done. A worktree it keeps is recorded for cleanup. The
 #                                               # worktree is the recorded one (set worktree=), else the one that
-#                                               # has the branch.
+#                                               # has the branch. A worktree it keeps loses its
+#                                               # harness lock.
 #   board.sh status
 #   board.sh cleanup                            # removes the worktrees of done and dropped tasks (never the main
 #                                               # checkout) and deletes their merged task branches. Once every task is
 #                                               # finished it also removes the lead worktrees of the other repos. It runs
 #                                               # git worktree prune in the session repo and in each other repo.
+#                                               # A worktree it keeps loses its harness lock.
 # Output: one JSON object on stdout. Errors: {"error":...} and exit 1. A merge conflict is not an error.
 set -euo pipefail
 
