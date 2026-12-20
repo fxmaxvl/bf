@@ -6,6 +6,9 @@ matching open issues. Then return to the Report.
 
 1. Find the run folder: the `run_dir` field of `board.sh paths`. Read `board.sh status` and the
    developer reports in `<reports_dir>`. `board.sh cleanup` touches neither, so the order is free.
+   Then read `<run_dir>/retro.md` if it exists. When it records an outcome (a filed issue URL,
+   commented issue numbers, "declined" or "nothing new"), skip steps 3 to 7 and reuse that outcome
+   for step 8. Update the local numbers only. Never file or ask again.
 2. Write `<run_dir>/retro.md` with the Write tool.
    - Numbers: tasks accepted, added and dropped, rework rounds (the board's `rework` counter),
      questions answered, and time and tokens per task when a report gives them. Write "unknown"
@@ -47,5 +50,5 @@ matching open issues. Then return to the Report.
    - Never put a body inline in the command. Backticks inside double quotes run as commands.
    - When `gh` fails or is not signed in, keep `retro.md`, report the failure, and print the body so
      the user can file it by hand.
-8. Record the new issue URL and every commented issue number, or "none", for the Issue line of the
-   Report.
+8. Write the outcome into `retro.md` as an `Outcome:` line: the new issue URL, every commented
+   issue number, "declined" or "nothing new". Use the same value for the Issue line of the Report.
