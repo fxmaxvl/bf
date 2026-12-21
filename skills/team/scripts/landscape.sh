@@ -14,18 +14,10 @@ RESOLVE_ADR="$PLUGIN_ROOT/skills/adr-writer/scripts/resolve-adr.sh"
 paths=$(cat)
 
 TEAM_SCRIPTS="$(cd "$(dirname "$0")" && pwd)" HOST_RULES="$HOST_RULES" RESOLVE_ADR="$RESOLVE_ADR" PATHS="$paths" python3 -B - <<'PY'
-import json, os, shutil, subprocess, sys
+import json, os, shutil, sys
 
 sys.path.insert(0, os.environ['TEAM_SCRIPTS'])
 import team_git
-
-def run(cmd, cwd):
-    """Run a non-git command. Return (exit code, stdout), or (1, '') when it cannot run."""
-    try:
-        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
-    except OSError:
-        return 1, ''
-    return r.returncode, r.stdout.strip()
 
 def as_json(text, default):
     try:
@@ -72,8 +64,8 @@ for raw in os.environ['PATHS'].splitlines():
     info = {'path': path}
     info.update(git_facts(path))
     root = info.get('root', path)
-    info['rules'] = as_json(run(['bash', os.environ['HOST_RULES']], root)[1], []) if info['git'] else []
-    adr = as_json(run(['bash', os.environ['RESOLVE_ADR']], root)[1], {}) if info['git'] else {}
+    info['rules'] = as_json(team_git.run(['bash', os.environ['HOST_RULES']], root)[1], []) if info['git'] else []
+    adr = as_json(team_git.run(['bash', os.environ['RESOLVE_ADR']], root)[1], {}) if info['git'] else {}
     info['adr'] = {'dir': adr.get('adr_dir', '') if adr.get('dir_exists') else '', 'count': len(adr.get('adrs', []))}
     conv = os.path.join(root, '.bf', 'conventions')
     info['bf_conventions'] = sorted(os.path.join(conv, f) for f in os.listdir(conv)) if os.path.isdir(conv) else []

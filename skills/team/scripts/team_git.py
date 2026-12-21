@@ -2,13 +2,18 @@
 import subprocess
 
 
-def git(repo, *args):
-    """Run git in repo. Return (exit code, stdout), or (1, '') when git cannot run."""
+def run(cmd, cwd):
+    """Run cmd in cwd. Return (exit code, stdout), or (1, '') when cmd cannot run."""
     try:
-        r = subprocess.run(['git'] + list(args), cwd=repo, capture_output=True, text=True)
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
     except OSError:
         return 1, ''
     return r.returncode, r.stdout.strip()
+
+
+def git(repo, *args):
+    """Run git in repo. Return (exit code, stdout), or (1, '') when git cannot run."""
+    return run(['git'] + list(args), repo)
 
 
 def default_branch(repo):
