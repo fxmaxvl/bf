@@ -28,7 +28,12 @@
 #                                               # branch worktree-agent-<x> with branch -d. A worktree it keeps is
 #                                               # recorded for cleanup and loses its harness lock. The worktree is the
 #                                               # recorded one (set worktree=), else the one that has the branch.
-#   board.sh status
+#   board.sh status                             # read-only, writes no event. A task in_progress, review or rework also
+#                                               # gets live_worktree (the worktree that has its branch checked out, ''
+#                                               # when none) and phase, phase_status, updated_at from
+#                                               # <live_worktree>/.bf/sessions/build-state.json. Each is '' when the
+#                                               # worktree or file is missing or unreadable. A hint only: the file can
+#                                               # lag the real phase, so it never proves a developer is alive.
 #   board.sh cleanup                            # removes the worktrees of done and dropped tasks (never the main
 #                                               # checkout) and deletes their merged task branches. Once every task is
 #                                               # finished it also removes the lead worktrees of the other repos. It runs
@@ -562,12 +567,32 @@ def cmd_merge(args):
     emit(out)
 
 
+LIVE_STATUSES = ('in_progress', 'review', 'rework')
+
+
+def live_state(board, t):
+    """live_worktree, phase, phase_status and updated_at of a running task. Empty strings when unknown."""
+    live = {'live_worktree': '', 'phase': '', 'phase_status': '', 'updated_at': ''}
+    if not t.get('branch'):
+        return live
+    try:
+        live['live_worktree'] = worktree_of(t['branch'], merge_home(board, t)[0])
+        with open(os.path.join(live['live_worktree'], '.bf', 'sessions', 'build-state.json')) as f:
+            state = json.load(f)
+        for key in ('phase', 'phase_status', 'updated_at'):
+            live[key] = state[key] if isinstance(state.get(key), str) else ''
+    except (OSError, ValueError, AttributeError, KeyError):
+        pass
+    return live
+
+
 def cmd_status(args):
     p, board = load()
     emit({'slug': board['slug'], 'kind': board.get('kind', 'feature'), 'feature_branch': board['feature_branch'], 'counts': summary(board),
           'repos': board.get('repos', {}),
           'tasks': [dict({k: t[k] for k in ('id', 'title', 'mode', 'status', 'deps', 'rework', 'assignee')},
-                         repo=t.get('repo', ''), agent=t.get('agent', '')) for t in board['tasks']]})
+                         repo=t.get('repo', ''), agent=t.get('agent', ''),
+                         **(live_state(board, t) if t['status'] in LIVE_STATUSES else {})) for t in board['tasks']]})
 
 
 def cleanup_home(board, t):
