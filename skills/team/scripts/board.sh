@@ -427,10 +427,15 @@ def cmd_branch(args):
     emit({'id': t['id'], 'branch': branch, 'base': board['feature_branch']})
 
 
+def is_leftover_path(path):
+    """True for a path under .bf/, where session files live."""
+    path = path.rstrip('/')
+    return path == '.bf' or path.startswith('.bf/')
+
+
 def is_leftover(line):
     """A porcelain status line for a session file under .bf/."""
-    path = line[3:].rstrip('/')
-    return path == '.bf' or path.startswith('.bf/')
+    return is_leftover_path(line[3:])
 
 
 def list_worktrees(repo):
@@ -681,9 +686,9 @@ def prune_verdict(entry, days, on_board):
     # --no-optional-locks: a plain status can rewrite the index, and a dry run must change nothing.
     st = git('--no-optional-locks', 'status', '--porcelain', '-z', '--ignored=matching', cwd=wt, check=False)
     entries = status_paths(st.stdout) if st.returncode == 0 else []
-    if st.returncode != 0 or not all(is_leftover('   ' + p) for c, p in entries if c != '!!'):
+    if st.returncode != 0 or not all(is_leftover_path(p) for c, p in entries if c != '!!'):
         return 'dirty', []
-    ignored = sorted(p for c, p in entries if c == '!!' and not is_leftover('   ' + p))
+    ignored = sorted(p for c, p in entries if c == '!!' and not is_leftover_path(p))
     # Other harness branches do not vouch for the commit: two stale worktrees on one unique commit
     # would keep each other's work alive and then lose it together.
     refs = git('for-each-ref', '--contains', entry['head'], '--format=%(refname)', 'refs/heads', 'refs/remotes',
