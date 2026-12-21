@@ -411,7 +411,6 @@ mkdir -p "$tmp/live-wt1/.bf/sessions"
 printf '{"phase":"execute","phase_status":"in_progress","updated_at":"2026-01-02T03:04:05+00:00"}\n' \
   > "$tmp/live-wt1/.bf/sessions/build-state.json"
 live_log="$lv/.bf/team/live/events.jsonl"
-live_lines=$(wc -l < "$live_log")
 out=$(cd "$lv" && bash "$BOARD" status)
 check "in_progress task shows the phase from its worktree" "[t for t in d['tasks'] if t['id']=='t1'][0]['phase']=='execute' and [t for t in d['tasks'] if t['id']=='t1'][0]['phase_status']=='in_progress' and [t for t in d['tasks'] if t['id']=='t1'][0]['updated_at'].startswith('2026-01-02') and os.path.realpath([t for t in d['tasks'] if t['id']=='t1'][0]['live_worktree'])==os.path.realpath('$tmp/live-wt1')" "$out"
 check "a worktree without build-state.json gives empty strings" "{k:v for k,v in [t for t in d['tasks'] if t['id']=='t2'][0].items() if k in ('phase','phase_status','updated_at')}=={'phase':'','phase_status':'','updated_at':''} and os.path.realpath([t for t in d['tasks'] if t['id']=='t2'][0]['live_worktree'])==os.path.realpath('$tmp/live-wt2')" "$out"
