@@ -505,6 +505,7 @@ def _main_checkout(real_repo):
     return os.path.realpath(entries[0]['path'] if entries else real_repo)
 
 
+@functools.lru_cache(maxsize=None)
 def harness_dir(repo):
     """Real path of <main checkout>/.claude/worktrees, where the harness puts its worktrees."""
     return os.path.realpath(os.path.join(main_checkout(repo), '.claude', 'worktrees'))
