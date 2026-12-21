@@ -34,6 +34,10 @@
 #                                               # <live_worktree>/.bf/sessions/build-state.json. Each is '' when the
 #                                               # worktree or file is missing or unreadable. A hint only: the file can
 #                                               # lag the real phase, so it never proves a developer is alive.
+#                                               # skills/feature/scripts/state-ops.sh writes that file. board.sh reads
+#                                               # its phase, phase_status and updated_at keys.
+#                                               # A task with a repo shows empty live fields, because its developer's
+#                                               # build-state.json is not in a worktree that has the task branch.
 #   board.sh cleanup                            # removes the worktrees of done and dropped tasks (never the main
 #                                               # checkout) and deletes their merged task branches. Once every task is
 #                                               # finished it also removes the lead worktrees of the other repos. It runs
@@ -85,6 +89,7 @@ from team_git import default_branch, github_remote
 MODES = ('micro', 'quick', 'bug-fix', 'research', 'poc')
 KINDS = ('feature', 'poc')
 STATUSES = ('todo', 'in_progress', 'review', 'rework', 'done', 'dropped')
+ACTIVE_STATUSES = ('in_progress', 'review', 'rework')
 SETTABLE = ('status', 'assignee', 'model', 'title', 'deps', 'worktree', 'branch')
 OTHER_REPO_MODES = ('micro', 'research')
 
@@ -353,7 +358,7 @@ def cmd_set(args):
 def cmd_ready(args):
     p, board = load()
     finished = {t['id'] for t in board['tasks'] if t['status'] in ('done', 'dropped')}
-    active = [t for t in board['tasks'] if t['status'] in ('in_progress', 'review', 'rework')]
+    active = [t for t in board['tasks'] if t['status'] in ACTIVE_STATUSES]
     ready = [t for t in board['tasks'] if t['status'] == 'todo' and all(d in finished for d in t['deps'])]
     # An other-repo micro task keeps its state in the session repo's one build-state.json,
     # so two at once would overwrite each other: hand out one, and none while one is active.
@@ -567,7 +572,6 @@ def cmd_merge(args):
     emit(out)
 
 
-LIVE_STATUSES = ('in_progress', 'review', 'rework')
 
 
 def live_state(board, t):
@@ -592,7 +596,7 @@ def cmd_status(args):
           'repos': board.get('repos', {}),
           'tasks': [dict({k: t[k] for k in ('id', 'title', 'mode', 'status', 'deps', 'rework', 'assignee')},
                          repo=t.get('repo', ''), agent=t.get('agent', ''),
-                         **(live_state(board, t) if t['status'] in LIVE_STATUSES else {})) for t in board['tasks']]})
+                         **(live_state(board, t) if t['status'] in ACTIVE_STATUSES else {})) for t in board['tasks']]})
 
 
 def cleanup_home(board, t):
