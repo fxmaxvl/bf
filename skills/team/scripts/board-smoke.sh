@@ -417,6 +417,12 @@ check "in_progress task shows the phase from its worktree" "[t for t in d['tasks
 check "a worktree without build-state.json gives empty strings" "{k:v for k,v in [t for t in d['tasks'] if t['id']=='t2'][0].items() if k in ('phase','phase_status','updated_at')}=={'phase':'','phase_status':'','updated_at':''} and os.path.realpath([t for t in d['tasks'] if t['id']=='t2'][0]['live_worktree'])==os.path.realpath('$tmp/live-wt2')" "$out"
 check "a running task with no branch has empty live fields" "[t for t in d['tasks'] if t['id']=='t3'][0]['live_worktree']=='' and [t for t in d['tasks'] if t['id']=='t3'][0]['phase']==''" "$out"
 check "a todo task has no live fields" "not {'live_worktree','phase','phase_status','updated_at'} & set([t for t in d['tasks'] if t['id']=='t4'][0])" "$out"
+(cd "$lv" && bash "$BOARD" add t5 --title "T5" --mode micro >/dev/null && bash "$BOARD" set t5 status=in_progress >/dev/null && bash "$BOARD" branch t5 >/dev/null)
+mkdir -p "$lv/.bf/sessions"
+printf '{"phase":"execute","phase_status":"in_progress","updated_at":"2026-01-02T03:04:05+00:00"}\n' > "$lv/.bf/sessions/build-state.json"
+live_lines=$(wc -l < "$live_log")
+out=$(cd "$lv" && bash "$BOARD" status)
+check "a running task with a branch and no worktree has empty live fields" "[t for t in d['tasks'] if t['id']=='t5'][0]['live_worktree']=='' and [t for t in d['tasks'] if t['id']=='t5'][0]['phase']==''" "$out"
 printf 'not json' > "$tmp/live-wt1/.bf/sessions/build-state.json"
 out=$(cd "$lv" && bash "$BOARD" status)
 check "an unreadable build-state.json gives empty strings" "[t for t in d['tasks'] if t['id']=='t1'][0]['phase']=='' and [t for t in d['tasks'] if t['id']=='t1'][0]['live_worktree']!=''" "$out"

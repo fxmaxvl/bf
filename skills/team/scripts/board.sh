@@ -572,8 +572,6 @@ def cmd_merge(args):
     emit(out)
 
 
-
-
 def live_state(board, t):
     """live_worktree, phase, phase_status and updated_at of a running task. Empty strings when unknown."""
     live = {'live_worktree': '', 'phase': '', 'phase_status': '', 'updated_at': ''}
@@ -581,6 +579,8 @@ def live_state(board, t):
         return live
     try:
         live['live_worktree'] = worktree_of(t['branch'], merge_home(board, t)[0])
+        if not live['live_worktree']:
+            return live
         with open(os.path.join(live['live_worktree'], '.bf', 'sessions', 'build-state.json')) as f:
             state = json.load(f)
         for key in ('phase', 'phase_status', 'updated_at'):

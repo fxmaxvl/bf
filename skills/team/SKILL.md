@@ -168,9 +168,8 @@ Loop until `board.sh ready` returns no ready task and nothing is running.
 Start the silent-agent watch from **Parallel Fan-Out** in `plugin-main.md` for each batch. A
 developer that answers with a status is alive, because tasks can take a long time.
 Before the lead messages a quiet developer, it reads `board.sh status` and names the phase in its
-question. This is a hint only. The file can lag the real phase: `build-state.json` showed `execute`
-15 minutes after it finished, and micro keeps `phase=verify` through its complexity gate. Liveness
-stays the report or the answer.
+question. This is a hint only. The file can lag the real phase, so liveness stays the report or the
+answer.
 
 **Questions.** The brief pre-answers the routine gates (branch, finalize as `commit only`). Every
 other gate of the developer's skill comes to you as a `QUESTION`, including its plan approval. For a
