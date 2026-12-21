@@ -135,7 +135,10 @@ def new_board(slug, kind, feature_branch, base, has_github):
 
 
 def start_point(branch, cwd=ROOT):
-    """Prefer the remote's copy: a local default branch is often behind it."""
+    """Prefer the remote's copy: a local default branch is often behind it.
+
+    Callers pass --no-track. Tracking writes .git/config, which a sandbox can block.
+    """
     remote = 'origin/' + branch
     if git('rev-parse', '--verify', '--quiet', 'refs/remotes/' + remote, cwd=cwd, check=False).returncode == 0:
         return remote
