@@ -15,6 +15,8 @@
 #   board.sh add <id> --title <title> --mode micro|quick|bug-fix|research|poc [--deps a,b] [--model <m>] [--repo <name>]
 #                                              # a task in another repo is micro or research, and micro makes its
 #                                              # checkout: record it with set branch=<b> worktree=<path>
+#                                              # agent is the planned name from add. assignee is the recorded holder,
+#                                              # set later, and differs from agent after a re-spawn.
 #   board.sh set <id> key=value...              # keys: status assignee model title deps worktree branch, and rework=+1 counts a rework
 #   board.sh ready                              # todo tasks whose dependencies are done or dropped. Other-repo
 #                                              # micro tasks come one at a time, and the rest are listed as held.
@@ -31,6 +33,17 @@
 #                                               # finished it also removes the lead worktrees of the other repos. It runs
 #                                               # git worktree prune in the session repo and in each other repo.
 #                                               # A worktree it keeps loses its harness lock.
+# Event log: every command that changes state appends one JSON line to <run_dir>/events.jsonl, after it
+# succeeded and saved. Read-only commands and failed commands write nothing. A command that
+# succeeds always logs, including a set or branch that leaves a value as it was. Only the cases that
+# return before changing anything log nothing: init asking for a branch choice, repo with created false,
+# a merge conflict. Every line has these keys, null where unused:
+#   ts       UTC time, ISO 8601 with a Z suffix
+#   cmd      init, add, set, branch, merge, repo or cleanup
+#   id       the task id, or null
+#   changes  init: {resumed, kind}. add: the new task. set: {field: [old, new]}, and rework gives [n, n+k] for k repeats of rework=+1.
+#            branch: {branch: [old, new]}. merge: {status: [old, "done"]}. repo: {repo: name}.
+#   result   the object the command printed, for merge, repo and cleanup
 # Output: one JSON object on stdout. Errors: {"error":...} and exit 1. A merge conflict is not an error.
 set -euo pipefail
 
@@ -44,7 +57,7 @@ import json, os, re, subprocess, sys
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.environ['TEAM_SCRIPTS'])
-from team_git import default_branch
+from team_git import default_branch, github_remote
 
 MODES = ('micro', 'quick', 'bug-fix', 'research', 'poc')
 KINDS = ('feature', 'poc')
@@ -123,6 +136,26 @@ def flags(args):
     return out
 
 
+def log_event(p, cmd, tid=None, changes=None, result=None):
+    """Append one line to events.jsonl. One os.write on an O_APPEND descriptor keeps lines whole
+    when two board.sh calls run at once, which a buffered file write does not promise."""
+    line = json.dumps({'ts': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'cmd': cmd,
+                       'id': tid, 'changes': changes, 'result': result}) + '\n'
+    fd = os.open(os.path.join(p['run_dir'], 'events.jsonl'), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        os.write(fd, line.encode())
+    finally:
+        os.close(fd)
+
+
+def agent_name(slug, tid, mode):
+    """Name of the agent that runs a task, at most 64 characters. The slug gives way so the id stays whole."""
+    prefix = 'research-' if mode == 'research' else 'dev-'
+    room = 64 - len(prefix) - len(tid) - 1
+    cut = slug[:room].rstrip('-') if room > 0 else ''
+    return prefix + (cut + '-' if cut else '') + tid
+
+
 def feature_branch_name(slug):
     return 'feat/' + slug
 
@@ -162,6 +195,7 @@ def write_run(p, slug, board):
 def init_poc(p, slug, resumed):
     board = json.load(open(p['board'])) if resumed else new_board(slug, 'poc', '', '', False)
     write_run(p, slug, board)
+    log_event(p, 'init', changes={'resumed': resumed, 'kind': 'poc'})
     emit(dict(p, slug=slug, kind='poc', resumed=resumed, counts=summary(board)))
 
 
@@ -202,8 +236,7 @@ def cmd_init(args):
             emit({'needs_branch_choice': True, 'current_branch': current, 'default_branch': base})
             return
         feature = current if choice == 'current' else feature_branch_name(slug)
-        origin = git('remote', 'get-url', 'origin', cwd=ROOT, check=False).stdout.strip()
-        board = new_board(slug, 'feature', feature, base, 'github.com' in origin)
+        board = new_board(slug, 'feature', feature, base, github_remote(ROOT))
     feature = board['feature_branch']
     created_branch = False
     changed = git('status', '--porcelain', '--untracked-files=no', cwd=ROOT).stdout.splitlines()
@@ -218,6 +251,7 @@ def cmd_init(args):
         created_branch = not exists
     write_run(p, slug, board)
     dirty = bool(changed)
+    log_event(p, 'init', changes={'resumed': resumed, 'kind': 'feature'})
     emit(dict(p, slug=slug, kind='feature', resumed=resumed, feature_branch=feature,
               default_branch=board['default_branch'], has_github=board['has_github'],
               created_branch=created_branch, dirty=dirty, counts=summary(board)))
@@ -233,6 +267,7 @@ def cmd_add(args):
     if not args:
         fail('bad_args', 'add <id>')
     tid, f = args[0], flags(args[1:])
+    # The 31-character id limit keeps agent_name within its 64-character cap. Check agent_name if you widen it.
     if not re.match(r'^[A-Za-z0-9][A-Za-z0-9-]{0,30}$', tid):
         fail('bad_id', tid)
     p, board = load()
@@ -252,11 +287,14 @@ def cmd_add(args):
             fail('unknown_repo', repo)
         if mode not in OTHER_REPO_MODES:
             fail('mode_not_for_other_repo', '%s runs only in the session repo' % mode)
-    board['tasks'].append({'id': tid, 'title': f['title'], 'mode': mode, 'deps': deps, 'repo': repo,
-                           'model': f.get('model', 'sonnet'), 'status': 'todo', 'assignee': '',
-                           'rework': 0, 'branch': '', 'worktree': ''})
+    new = {'id': tid, 'title': f['title'], 'mode': mode, 'deps': deps, 'repo': repo,
+           'agent': agent_name(board['slug'], tid, mode),
+           'model': f.get('model', 'sonnet'), 'status': 'todo', 'assignee': '',
+           'rework': 0, 'branch': '', 'worktree': ''}
+    board['tasks'].append(new)
     save(p, board)
-    emit({'added': tid, 'counts': summary(board)})
+    log_event(p, 'add', tid, new)
+    emit({'added': tid, 'agent': new['agent'], 'counts': summary(board)})
 
 
 def cmd_set(args):
@@ -264,9 +302,11 @@ def cmd_set(args):
         fail('bad_args', 'set <id> key=value...')
     p, board = load()
     t = task(board, args[0])
+    changes = {}
     for kv in args[1:]:
         key, sep, value = kv.partition('=')
         if key == 'rework' and value == '+1':
+            changes['rework'] = [changes['rework'][0] if 'rework' in changes else t['rework'], t['rework'] + 1]
             t['rework'] += 1
             continue
         if not sep or key not in SETTABLE:
@@ -277,8 +317,10 @@ def cmd_set(args):
             value = [d for d in value.split(',') if d]
             for d in value:
                 task(board, d)
+        changes[key] = [changes[key][0] if key in changes else t.get(key), value]
         t[key] = value
     save(p, board)
+    log_event(p, 'set', t['id'], changes)
     emit({'task': t})
 
 
@@ -332,7 +374,9 @@ def cmd_repo(args):
         git('worktree', 'add', '--no-track', '-b', feature, wt, start_point(base, src), cwd=src)
     repos[name] = {'path': src, 'worktree': wt, 'feature_branch': feature}
     save(p, board)
-    emit(dict(repos[name], name=name, created=True))
+    out = dict(repos[name], name=name, created=True)
+    log_event(p, 'repo', changes={'repo': name}, result=out)
+    emit(out)
 
 
 def merge_home(board, t):
@@ -356,8 +400,9 @@ def cmd_branch(args):
     branch = 'team/%s/%s' % (board['slug'], t['id'])
     if git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, cwd=ROOT, check=False).returncode != 0:
         git('branch', branch, board['feature_branch'], cwd=ROOT)
-    t['branch'] = branch
+    old_branch, t['branch'] = t['branch'], branch
     save(p, board)
+    log_event(p, 'branch', t['id'], {'branch': [old_branch, branch]})
     emit({'id': t['id'], 'branch': branch, 'base': board['feature_branch']})
 
 
@@ -430,9 +475,11 @@ def cmd_merge(args):
     t['worktree'] = wt  # a kept worktree stays on the board, so cleanup retries it
     if not kept:
         git('branch', '-d', t['branch'], cwd=home, check=False)
-    t['status'] = 'done'
+    old_status, t['status'] = t['status'], 'done'
     save(p, board)
-    emit({'merged': True, 'repo': t.get('repo', ''), 'commit': head, 'worktree_kept': kept, 'counts': summary(board)})
+    out = {'merged': True, 'repo': t.get('repo', ''), 'commit': head, 'worktree_kept': kept, 'counts': summary(board)}
+    log_event(p, 'merge', t['id'], {'status': [old_status, 'done']}, out)
+    emit(out)
 
 
 def cmd_status(args):
@@ -440,7 +487,7 @@ def cmd_status(args):
     emit({'slug': board['slug'], 'kind': board.get('kind', 'feature'), 'feature_branch': board['feature_branch'], 'counts': summary(board),
           'repos': board.get('repos', {}),
           'tasks': [dict({k: t[k] for k in ('id', 'title', 'mode', 'status', 'deps', 'rework', 'assignee')},
-                         repo=t.get('repo', '')) for t in board['tasks']]})
+                         repo=t.get('repo', ''), agent=t.get('agent', '')) for t in board['tasks']]})
 
 
 def cleanup_home(board, t):
@@ -474,7 +521,9 @@ def cmd_cleanup(args):
             else:
                 kept.append(r['worktree'])
         git('worktree', 'prune', cwd=r['path'], check=False)
-    emit({'removed': removed, 'kept': kept})
+    out = {'removed': removed, 'kept': kept}
+    log_event(p, 'cleanup', result=out)
+    emit(out)
 
 
 COMMANDS = {'init': cmd_init, 'paths': cmd_paths, 'add': cmd_add, 'set': cmd_set, 'ready': cmd_ready,

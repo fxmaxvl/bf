@@ -24,3 +24,17 @@ def default_branch(repo):
         if _git(repo, 'rev-parse', '--verify', '--quiet', 'refs/heads/' + name)[0] == 0:
             return name
     return ''
+
+
+def github_slug(repo):
+    """The owner/repo of the origin URL of repo when it points at github.com, else ''. Never raises."""
+    code, url = _git(repo, 'remote', 'get-url', 'origin')
+    if code != 0 or 'github.com' not in url:
+        return ''
+    slug = url.split('github.com', 1)[1].lstrip(':/')
+    return slug[:-4] if slug.endswith('.git') else slug
+
+
+def github_remote(repo):
+    """True when the origin URL of repo points at github.com, never raising."""
+    return bool(github_slug(repo))

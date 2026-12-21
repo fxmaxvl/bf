@@ -33,12 +33,7 @@ def git_facts(path):
     code, top = run(['git', 'rev-parse', '--show-toplevel'], path)
     if code != 0:
         return {'git': False}
-    url = run(['git', 'remote', 'get-url', 'origin'], top)[1]
-    remote = ''
-    if 'github.com' in url:
-        remote = url.split('github.com', 1)[1].lstrip(':/')
-        remote = remote[:-4] if remote.endswith('.git') else remote
-    return {'git': True, 'root': top, 'remote': remote,
+    return {'git': True, 'root': top, 'remote': team_git.github_slug(top),
             'default_branch': team_git.default_branch(top),
             'current_branch': run(['git', 'branch', '--show-current'], top)[1],
             'dirty': bool(run(['git', 'status', '--porcelain', '--untracked-files=no'], top)[1])}
