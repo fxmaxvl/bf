@@ -15,22 +15,81 @@
 #   board.sh add <id> --title <title> --mode micro|quick|bug-fix|research|poc [--deps a,b] [--model <m>] [--repo <name>]
 #                                              # a task in another repo is micro or research, and micro makes its
 #                                              # checkout: record it with set branch=<b> worktree=<path>
+#                                              # agent is the planned name from add. assignee is the recorded holder,
+#                                              # set later, and differs from agent after a re-spawn.
 #   board.sh set <id> key=value...              # keys: status assignee model title deps worktree branch, and rework=+1 counts a rework
 #   board.sh ready                              # todo tasks whose dependencies are done or dropped. Other-repo
 #                                              # micro tasks come one at a time, and the rest are listed as held.
 #   board.sh branch <id>                        # task branch team/<slug>/<id>, cut from the feature branch tip
 #   board.sh merge <id>                         # merges the task branch into the feature branch, removes its worktree,
 #                                               # deletes the task branch only when it removed the worktree, and sets the
-#                                               # task status to done. A worktree it keeps is recorded for cleanup. The
-#                                               # worktree is the recorded one (set worktree=), else the one that
-#                                               # has the branch. A worktree it keeps loses its
-#                                               # harness lock.
-#   board.sh status
+#                                               # task status to done. When it removed the worktree and the worktree
+#                                               # was a harness one (see prune-harness), it also deletes the harness
+#                                               # branch worktree-agent-<x> with branch -d. A worktree it keeps is
+#                                               # recorded for cleanup and loses its harness lock. The worktree is the
+#                                               # recorded one (set worktree=), else the one that has the branch.
+#   board.sh status                             # read-only, writes no event. A task in_progress, review or rework also
+#                                               # gets live_worktree (the worktree that has its branch checked out, ''
+#                                               # when none) and phase, phase_status, updated_at from
+#                                               # state-ops.sh, run in <live_worktree>. Each is '' when the
+#                                               # worktree is missing or state-ops.sh fails to read it. A hint only:
+#                                               # the state can lag the real phase, so it never proves a developer
+#                                               # is alive. skills/feature/scripts/state-ops.sh owns the file, its
+#                                               # location and its keys.
+#                                               # A task with a repo shows empty live fields, because its developer's
+#                                               # state is not in a worktree that has the task branch.
 #   board.sh cleanup                            # removes the worktrees of done and dropped tasks (never the main
 #                                               # checkout) and deletes their merged task branches. Once every task is
 #                                               # finished it also removes the lead worktrees of the other repos. It runs
 #                                               # git worktree prune in the session repo and in each other repo.
-#                                               # A worktree it keeps loses its harness lock.
+#                                               # A worktree it keeps loses its harness lock. It deletes the harness
+#                                               # branch of each worktree it removed, as merge does.
+#   board.sh prune-harness [--apply] [--older-than <days>] [< <approved paths file>]
+#                                               # harness worktrees under <main checkout>/.claude/worktrees/agent-*
+#                                               # that an earlier run or session left behind. A dry run by default:
+#                                               # it lists and changes nothing, and reads no stdin. A worktree is
+#                                               # removable when it exists, is older than <days> (default 1, newest
+#                                               # mtime of its git HEAD, index, logs/HEAD and of .bf/), has a clean
+#                                               # tree apart from .bf/, has a HEAD that a branch other than
+#                                               # worktree-agent-* or a remote branch contains, and is not recorded
+#                                               # on the current board. Never the main checkout or the worktree it
+#                                               # runs in. Ignored files do not block removal. Each removable entry
+#                                               # lists the ignored files that a remove deletes: ignored (at most 20
+#                                               # paths, sorted, none under .bf/) and ignored_count (the full number).
+#                                               # A worktree that git lists but whose directory is gone is removable
+#                                               # too, with missing: true, ignored [] and ignored_count 0. The age and
+#                                               # clean-tree rules do not apply to it. The other rules do.
+#                                               # --apply reads the approved worktree paths from stdin, one per line,
+#                                               # blank lines ignored, and works without a run. The approved list is
+#                                               # the only gate: --apply changes nothing outside it. It removes each
+#                                               # approved worktree that still qualifies and deletes its harness
+#                                               # branch with branch -d. For an approved missing entry it unlocks
+#                                               # the path, runs git worktree remove on it, then deletes its branch.
+#                                               # removable then lists only the entries that went. Every other path
+#                                               # goes to kept, with a reason:
+#                                               #   not_harness     an approved path that is not a harness worktree this command may touch:
+#                                               #                   gone from git's list, the main checkout, or
+#                                               #                   the worktree it runs in
+#                                               #   recent          newer than <days>, or no sign of age could be read
+#                                               #   dirty           changes outside .bf/, or git status failed
+#                                               #   unique_commits  no other branch or remote branch holds its HEAD
+#                                               #   on_board        the current board records it
+#                                               #   remove_failed   git could not remove it. A failed remove leaves
+#                                               #                   the worktree unlocked, and its branch stays.
+#                                               #   not_approved    removable, but not on the approved list
+# Event log: every command that changes state appends one JSON line to <run_dir>/events.jsonl, after it
+# succeeded and saved. Read-only commands and failed commands write nothing. A command that
+# succeeds always logs, including a set or branch that leaves a value as it was. Only the cases that
+# return before changing anything log nothing: init asking for a branch choice, repo with created false,
+# a merge conflict. Every line has these keys, null where unused:
+#   ts       UTC time, ISO 8601 with a Z suffix
+#   cmd      init, add, set, branch, merge, repo, cleanup or prune-harness
+#   id       the task id, or null
+#   changes  init: {resumed, kind}. add: the new task. set: {field: [old, new]}, and rework gives [n, n+k] for k repeats of rework=+1.
+#            branch: {branch: [old, new]}. merge: {status: [old, "done"]}. repo: {repo: name}.
+#   result   the object the command printed, for merge, repo, cleanup and prune-harness. For merge, cleanup
+#            and prune-harness it carries harness_deleted (branch names) and harness_kept (branch and
+#            git's refusal). prune-harness logs only with --apply, and only when a run exists.
 # Output: one JSON object on stdout. Errors: {"error":...} and exit 1. A merge conflict is not an error.
 set -euo pipefail
 
@@ -39,18 +98,31 @@ if [ "${1:-}" = "init" ]; then
   idea=$(cat)
 fi
 
-TEAM_SCRIPTS="$(cd "$(dirname "$0")" && pwd)" BOARD_IDEA="$idea" python3 -B - "$@" <<'PY'
-import json, os, re, subprocess, sys
+approved=""
+if [ "${1:-}" = "prune-harness" ]; then
+  for arg in "$@"; do
+    if [ "$arg" = "--apply" ]; then
+      approved=$(cat)
+      break
+    fi
+  done
+fi
+
+TEAM_SCRIPTS="$(cd "$(dirname "$0")" && pwd)" BOARD_IDEA="$idea" BOARD_APPROVED="$approved" python3 -B - "$@" <<'PY'
+import functools, json, os, re, subprocess, sys, time
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.environ['TEAM_SCRIPTS'])
-from team_git import default_branch
+from team_git import default_branch, github_remote
 
 MODES = ('micro', 'quick', 'bug-fix', 'research', 'poc')
 KINDS = ('feature', 'poc')
 STATUSES = ('todo', 'in_progress', 'review', 'rework', 'done', 'dropped')
+ACTIVE_STATUSES = ('in_progress', 'review', 'rework')
+FINISHED_STATUSES = ('done', 'dropped')
 SETTABLE = ('status', 'assignee', 'model', 'title', 'deps', 'worktree', 'branch')
 OTHER_REPO_MODES = ('micro', 'research')
+STATE_OPS = os.path.join(os.environ['TEAM_SCRIPTS'], '..', '..', 'feature', 'scripts', 'state-ops.sh')
 
 
 def emit(obj):
@@ -85,18 +157,21 @@ def paths(slug):
             'reports_dir': os.path.join(run, 'reports')}
 
 
-def current_slug():
+def find_run():
+    """(paths, board) of the current run, or None when no run exists."""
     if not os.path.exists(CURRENT):
-        fail('no_run', 'run board.sh init first')
-    return open(CURRENT).read().strip()
+        return None
+    p = paths(open(CURRENT).read().strip())
+    if not os.path.exists(p['board']):
+        return None
+    return p, json.load(open(p['board']))
 
 
 def load():
-    slug = current_slug()
-    p = paths(slug)
-    if not os.path.exists(p['board']):
-        fail('no_run', p['board'])
-    return p, json.load(open(p['board']))
+    run = find_run()
+    if run is None:
+        fail('no_run', 'run board.sh init first')
+    return run
 
 
 def save(p, board):
@@ -121,6 +196,26 @@ def flags(args):
         out[args[i][2:]] = args[i + 1]
         i += 2
     return out
+
+
+def log_event(p, cmd, tid=None, changes=None, result=None):
+    """Append one line to events.jsonl. One os.write on an O_APPEND descriptor keeps lines whole
+    when two board.sh calls run at once, which a buffered file write does not promise."""
+    line = json.dumps({'ts': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'cmd': cmd,
+                       'id': tid, 'changes': changes, 'result': result}) + '\n'
+    fd = os.open(os.path.join(p['run_dir'], 'events.jsonl'), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        os.write(fd, line.encode())
+    finally:
+        os.close(fd)
+
+
+def agent_name(slug, tid, mode):
+    """Name of the agent that runs a task, at most 64 characters. The slug gives way so the id stays whole."""
+    prefix = 'research-' if mode == 'research' else 'dev-'
+    room = 64 - len(prefix) - len(tid) - 1
+    cut = slug[:room].rstrip('-') if room > 0 else ''
+    return prefix + (cut + '-' if cut else '') + tid
 
 
 def feature_branch_name(slug):
@@ -162,6 +257,7 @@ def write_run(p, slug, board):
 def init_poc(p, slug, resumed):
     board = json.load(open(p['board'])) if resumed else new_board(slug, 'poc', '', '', False)
     write_run(p, slug, board)
+    log_event(p, 'init', changes={'resumed': resumed, 'kind': 'poc'})
     emit(dict(p, slug=slug, kind='poc', resumed=resumed, counts=summary(board)))
 
 
@@ -202,8 +298,7 @@ def cmd_init(args):
             emit({'needs_branch_choice': True, 'current_branch': current, 'default_branch': base})
             return
         feature = current if choice == 'current' else feature_branch_name(slug)
-        origin = git('remote', 'get-url', 'origin', cwd=ROOT, check=False).stdout.strip()
-        board = new_board(slug, 'feature', feature, base, 'github.com' in origin)
+        board = new_board(slug, 'feature', feature, base, github_remote(ROOT))
     feature = board['feature_branch']
     created_branch = False
     changed = git('status', '--porcelain', '--untracked-files=no', cwd=ROOT).stdout.splitlines()
@@ -218,6 +313,7 @@ def cmd_init(args):
         created_branch = not exists
     write_run(p, slug, board)
     dirty = bool(changed)
+    log_event(p, 'init', changes={'resumed': resumed, 'kind': 'feature'})
     emit(dict(p, slug=slug, kind='feature', resumed=resumed, feature_branch=feature,
               default_branch=board['default_branch'], has_github=board['has_github'],
               created_branch=created_branch, dirty=dirty, counts=summary(board)))
@@ -233,6 +329,7 @@ def cmd_add(args):
     if not args:
         fail('bad_args', 'add <id>')
     tid, f = args[0], flags(args[1:])
+    # The 31-character id limit keeps agent_name within its 64-character cap. Check agent_name if you widen it.
     if not re.match(r'^[A-Za-z0-9][A-Za-z0-9-]{0,30}$', tid):
         fail('bad_id', tid)
     p, board = load()
@@ -252,11 +349,14 @@ def cmd_add(args):
             fail('unknown_repo', repo)
         if mode not in OTHER_REPO_MODES:
             fail('mode_not_for_other_repo', '%s runs only in the session repo' % mode)
-    board['tasks'].append({'id': tid, 'title': f['title'], 'mode': mode, 'deps': deps, 'repo': repo,
-                           'model': f.get('model', 'sonnet'), 'status': 'todo', 'assignee': '',
-                           'rework': 0, 'branch': '', 'worktree': ''})
+    new = {'id': tid, 'title': f['title'], 'mode': mode, 'deps': deps, 'repo': repo,
+           'agent': agent_name(board['slug'], tid, mode),
+           'model': f.get('model', 'sonnet'), 'status': 'todo', 'assignee': '',
+           'rework': 0, 'branch': '', 'worktree': ''}
+    board['tasks'].append(new)
     save(p, board)
-    emit({'added': tid, 'counts': summary(board)})
+    log_event(p, 'add', tid, new)
+    emit({'added': tid, 'agent': new['agent'], 'counts': summary(board)})
 
 
 def cmd_set(args):
@@ -264,9 +364,11 @@ def cmd_set(args):
         fail('bad_args', 'set <id> key=value...')
     p, board = load()
     t = task(board, args[0])
+    changes = {}
     for kv in args[1:]:
         key, sep, value = kv.partition('=')
         if key == 'rework' and value == '+1':
+            changes['rework'] = [changes['rework'][0] if 'rework' in changes else t['rework'], t['rework'] + 1]
             t['rework'] += 1
             continue
         if not sep or key not in SETTABLE:
@@ -277,15 +379,17 @@ def cmd_set(args):
             value = [d for d in value.split(',') if d]
             for d in value:
                 task(board, d)
+        changes[key] = [changes[key][0] if key in changes else t.get(key), value]
         t[key] = value
     save(p, board)
+    log_event(p, 'set', t['id'], changes)
     emit({'task': t})
 
 
 def cmd_ready(args):
     p, board = load()
-    finished = {t['id'] for t in board['tasks'] if t['status'] in ('done', 'dropped')}
-    active = [t for t in board['tasks'] if t['status'] in ('in_progress', 'review', 'rework')]
+    finished = {t['id'] for t in board['tasks'] if t['status'] in FINISHED_STATUSES}
+    active = [t for t in board['tasks'] if t['status'] in ACTIVE_STATUSES]
     ready = [t for t in board['tasks'] if t['status'] == 'todo' and all(d in finished for d in t['deps'])]
     # An other-repo micro task keeps its state in the session repo's one build-state.json,
     # so two at once would overwrite each other: hand out one, and none while one is active.
@@ -332,7 +436,9 @@ def cmd_repo(args):
         git('worktree', 'add', '--no-track', '-b', feature, wt, start_point(base, src), cwd=src)
     repos[name] = {'path': src, 'worktree': wt, 'feature_branch': feature}
     save(p, board)
-    emit(dict(repos[name], name=name, created=True))
+    out = dict(repos[name], name=name, created=True)
+    log_event(p, 'repo', changes={'repo': name}, result=out)
+    emit(out)
 
 
 def merge_home(board, t):
@@ -356,33 +462,98 @@ def cmd_branch(args):
     branch = 'team/%s/%s' % (board['slug'], t['id'])
     if git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, cwd=ROOT, check=False).returncode != 0:
         git('branch', branch, board['feature_branch'], cwd=ROOT)
-    t['branch'] = branch
+    old_branch, t['branch'] = t['branch'], branch
     save(p, board)
+    log_event(p, 'branch', t['id'], {'branch': [old_branch, branch]})
     emit({'id': t['id'], 'branch': branch, 'base': board['feature_branch']})
+
+
+def is_leftover_path(path):
+    """True for a path under .bf/, where session files live."""
+    path = path.rstrip('/')
+    return path == '.bf' or path.startswith('.bf/')
 
 
 def is_leftover(line):
     """A porcelain status line for a session file under .bf/."""
-    path = line[3:].rstrip('/')
-    return path == '.bf' or path.startswith('.bf/')
+    return is_leftover_path(line[3:])
+
+
+def list_worktrees(repo):
+    """The entries of git worktree list --porcelain, as dicts with path, head and branch."""
+    out = git('worktree', 'list', '--porcelain', cwd=repo, check=False).stdout
+    entries = []
+    for line in out.splitlines():
+        if line.startswith('worktree '):
+            entries.append({'path': line[len('worktree '):], 'head': '', 'branch': ''})
+        elif entries and line.startswith('HEAD '):
+            entries[-1]['head'] = line[len('HEAD '):]
+        elif entries and line.startswith('branch '):
+            entries[-1]['branch'] = line[len('branch '):]
+    return entries
+
+
+def main_checkout(repo):
+    """Real path of the main checkout of the repo that holds the directory repo."""
+    return _main_checkout(os.path.realpath(repo))
+
+
+@functools.lru_cache(maxsize=None)
+def _main_checkout(real_repo):
+    """main_checkout, cached per real repo path: it runs git worktree list, and prune-harness asks often."""
+    entries = list_worktrees(real_repo)
+    return os.path.realpath(entries[0]['path'] if entries else real_repo)
+
+
+@functools.lru_cache(maxsize=None)
+def harness_dir(repo):
+    """Real path of <main checkout>/.claude/worktrees, where the harness puts its worktrees."""
+    return os.path.realpath(os.path.join(main_checkout(repo), '.claude', 'worktrees'))
 
 
 def is_main_checkout(path, repo):
     """True when path is the main checkout of the repo that holds the directory repo."""
-    out = git('worktree', 'list', '--porcelain', cwd=repo, check=False).stdout
-    first = out.splitlines()[0][len('worktree '):] if out.startswith('worktree ') else repo
-    return os.path.realpath(path) == os.path.realpath(first)
+    return os.path.realpath(path) == main_checkout(repo)
+
+
+HARNESS_BRANCH_PREFIX = 'worktree-agent-'
+
+
+def is_harness_branch(ref):
+    """True for a harness branch, given as a name or as refs/heads/<name>."""
+    return ref.startswith(HARNESS_BRANCH_PREFIX) or ref.startswith('refs/heads/' + HARNESS_BRANCH_PREFIX)
+
+
+def harness_branch(path, repo):
+    """The branch the harness cut for the worktree at path, or '' when path is not one of its worktrees.
+    The harness puts worktrees in <main checkout>/.claude/worktrees/agent-<x> on branch worktree-agent-<x>.
+    Both sides go through realpath: a temp dir can be a symlink, as /var is on macOS."""
+    path = path.rstrip('/')
+    parent = os.path.realpath(os.path.dirname(path))
+    name = os.path.basename(path)
+    if parent == harness_dir(repo) and re.match(r'^agent-.+$', name):
+        return HARNESS_BRANCH_PREFIX + name[len('agent-'):]
+    return ''
+
+
+def delete_harness_branch(path, home, deleted, kept):
+    """After the worktree at path is removed: delete its harness branch, if it has one.
+    Never -D. A refusal goes to kept with git's message, and the branch stays."""
+    branch = harness_branch(path, home)
+    if not branch or git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, cwd=home, check=False).returncode != 0:
+        return
+    r = git('branch', '-d', branch, cwd=home, check=False)
+    if r.returncode == 0:
+        deleted.append(branch)
+    else:
+        kept.append({'branch': branch, 'detail': r.stderr.strip()[-300:]})
 
 
 def worktree_of(branch, cwd):
     """The worktree that has the branch checked out, or '' when none has."""
-    out = git('worktree', 'list', '--porcelain', cwd=cwd, check=False).stdout
-    path = ''
-    for line in out.splitlines():
-        if line.startswith('worktree '):
-            path = line[len('worktree '):]
-        elif line == 'branch refs/heads/' + branch and not is_main_checkout(path, cwd):
-            return path
+    for entry in list_worktrees(cwd):
+        if entry['branch'] == 'refs/heads/' + branch and not is_main_checkout(entry['path'], cwd):
+            return entry['path']
     return ''
 
 
@@ -391,19 +562,24 @@ def nothing_to_remove(path, cwd):
     return not path or not os.path.isdir(path) or is_main_checkout(path, cwd)
 
 
-def remove_worktree(path, cwd=None):
-    """The harness locks the worktrees it creates, so unlock before removing.
+def retire_worktree(path, home, deleted, kept):
+    """Remove the worktree at path and, once it is gone, delete its harness branch.
+    Returns 'absent' when there was no worktree, 'removed' when it went, 'kept' when it stayed.
+    Only 'removed' touches the harness branch. A refusal to delete the branch goes to kept.
+    The harness locks the worktrees it creates, so unlock before removing.
     A bf skill leaves its session files under .bf/, and they block a plain remove. Only that
     leftover justifies --force: any other change keeps the worktree for a person to look at.
     Ignored files never block a plain remove, so the status call does not list them."""
-    cwd = cwd or ROOT
-    if nothing_to_remove(path, cwd):
-        return True
-    git('worktree', 'unlock', path, cwd=cwd, check=False)
+    if nothing_to_remove(path, home):
+        return 'absent'
+    git('worktree', 'unlock', path, cwd=home, check=False)
     lines = git('status', '--porcelain', cwd=path, check=False).stdout.splitlines()
     only_leftovers = all(is_leftover(l) for l in lines)
     args = ['worktree', 'remove'] + (['--force'] if lines and only_leftovers else []) + [path]
-    return git(*args, cwd=cwd, check=False).returncode == 0
+    if git(*args, cwd=home, check=False).returncode != 0:
+        return 'kept'
+    delete_harness_branch(path, home, deleted, kept)
+    return 'removed'
 
 
 def cmd_merge(args):
@@ -426,13 +602,35 @@ def cmd_merge(args):
         return
     head = git('rev-parse', 'HEAD', cwd=home).stdout.strip()
     wt = t['worktree'] or worktree_of(t['branch'], home)
-    kept = '' if remove_worktree(wt, home) else wt
+    harness_deleted, harness_kept = [], []
+    kept = wt if retire_worktree(wt, home, harness_deleted, harness_kept) == 'kept' else ''
     t['worktree'] = wt  # a kept worktree stays on the board, so cleanup retries it
     if not kept:
         git('branch', '-d', t['branch'], cwd=home, check=False)
-    t['status'] = 'done'
+    old_status, t['status'] = t['status'], 'done'
     save(p, board)
-    emit({'merged': True, 'repo': t.get('repo', ''), 'commit': head, 'worktree_kept': kept, 'counts': summary(board)})
+    out = {'merged': True, 'repo': t.get('repo', ''), 'commit': head, 'worktree_kept': kept,
+           'harness_deleted': harness_deleted, 'harness_kept': harness_kept, 'counts': summary(board)}
+    log_event(p, 'merge', t['id'], {'status': [old_status, 'done']}, out)
+    emit(out)
+
+
+def live_state(board, t):
+    """live_worktree, phase, phase_status and updated_at of a running task. Empty strings when unknown."""
+    live = {'live_worktree': '', 'phase': '', 'phase_status': '', 'updated_at': ''}
+    if t.get('repo') or not t.get('branch'):
+        return live
+    try:
+        live['live_worktree'] = worktree_of(t['branch'], merge_home(board, t)[0])
+        if not live['live_worktree']:
+            return live
+        r = subprocess.run(['bash', STATE_OPS], capture_output=True, text=True, cwd=live['live_worktree'])
+        state = json.loads(r.stdout) if r.returncode == 0 else {}
+        for key in ('phase', 'phase_status', 'updated_at'):
+            live[key] = state[key] if isinstance(state.get(key), str) else ''
+    except (OSError, ValueError, AttributeError, KeyError):
+        pass
+    return live
 
 
 def cmd_status(args):
@@ -440,7 +638,8 @@ def cmd_status(args):
     emit({'slug': board['slug'], 'kind': board.get('kind', 'feature'), 'feature_branch': board['feature_branch'], 'counts': summary(board),
           'repos': board.get('repos', {}),
           'tasks': [dict({k: t[k] for k in ('id', 'title', 'mode', 'status', 'deps', 'rework', 'assignee')},
-                         repo=t.get('repo', '')) for t in board['tasks']]})
+                         repo=t.get('repo', ''), agent=t.get('agent', ''),
+                         **(live_state(board, t) if t['status'] in ACTIVE_STATUSES else {})) for t in board['tasks']]})
 
 
 def cleanup_home(board, t):
@@ -451,12 +650,13 @@ def cleanup_home(board, t):
 
 def cmd_cleanup(args):
     p, board = load()
-    removed, kept = [], []
+    removed, kept, harness_deleted, harness_kept = [], [], [], []
     for t in board['tasks']:
         home = cleanup_home(board, t)
         if nothing_to_remove(t['worktree'], home):
             continue  # reported neither removed nor kept
-        if t['status'] in ('done', 'dropped') and remove_worktree(t['worktree'], home):
+        if t['status'] in FINISHED_STATUSES and \
+                retire_worktree(t['worktree'], home, harness_deleted, harness_kept) == 'removed':
             removed.append(t['worktree'])
         else:
             kept.append(t['worktree'])
@@ -465,7 +665,7 @@ def cmd_cleanup(args):
             git('branch', '-d', t['branch'], cwd=cleanup_home(board, t), check=False)
     if IN_GIT:
         git('worktree', 'prune', cwd=ROOT, check=False)
-    finished = all(t['status'] in ('done', 'dropped') for t in board['tasks'])
+    finished = all(t['status'] in FINISHED_STATUSES for t in board['tasks'])
     for r in board.get('repos', {}).values():
         # The lead's worktree goes once no task can merge into it; its branch keeps the work.
         if finished and os.path.isdir(r['worktree']):
@@ -474,11 +674,184 @@ def cmd_cleanup(args):
             else:
                 kept.append(r['worktree'])
         git('worktree', 'prune', cwd=r['path'], check=False)
-    emit({'removed': removed, 'kept': kept})
+    out = {'removed': removed, 'kept': kept, 'harness_deleted': harness_deleted, 'harness_kept': harness_kept}
+    log_event(p, 'cleanup', result=out)
+    emit(out)
+
+
+def board_worktrees():
+    """Real paths of the worktrees the current board records, empty when no run exists.
+    Not load(): it fails without a run, and prune-harness works without one."""
+    run = find_run()
+    if run is None:
+        return set()
+    board = run[1]
+    recorded = [t.get('worktree', '') for t in board['tasks']]
+    recorded += [r.get('worktree', '') for r in board.get('repos', {}).values()]
+    return {os.path.realpath(w) for w in recorded if w}
+
+
+def newest_mtime(wt):
+    """The newest sign of life in a worktree, as a time stamp, or None when nothing could be read.
+    This is the newest mtime of the admin dir files HEAD, index and logs/HEAD (a commit, checkout or
+    git write changes them) and of every file and directory under <wt>/.bf/ (a live session that only
+    writes its session log changes none of the git files, and the clean rule ignores .bf/)."""
+    files = []
+    try:
+        gitdir = [l for l in open(os.path.join(wt, '.git')).read().splitlines() if l.startswith('gitdir:')][0]
+        admin = gitdir[len('gitdir:'):].strip()
+        if not os.path.isabs(admin):
+            admin = os.path.join(wt, admin)  # worktree.useRelativePaths writes a path relative to the worktree
+        files += [os.path.join(admin, n) for n in ('HEAD', 'index', os.path.join('logs', 'HEAD'))]
+    except (OSError, IndexError):
+        pass
+    bf = os.path.join(wt, '.bf')
+    for top, dirs, names in os.walk(bf):
+        files += [top] + [os.path.join(top, n) for n in dirs + names]
+    times = []
+    for f in files:
+        try:
+            times.append(os.lstat(f).st_mtime)
+        except OSError:
+            pass
+    return max(times) if times else None
+
+
+def prune_args(args):
+    apply, days, i = False, 1.0, 0
+    while i < len(args):
+        if args[i] == '--apply':
+            apply = True
+            i += 1
+        elif args[i] == '--older-than' and i + 1 < len(args):
+            try:
+                days = float(args[i + 1])
+            except ValueError:
+                fail('bad_args', '--older-than takes a number of days: ' + args[i + 1])
+            if not days >= 0 or days == float('inf'):
+                fail('bad_args', '--older-than takes a number of days: ' + args[i + 1])
+            i += 2
+        else:
+            fail('bad_args', args[i])
+    return apply, days
+
+
+def status_paths(out):
+    """(code, path) for each entry of git status --porcelain -z output. A rename or copy entry
+    (R or C in either status column) is followed by its source path, which is skipped."""
+    fields = out.split('\0')
+    entries, i = [], 0
+    while i < len(fields) and fields[i]:
+        entries.append((fields[i][:2], fields[i][3:]))
+        i += 2 if 'R' in fields[i][:2] or 'C' in fields[i][:2] else 1
+    return entries
+
+
+def prune_verdict(entry, days, on_board):
+    """(reason, ignored). The reason to keep a harness worktree, or '' when it can go. ignored is
+    the sorted list of the ignored paths outside .bf/ that a remove would delete. The age check runs
+    first, before any git command touches the worktree, so a live one is not disturbed.
+    A worktree whose directory is gone has no age, tree or ignored files to check: it goes
+    straight to the commit and board rules."""
+    wt = entry['path']
+    ignored = []
+    if os.path.isdir(wt):
+        newest = newest_mtime(wt)
+        if newest is None or time.time() - newest < days * 86400:
+            return 'recent', []
+        # --no-optional-locks: a plain status can rewrite the index, and a dry run must change nothing.
+        st = git('--no-optional-locks', 'status', '--porcelain', '-z', '--ignored=matching', cwd=wt, check=False)
+        entries = status_paths(st.stdout) if st.returncode == 0 else []
+        if st.returncode != 0 or not all(is_leftover_path(p) for c, p in entries if c != '!!'):
+            return 'dirty', []
+        ignored = sorted(p for c, p in entries if c == '!!' and not is_leftover_path(p))
+    # Other harness branches do not vouch for the commit: two stale worktrees on one unique commit
+    # would keep each other's work alive and then lose it together.
+    refs = git('for-each-ref', '--contains', entry['head'], '--format=%(refname)', 'refs/heads', 'refs/remotes',
+               cwd=ROOT, check=False)
+    if not entry['head'] or refs.returncode != 0 or not [r for r in refs.stdout.split() if not is_harness_branch(r)]:
+        return 'unique_commits', []
+    if os.path.realpath(wt) in on_board:
+        return 'on_board', []
+    return '', ignored
+
+
+def approved_paths():
+    """Real path -> path as written, for each line of the approved list that --apply read from stdin."""
+    lines = [l.strip() for l in os.environ.get('BOARD_APPROVED', '').splitlines() if l.strip()]
+    return {os.path.realpath(l): l for l in lines}
+
+
+def retire_missing(path, deleted, harness_kept):
+    """Drop the registration of an approved worktree whose directory is gone, then delete its harness branch.
+    The harness locks its worktrees and git refuses to remove a locked one, so unlock first.
+    Returns True when git dropped the registration. A failed remove leaves the worktree unlocked."""
+    git('worktree', 'unlock', path, cwd=ROOT, check=False)
+    if git('worktree', 'remove', path, cwd=ROOT, check=False).returncode != 0:
+        return False
+    delete_harness_branch(path, ROOT, deleted, harness_kept)
+    return True
+
+
+def apply_prune(items, approved, kept):
+    """Remove the removable items that are on the approved list, and send every other one to kept.
+    Returns (items that went, harness_deleted, harness_kept)."""
+    gone, deleted, harness_kept = [], [], []
+    for item in items:
+        if os.path.realpath(item['path']) not in approved:
+            kept.append({'path': item['path'], 'reason': 'not_approved'})
+            continue
+        if item['missing'] or not os.path.isdir(item['path']):
+            went = retire_missing(item['path'], deleted, harness_kept)
+        else:
+            went = retire_worktree(item['path'], ROOT, deleted, harness_kept) != 'kept'
+        if went:
+            gone.append(item)
+        else:
+            kept.append({'path': item['path'], 'reason': 'remove_failed'})
+    return gone, deleted, harness_kept
+
+
+def cmd_prune_harness(args):
+    apply, days = prune_args(args)
+    if not IN_GIT:
+        fail('not_a_git_repo', 'prune-harness needs a git repo')
+    here = os.path.realpath(os.getcwd())
+    on_board = board_worktrees()
+    main = main_checkout(ROOT)
+    scanned, removable, kept = set(), [], []
+    for entry in list_worktrees(ROOT):
+        wt = entry['path']
+        branch = harness_branch(wt, ROOT)
+        real = os.path.realpath(wt)
+        if not branch or real == main or here == real or here.startswith(real + os.sep):
+            continue
+        scanned.add(real)
+        reason, ignored = prune_verdict(entry, days, on_board)
+        if reason:
+            kept.append({'path': wt, 'reason': reason})
+        else:
+            exists = git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, cwd=ROOT, check=False)
+            removable.append({'path': wt, 'branch': branch if exists.returncode == 0 else '',
+                              'missing': not os.path.isdir(wt), 'ignored': ignored[:20], 'ignored_count': len(ignored)})
+    removed, harness_deleted, harness_kept = [], [], []
+    if apply:
+        approved = approved_paths()
+        removable, harness_deleted, harness_kept = apply_prune(removable, approved, kept)
+        removed = [item['path'] for item in removable]
+        kept += [{'path': orig, 'reason': 'not_harness'} for real, orig in approved.items() if real not in scanned]
+    out = {'applied': apply, 'older_than_days': int(days) if days == int(days) else days,
+           'removable': removable, 'removed': removed, 'kept': kept,
+           'harness_deleted': harness_deleted, 'harness_kept': harness_kept}
+    run = find_run()
+    if apply and run:
+        log_event(run[0], 'prune-harness', result=out)
+    emit(out)
 
 
 COMMANDS = {'init': cmd_init, 'paths': cmd_paths, 'add': cmd_add, 'set': cmd_set, 'ready': cmd_ready,
-            'branch': cmd_branch, 'repo': cmd_repo, 'merge': cmd_merge, 'status': cmd_status, 'cleanup': cmd_cleanup}
+            'branch': cmd_branch, 'repo': cmd_repo, 'merge': cmd_merge, 'status': cmd_status, 'cleanup': cmd_cleanup,
+            'prune-harness': cmd_prune_harness}
 argv = sys.argv[1:]
 if not argv or argv[0] not in COMMANDS:
     fail('bad_command', argv[0] if argv else '')
