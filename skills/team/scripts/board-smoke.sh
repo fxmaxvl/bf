@@ -288,13 +288,13 @@ cfg_before=$(cat "$(git rev-parse --git-dir)/config")
 out=$(bash "$BOARD" init --slug no-track --branch new < /dev/null)
 check "init made the no-track branch from origin/main" "d['feature_branch']=='feat/no-track' and d['created_branch']" "$out"
 [ "$(cat "$(git rev-parse --git-dir)/config")" = "$cfg_before" ] || { echo "FAIL: init changed .git/config"; exit 1; }
-git rev-parse --abbrev-ref feat/no-track@{upstream} >/dev/null 2>&1 && { echo "FAIL: feat/no-track tracks an upstream"; exit 1; }
+git rev-parse --abbrev-ref "feat/no-track@{upstream}" >/dev/null 2>&1 && { echo "FAIL: feat/no-track tracks an upstream"; exit 1; }
 tgt="$tmp/no-track target"; git clone -q "$up" "$tgt"
 tgt_cfg_before=$(cat "$tgt/.git/config")
 out=$(bash "$BOARD" repo notrack --path "$tgt")
 check "repo worktree made from origin/main" "d['created']" "$out"
 [ "$(cat "$tgt/.git/config")" = "$tgt_cfg_before" ] || { echo "FAIL: repo changed the other repo's .git/config"; exit 1; }
-git -C "$tgt" rev-parse --abbrev-ref feat/no-track@{upstream} >/dev/null 2>&1 && { echo "FAIL: repo branch tracks an upstream"; exit 1; }
+git -C "$tgt" rev-parse --abbrev-ref "feat/no-track@{upstream}" >/dev/null 2>&1 && { echo "FAIL: repo branch tracks an upstream"; exit 1; }
 pass=$((pass + 1))
 
 # Without origin/HEAD, board.sh (init and repo) and landscape.sh agree on the default branch.
