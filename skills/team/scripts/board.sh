@@ -45,8 +45,8 @@
 #                                               # remote branch contains, and is not recorded on the current
 #                                               # board. Never the main checkout or the worktree it runs in.
 #                                               # Ignored files do not block removal. Each removable entry lists
-#                                               # them, which a remove deletes, as ignored (at most 20 paths,
-#                                               # sorted, none under .bf/) and ignored_count (the full number).
+#                                               # the ignored files that a remove deletes: ignored (at most 20
+#                                               # paths, sorted, none under .bf/) and ignored_count (the full number).
 #                                               # --apply removes those and deletes their harness branches with
 #                                               # branch -d. It works without a run.
 # Event log: every command that changes state appends one JSON line to <run_dir>/events.jsonl, after it
@@ -664,12 +664,12 @@ def prune_args(args):
 
 def status_paths(out):
     """(code, path) for each entry of git status --porcelain -z output. A rename or copy entry
-    is followed by its source path, which is skipped."""
+    (R or C in either status column) is followed by its source path, which is skipped."""
     fields = out.split('\0')
     entries, i = [], 0
     while i < len(fields) and fields[i]:
         entries.append((fields[i][:2], fields[i][3:]))
-        i += 2 if fields[i][0] in 'RC' else 1
+        i += 2 if 'R' in fields[i][:2] or 'C' in fields[i][:2] else 1
     return entries
 
 
