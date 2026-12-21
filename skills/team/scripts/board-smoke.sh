@@ -182,6 +182,17 @@ rm "$repo/.claude/worktrees/agent-h7/stray.txt"
 out=$(bash "$BOARD" cleanup)
 check "cleanup deletes the harness branch" "d['harness_deleted']==['worktree-agent-h7'] and d['harness_kept']==[]" "$out"
 ! git rev-parse --verify --quiet refs/heads/worktree-agent-h7 >/dev/null || { echo "FAIL: cleanup left the harness branch"; exit 1; }
+# A harness branch with a commit that the feature branch lacks: branch -d refuses, the branch stays and is reported.
+bash "$BOARD" add t8 --title "Harness 8" --mode micro >/dev/null
+bash "$BOARD" branch t8 >/dev/null
+hw="$repo/.claude/worktrees/agent-h8"
+git worktree add -q --lock -b worktree-agent-h8 "$hw" feat/add-login
+printf 'extra\n' > "$hw/extra.txt" && git -C "$hw" add extra.txt && git -C "$hw" commit -qm "unmerged harness work"
+git -C "$hw" checkout -q team/add-login/t8
+printf 'h8\n' > "$hw/h8.txt" && git -C "$hw" add h8.txt && git -C "$hw" commit -qm t8
+out=$(bash "$BOARD" merge t8)
+check "merge reports a harness branch that branch -d refuses" "d['merged'] and d['harness_deleted']==[] and len(d['harness_kept'])==1 and d['harness_kept'][0]['branch']=='worktree-agent-h8' and d['harness_kept'][0]['detail']!=''" "$out"
+git rev-parse --verify --quiet refs/heads/worktree-agent-h8 >/dev/null || { echo "FAIL: a refused harness branch was deleted"; exit 1; }
 
 other="$tmp/other repo"
 mkdir -p "$other" && ( cd "$other" && git init -q -b main && printf 'o\n' > o.txt && git add . && git commit -qm init )
@@ -473,7 +484,8 @@ out=$(cd "$ph" && bash "$BOARD" prune-harness --older-than abc || true)
 check "a bad age is refused" "d['error']=='bad_args'" "$out"
 out=$(cd "$ph" && bash "$BOARD" prune-harness --older-than -1 || true)
 check "a negative age is refused" "d['error']=='bad_args'" "$out"
-out=$(cd "$ph" && bash "$BOARD" prune-harness --apply)
+printf '%s\n' "$ph/.claude/worktrees/agent-ok" > "$tmp/ph-approved.txt"
+out=$(cd "$ph" && bash "$BOARD" prune-harness --apply < "$tmp/ph-approved.txt")
 check "prune-harness --apply removes it and its branch" "d['applied'] and len(d['removed'])==1 and d['removed'][0].endswith('agent-ok') and d['harness_deleted']==['worktree-agent-ok'] and d['harness_kept']==[] and len(d['kept'])==4" "$out"
 [ ! -d "$ph/.claude/worktrees/agent-ok" ] || { echo "FAIL: --apply left the worktree"; exit 1; }
 ! git -C "$ph" rev-parse --verify --quiet refs/heads/worktree-agent-ok >/dev/null || { echo "FAIL: --apply left the branch"; exit 1; }
@@ -507,9 +519,47 @@ np="$tmp/prune-norun"
 mkdir -p "$np" && ( cd "$np" && git init -q -b main && printf 'x\n' > x.txt && git add . && git commit -qm init )
 git -C "$np" worktree add -q --lock -b worktree-agent-ok "$np/.claude/worktrees/agent-ok" HEAD
 backdate "$np/.claude/worktrees/agent-ok" "$np/.git/worktrees/agent-ok"
-out=$(cd "$np" && bash "$BOARD" prune-harness --apply)
+printf '%s\n' "$np/.claude/worktrees/agent-ok" > "$tmp/np-approved.txt"
+out=$(cd "$np" && bash "$BOARD" prune-harness --apply < "$tmp/np-approved.txt")
 check "prune-harness works without a run" "d['applied'] and d['removable'][0]['ignored']==[] and d['removable'][0]['ignored_count']==0 and d['harness_deleted']==['worktree-agent-ok'] and len(d['removed'])==1" "$out"
 [ ! -e "$np/.bf" ] || { echo "FAIL: prune-harness with no run wrote under .bf"; exit 1; }
+pass=$((pass + 1))
+
+# One repo for the approved-list cases. cap has 25 ignored files, ra a relative gitdir, rf an ignored dir that
+# cannot be deleted, c3a and c3b two removable worktrees, and miss-a, miss-u and miss-n three whose directory is gone (miss-n is not locked).
+pa="$tmp/prune-apply"
+mkdir -p "$pa" && ( cd "$pa" && git init -q -b main && printf 'x\n' > x.txt && git add . && git commit -qm init )
+printf '.claude/\n*.cache\n' >> "$pa/.git/info/exclude"
+for n in cap ra rf c3a c3b miss-a miss-u; do
+  git -C "$pa" worktree add -q --lock -b "worktree-agent-$n" "$pa/.claude/worktrees/agent-$n" HEAD
+done
+for i in $(seq 25); do printf 'j\n' > "$pa/.claude/worktrees/agent-cap/f$i.cache"; done
+printf 'gitdir: ../../../.git/worktrees/agent-ra\n' > "$pa/.claude/worktrees/agent-ra/.git"
+mkdir "$pa/.claude/worktrees/agent-rf/junk.cache" && printf 'j\n' > "$pa/.claude/worktrees/agent-rf/junk.cache/f"
+for n in cap ra rf c3a c3b; do
+  backdate "$pa/.claude/worktrees/agent-$n" "$pa/.git/worktrees/agent-$n"
+done
+git -C "$pa" worktree add -q -b worktree-agent-miss-n "$pa/.claude/worktrees/agent-miss-n" HEAD
+rm -rf "$pa/.claude/worktrees/agent-miss-a" "$pa/.claude/worktrees/agent-miss-u" "$pa/.claude/worktrees/agent-miss-n"
+chmod a-w "$pa/.claude/worktrees/agent-rf/junk.cache"
+out=$(cd "$pa" && bash "$BOARD" prune-harness)
+check "a dry run lists missing, relative-gitdir and capped entries as removable" "d['kept']==[] and {r['path'].rsplit('agent-',1)[1] for r in d['removable']}=={'cap','ra','rf','c3a','c3b','miss-a','miss-u','miss-n'} and [r for r in d['removable'] if r['path'].endswith('agent-cap')][0]['ignored_count']==25 and len([r for r in d['removable'] if r['path'].endswith('agent-cap')][0]['ignored'])==20 and all(r['missing']==('miss' in r['path']) for r in d['removable']) and all(r['ignored']==[] and r['ignored_count']==0 for r in d['removable'] if r['missing'])" "$out"
+printf '%s\n' "$pa/.claude/worktrees/agent-cap" "$pa/.claude/worktrees/agent-ra" "$pa/.claude/worktrees/agent-rf" \
+  "$pa/.claude/worktrees/agent-c3a" "$pa/.claude/worktrees/agent-miss-a" "" "$pa/.claude/worktrees/agent-nosuch" > "$tmp/pa-approved.txt"
+out=$(cd "$pa" && bash "$BOARD" prune-harness --apply < "$tmp/pa-approved.txt")
+chmod u+w "$pa/.claude/worktrees/agent-rf/junk.cache"
+check "--apply changes only approved paths and reports every other one" "{r['path'].rsplit('agent-',1)[1] for r in d['removable']}=={'cap','ra','c3a','miss-a'} and {p.rsplit('agent-',1)[1] for p in d['removed']}=={'cap','ra','c3a','miss-a'} and {k['path'].rsplit('agent-',1)[1]:k['reason'] for k in d['kept']}=={'rf':'remove_failed','c3b':'not_approved','miss-u':'not_approved','miss-n':'not_approved','nosuch':'not_harness'} and sorted(d['harness_deleted'])==['worktree-agent-c3a','worktree-agent-cap','worktree-agent-miss-a','worktree-agent-ra'] and d['harness_kept']==[]" "$out"
+for n in c3b rf; do
+  [ -d "$pa/.claude/worktrees/agent-$n" ] || { echo "FAIL: --apply removed agent-$n"; exit 1; }
+  git -C "$pa" rev-parse --verify --quiet "refs/heads/worktree-agent-$n" >/dev/null || { echo "FAIL: --apply deleted the branch of agent-$n"; exit 1; }
+done
+git -C "$pa" rev-parse --verify --quiet refs/heads/worktree-agent-miss-u >/dev/null || { echo "FAIL: --apply deleted the branch of an unapproved missing entry"; exit 1; }
+listed=$(git -C "$pa" worktree list --porcelain)
+case "$listed" in *agent-miss-a*) echo "FAIL: approved missing entry still registered"; exit 1;; esac
+case "$listed" in *agent-miss-u*) ;; *) echo "FAIL: unapproved missing entry was pruned"; exit 1;; esac
+case "$listed" in *agent-miss-n*) ;; *) echo "FAIL: unapproved unlocked missing entry was pruned"; exit 1;; esac
+git -C "$pa" rev-parse --verify --quiet refs/heads/worktree-agent-miss-n >/dev/null || { echo "FAIL: --apply deleted the branch of an unapproved unlocked missing entry"; exit 1; }
+case "$listed" in *agent-cap*|*agent-ra*|*agent-c3a*) echo "FAIL: a removed worktree is still registered"; exit 1;; esac
 pass=$((pass + 1))
 
 echo "board-smoke: $pass passed"

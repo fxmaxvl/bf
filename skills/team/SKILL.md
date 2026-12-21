@@ -251,9 +251,11 @@ comment on matching open issues. Then go to Report.
 
 When every DoD item holds, and after the retrospective and any issue, run `board.sh cleanup` and
 then `board.sh prune-harness` as the last actions before the report text. The second is a dry run
-that changes nothing. If it lists removable worktrees, show the list with the ignored paths of each
-(`ignored`, and `ignored_count` when it is more than the list) and ask the user one question
-before you run `board.sh prune-harness --apply`. A remove deletes those ignored files. Then report
+that changes nothing. It may list removable worktrees. Show the list with the ignored paths of each
+(`ignored`, and `ignored_count` when it is more than the list). Ask the user one question: which of
+them to remove. A remove deletes those ignored files. Write the approved paths, one per line, with
+the Write tool to `.bf/tmp/prune-approved.txt` under the run's project root. Then run
+`board.sh prune-harness --apply < <that file>`. It changes only the paths in that file. Then report
 to the user:
 
 ```
@@ -279,7 +281,7 @@ Open: <decisions or risks the user should know, or "none">
 | Spawn fails with "no space for new pane" | Not an agent failure: lower the parallel cap and spawn the rest in smaller batches. |
 | Developer goes silent | Use the silent-agent watch from `plugin-main.md`. Re-spawn once with the same brief and "Continue from the commits on your task branch", or re-plan the task. |
 | Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
-| `board.sh prune-harness` lists worktrees under `.claude/worktrees/` from earlier runs or sessions | Show the removable list with each entry's ignored paths and ask one question before `board.sh prune-harness --apply`. Leave every entry in `kept` alone: it is recent, dirty, holds unique commits, or is on the board. |
+| `board.sh prune-harness` lists worktrees under `.claude/worktrees/` from earlier runs or sessions | Show the removable list with each entry's ignored paths and ask which to remove. Write the approved paths, one per line, with the Write tool to `.bf/tmp/prune-approved.txt` and run `board.sh prune-harness --apply < <that file>`. An entry with `missing: true` has no directory left. `--apply` drops its registration and deletes its branch with `branch -d`. Leave every entry in `kept` alone. Its reason says why: `not_harness` (an approved path that is not a harness worktree this command may touch: gone from git's list, the main checkout, or the worktree it runs in), `recent` (newer than the age limit), `dirty` (changes outside `.bf/`), `unique_commits` (no other branch holds its HEAD), `on_board` (the board records it), `remove_failed` (git could not remove it) or `not_approved` (removable, but not on your list). A `remove_failed` entry needs a look before anything else is removed. |
 | `board.sh merge` reports `worktree_kept` | The worktree still has uncommitted files. Look at them before anything is discarded. `board.sh cleanup` retries the removal later. |
 | A question needs the user mid-run | Ask one question and keep the other developers working. Only the asking developer waits. |
 | The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Run the Retrospective, then report which DoD items hold and which do not, and why. Ask one question on how to go on. When the run later meets the DoD, run the Retrospective again (`retro.md` step 1). |
