@@ -135,7 +135,10 @@ def new_board(slug, kind, feature_branch, base, has_github):
 
 
 def start_point(branch, cwd=ROOT):
-    """Prefer the remote's copy: a local default branch is often behind it."""
+    """Prefer the remote's copy: a local default branch is often behind it.
+
+    Callers pass --no-track. Tracking writes .git/config, which a sandbox can block.
+    """
     remote = 'origin/' + branch
     if git('rev-parse', '--verify', '--quiet', 'refs/remotes/' + remote, cwd=cwd, check=False).returncode == 0:
         return remote
@@ -211,7 +214,7 @@ def cmd_init(args):
         if exists:
             git('checkout', feature, cwd=ROOT)
         else:
-            git('checkout', '-b', feature, start_point(board['default_branch'] or current), cwd=ROOT)
+            git('checkout', '--no-track', '-b', feature, start_point(board['default_branch'] or current), cwd=ROOT)
         created_branch = not exists
     write_run(p, slug, board)
     dirty = bool(changed)
@@ -326,7 +329,7 @@ def cmd_repo(args):
         base = default_branch(src)
         if not base:
             fail('no_default_branch', '%s has no origin/HEAD, main or master. Run git remote set-head origin -a, or create a local main or master branch.' % src)
-        git('worktree', 'add', '-b', feature, wt, start_point(base, src), cwd=src)
+        git('worktree', 'add', '--no-track', '-b', feature, wt, start_point(base, src), cwd=src)
     repos[name] = {'path': src, 'worktree': wt, 'feature_branch': feature}
     save(p, board)
     emit(dict(repos[name], name=name, created=True))
