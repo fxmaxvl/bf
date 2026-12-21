@@ -577,7 +577,7 @@ def cmd_merge(args):
 def live_state(board, t):
     """live_worktree, phase, phase_status and updated_at of a running task. Empty strings when unknown."""
     live = {'live_worktree': '', 'phase': '', 'phase_status': '', 'updated_at': ''}
-    if not t.get('branch'):
+    if t.get('repo') or not t.get('branch'):
         return live
     try:
         live['live_worktree'] = worktree_of(t['branch'], merge_home(board, t)[0])
