@@ -32,6 +32,8 @@ They cover one question at a time, the convention lookup, comments, script input
 **Context from the lead:** <only the decisions, constraints and spec lines this task needs, or a
 report path from an earlier research task>
 
+**Light task:** <yes or no. The lead sets it in the plan>
+
 **Out of scope:** <what not to touch, including work other developers own>
 
 **Mode `poc` only.** Replace the Branch and Run the skill sections with this one:
@@ -84,6 +86,7 @@ your session log and sends a skipped phase back as rework. Answer these gates yo
 | The skill's cleanup step (deleting its session files) | Skip it. The lead reads your session log in review, and the merge removes the worktree. |
 | Fix the review or audit concerns | Yes, when every fix stays inside your scope. List them under Decisions. When a fix would leave your scope, ask the lead. |
 | bug-fix ends without a commit | Commit your changes on your branch, following `git` conventions. |
+| Light task: cycle 1 of complexity or review ends | Stop cycling. List what is left under Notes. |
 
 Send every other question, approval or choice the skill puts to the user to the lead. That
 includes the plan approval gate: send the plan, and wait for approval or changes.
@@ -104,6 +107,8 @@ Leaning: <your pick and why, in one line>
 Decide small things yourself (local names, helper structure) and list them in your report.
 Never message other developers.
 
+When your change causes a regression outside your scope, do not fix it. Report it under Notes.
+
 ## Before you report: self-review
 
 The skill's own gates check quality. You check the task. Read your diff
@@ -116,6 +121,9 @@ The skill's own gates check quality. You check the task. Read your diff
 
 Fix what you find before you report. Do not report a criterion as done when it is only partly met:
 mark it `partial` and say why.
+
+Check every fact against git before you put it in the report. That covers SHAs, commit counts and
+test counts. Do not copy them from memory or from a skill's log.
 
 ## Report
 
