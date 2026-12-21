@@ -547,7 +547,7 @@ printf '%s\n' "$pa/.claude/worktrees/agent-cap" "$pa/.claude/worktrees/agent-ra"
   "$pa/.claude/worktrees/agent-c3a" "$pa/.claude/worktrees/agent-miss-a" "" "$pa/.claude/worktrees/agent-nosuch" > "$tmp/pa-approved.txt"
 out=$(cd "$pa" && bash "$BOARD" prune-harness --apply < "$tmp/pa-approved.txt")
 chmod u+w "$pa/.claude/worktrees/agent-rf/junk.cache"
-check "--apply changes only approved paths and reports every other one" "{r['path'].rsplit('agent-',1)[1] for r in d['removable']}=={'cap','ra','c3a','miss-a'} and {p.rsplit('agent-',1)[1] for p in d['removed']}=={'cap','ra','c3a','miss-a'} and {k['path'].rsplit('agent-',1)[1]:k['reason'] for k in d['kept']}=={'rf':'remove_failed','c3b':'not_approved','miss-u':'not_approved','nosuch':'missing'} and sorted(d['harness_deleted'])==['worktree-agent-c3a','worktree-agent-cap','worktree-agent-miss-a','worktree-agent-ra'] and d['harness_kept']==[]" "$out"
+check "--apply changes only approved paths and reports every other one" "{r['path'].rsplit('agent-',1)[1] for r in d['removable']}=={'cap','ra','c3a','miss-a'} and {p.rsplit('agent-',1)[1] for p in d['removed']}=={'cap','ra','c3a','miss-a'} and {k['path'].rsplit('agent-',1)[1]:k['reason'] for k in d['kept']}=={'rf':'remove_failed','c3b':'not_approved','miss-u':'not_approved','nosuch':'not_harness'} and sorted(d['harness_deleted'])==['worktree-agent-c3a','worktree-agent-cap','worktree-agent-miss-a','worktree-agent-ra'] and d['harness_kept']==[]" "$out"
 for n in c3b rf; do
   [ -d "$pa/.claude/worktrees/agent-$n" ] || { echo "FAIL: --apply removed agent-$n"; exit 1; }
   git -C "$pa" rev-parse --verify --quiet "refs/heads/worktree-agent-$n" >/dev/null || { echo "FAIL: --apply deleted the branch of agent-$n"; exit 1; }

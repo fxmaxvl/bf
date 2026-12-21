@@ -67,7 +67,8 @@
 #                                               # them, runs one git worktree prune, then deletes the branch of each
 #                                               # one that is no longer registered. removable then lists only the
 #                                               # entries that went. Every other path goes to kept, with a reason:
-#                                               #   missing         an approved path that git lists as no harness worktree
+#                                               #   not_harness     an approved path that is not a harness worktree this command may touch:
+#                   gone from git's list, the main checkout, or the worktree it runs in
 #                                               #   recent          newer than <days>, or no sign of age could be read
 #                                               #   dirty           changes outside .bf/, or git status failed
 #                                               #   unique_commits  no other branch or remote branch holds its HEAD
@@ -108,7 +109,7 @@ if [ "${1:-}" = "prune-harness" ]; then
 fi
 
 TEAM_SCRIPTS="$(cd "$(dirname "$0")" && pwd)" BOARD_IDEA="$idea" BOARD_APPROVED="$approved" python3 -B - "$@" <<'PY'
-import json, os, re, subprocess, sys, time
+import functools, json, os, re, subprocess, sys, time
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.environ['TEAM_SCRIPTS'])
@@ -494,8 +495,19 @@ def list_worktrees(repo):
 
 def main_checkout(repo):
     """Real path of the main checkout of the repo that holds the directory repo."""
-    entries = list_worktrees(repo)
-    return os.path.realpath(entries[0]['path'] if entries else repo)
+    return _main_checkout(os.path.realpath(repo))
+
+
+@functools.lru_cache(maxsize=None)
+def _main_checkout(real_repo):
+    """main_checkout, cached per real repo path: it runs git worktree list, and prune-harness asks often."""
+    entries = list_worktrees(real_repo)
+    return os.path.realpath(entries[0]['path'] if entries else real_repo)
+
+
+def harness_dir(repo):
+    """Real path of <main checkout>/.claude/worktrees, where the harness puts its worktrees."""
+    return os.path.realpath(os.path.join(main_checkout(repo), '.claude', 'worktrees'))
 
 
 def is_main_checkout(path, repo):
@@ -511,24 +523,22 @@ def is_harness_branch(ref):
     return ref.startswith(HARNESS_BRANCH_PREFIX) or ref.startswith('refs/heads/' + HARNESS_BRANCH_PREFIX)
 
 
-def harness_branch(path, repo, worktrees_dir=None):
+def harness_branch(path, repo):
     """The branch the harness cut for the worktree at path, or '' when path is not one of its worktrees.
     The harness puts worktrees in <main checkout>/.claude/worktrees/agent-<x> on branch worktree-agent-<x>.
-    Both sides go through realpath: a temp dir can be a symlink, as /var is on macOS.
-    worktrees_dir is the real path of that directory. A caller that checks many paths passes it once."""
+    Both sides go through realpath: a temp dir can be a symlink, as /var is on macOS."""
     path = path.rstrip('/')
     parent = os.path.realpath(os.path.dirname(path))
     name = os.path.basename(path)
-    worktrees_dir = worktrees_dir or os.path.realpath(os.path.join(main_checkout(repo), '.claude', 'worktrees'))
-    if parent == worktrees_dir and re.match(r'^agent-.+$', name):
+    if parent == harness_dir(repo) and re.match(r'^agent-.+$', name):
         return HARNESS_BRANCH_PREFIX + name[len('agent-'):]
     return ''
 
 
-def delete_harness_branch(path, home, deleted, kept, worktrees_dir=None):
+def delete_harness_branch(path, home, deleted, kept):
     """After the worktree at path is removed: delete its harness branch, if it has one.
     Never -D. A refusal goes to kept with git's message, and the branch stays."""
-    branch = harness_branch(path, home, worktrees_dir)
+    branch = harness_branch(path, home)
     if not branch or git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, cwd=home, check=False).returncode != 0:
         return
     r = git('branch', '-d', branch, cwd=home, check=False)
@@ -546,13 +556,12 @@ def worktree_of(branch, cwd):
     return ''
 
 
-def nothing_to_remove(path, cwd, main=None):
-    """True for a path with no worktree to remove: unset, gone, or the main checkout.
-    main is the real path of the main checkout. A caller that checks many paths passes it once."""
-    return not path or not os.path.isdir(path) or os.path.realpath(path) == (main or main_checkout(cwd))
+def nothing_to_remove(path, cwd):
+    """True for a path with no worktree to remove: unset, gone, or the main checkout."""
+    return not path or not os.path.isdir(path) or is_main_checkout(path, cwd)
 
 
-def retire_worktree(path, home, deleted, kept, main=None, worktrees_dir=None):
+def retire_worktree(path, home, deleted, kept):
     """Remove the worktree at path and, once it is gone, delete its harness branch.
     Returns 'absent' when there was no worktree, 'removed' when it went, 'kept' when it stayed.
     Only 'removed' touches the harness branch. A refusal to delete the branch goes to kept.
@@ -560,7 +569,7 @@ def retire_worktree(path, home, deleted, kept, main=None, worktrees_dir=None):
     A bf skill leaves its session files under .bf/, and they block a plain remove. Only that
     leftover justifies --force: any other change keeps the worktree for a person to look at.
     Ignored files never block a plain remove, so the status call does not list them."""
-    if nothing_to_remove(path, home, main):
+    if nothing_to_remove(path, home):
         return 'absent'
     git('worktree', 'unlock', path, cwd=home, check=False)
     lines = git('status', '--porcelain', cwd=path, check=False).stdout.splitlines()
@@ -568,7 +577,7 @@ def retire_worktree(path, home, deleted, kept, main=None, worktrees_dir=None):
     args = ['worktree', 'remove'] + (['--force'] if lines and only_leftovers else []) + [path]
     if git(*args, cwd=home, check=False).returncode != 0:
         return 'kept'
-    delete_harness_branch(path, home, deleted, kept, worktrees_dir)
+    delete_harness_branch(path, home, deleted, kept)
     return 'removed'
 
 
@@ -772,7 +781,7 @@ def approved_paths():
     return {os.path.realpath(l): l for l in lines}
 
 
-def prune_missing(items, kept, deleted, harness_kept, worktrees_dir):
+def prune_missing(items, kept, deleted, harness_kept):
     """Drop the registrations of approved worktrees whose directory is gone, then their harness branches.
     git worktree prune skips a locked entry and the harness locks its worktrees, so unlock first.
     Returns the items that are no longer registered. The others go to kept as remove_failed."""
@@ -785,12 +794,12 @@ def prune_missing(items, kept, deleted, harness_kept, worktrees_dir):
         if os.path.realpath(item['path']) in registered:
             kept.append({'path': item['path'], 'reason': 'remove_failed'})
         else:
-            delete_harness_branch(item['path'], ROOT, deleted, harness_kept, worktrees_dir)
+            delete_harness_branch(item['path'], ROOT, deleted, harness_kept)
             gone.append(item)
     return gone
 
 
-def apply_prune(items, approved, kept, main, worktrees_dir):
+def apply_prune(items, approved, kept):
     """Remove the removable items that are on the approved list, and send every other one to kept.
     Returns (items that went, harness_deleted, harness_kept)."""
     gone, deleted, harness_kept, missing = [], [], [], []
@@ -799,12 +808,12 @@ def apply_prune(items, approved, kept, main, worktrees_dir):
             kept.append({'path': item['path'], 'reason': 'not_approved'})
         elif item['missing']:
             missing.append(item)
-        elif retire_worktree(item['path'], ROOT, deleted, harness_kept, main, worktrees_dir) == 'kept':
+        elif retire_worktree(item['path'], ROOT, deleted, harness_kept) == 'kept':
             kept.append({'path': item['path'], 'reason': 'remove_failed'})
         else:
             gone.append(item)
     if missing:
-        gone += prune_missing(missing, kept, deleted, harness_kept, worktrees_dir)
+        gone += prune_missing(missing, kept, deleted, harness_kept)
     return gone, deleted, harness_kept
 
 
@@ -815,11 +824,10 @@ def cmd_prune_harness(args):
     here = os.path.realpath(os.getcwd())
     on_board = board_worktrees()
     main = main_checkout(ROOT)
-    worktrees_dir = os.path.realpath(os.path.join(main, '.claude', 'worktrees'))
     scanned, removable, kept = set(), [], []
     for entry in list_worktrees(ROOT):
         wt = entry['path']
-        branch = harness_branch(wt, ROOT, worktrees_dir)
+        branch = harness_branch(wt, ROOT)
         real = os.path.realpath(wt)
         if not branch or real == main or here == real or here.startswith(real + os.sep):
             continue
@@ -834,9 +842,9 @@ def cmd_prune_harness(args):
     removed, harness_deleted, harness_kept = [], [], []
     if apply:
         approved = approved_paths()
-        removable, harness_deleted, harness_kept = apply_prune(removable, approved, kept, main, worktrees_dir)
+        removable, harness_deleted, harness_kept = apply_prune(removable, approved, kept)
         removed = [item['path'] for item in removable]
-        kept += [{'path': orig, 'reason': 'missing'} for real, orig in approved.items() if real not in scanned]
+        kept += [{'path': orig, 'reason': 'not_harness'} for real, orig in approved.items() if real not in scanned]
     out = {'applied': apply, 'older_than_days': int(days) if days == int(days) else days,
            'removable': removable, 'removed': removed, 'kept': kept,
            'harness_deleted': harness_deleted, 'harness_kept': harness_kept}
