@@ -140,6 +140,7 @@ def read_output(root, state):
         'mode':            state['mode'],
         'phase':           state['phase'],
         'phase_status':    state['phase_status'],
+        'updated_at':      state.get('updated_at'),
         'parallel_audit':  state.get('parallel_audit', PARALLEL_AUDIT_DEFAULT),
         'auto_fix_style':  state.get('auto_fix_style', AUTO_FIX_STYLE_DEFAULT),
         'skip_plan_gates': state.get('skip_plan_gates', SKIP_PLAN_GATES_DEFAULT),

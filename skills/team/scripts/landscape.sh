@@ -20,7 +20,11 @@ sys.path.insert(0, os.environ['TEAM_SCRIPTS'])
 import team_git
 
 def run(cmd, cwd):
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    """Run a non-git command. Return (exit code, stdout), or (1, '') when it cannot run."""
+    try:
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    except OSError:
+        return 1, ''
     return r.returncode, r.stdout.strip()
 
 def as_json(text, default):
@@ -30,13 +34,13 @@ def as_json(text, default):
         return default
 
 def git_facts(path):
-    code, top = run(['git', 'rev-parse', '--show-toplevel'], path)
+    code, top = team_git.git(path, 'rev-parse', '--show-toplevel')
     if code != 0:
         return {'git': False}
     return {'git': True, 'root': top, 'remote': team_git.github_slug(top),
             'default_branch': team_git.default_branch(top),
-            'current_branch': run(['git', 'branch', '--show-current'], top)[1],
-            'dirty': bool(run(['git', 'status', '--porcelain', '--untracked-files=no'], top)[1])}
+            'current_branch': team_git.git(top, 'branch', '--show-current')[1],
+            'dirty': bool(team_git.git(top, 'status', '--porcelain', '--untracked-files=no')[1])}
 
 def openspec(root):
     d = os.path.join(root, 'openspec')
