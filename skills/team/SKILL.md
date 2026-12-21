@@ -246,7 +246,9 @@ comment on matching open issues. Then go to Report.
 ## Report
 
 When every DoD item holds, and after the retrospective and any issue, run `board.sh cleanup` as the
-last action before the report text. Then report to the user:
+last action before the report text. Then run `board.sh prune-harness`, a dry run that changes
+nothing. If it lists removable worktrees, show the list and ask the user one question before you run
+`board.sh prune-harness --apply`. Then report to the user:
 
 ```
 ── bf:team | Done ──────────────────────────────────────
@@ -271,6 +273,7 @@ Open: <decisions or risks the user should know, or "none">
 | Spawn fails with "no space for new pane" | Not an agent failure: lower the parallel cap and spawn the rest in smaller batches. |
 | Developer goes silent | Use the silent-agent watch from `plugin-main.md`. Re-spawn once with the same brief and "Continue from the commits on your task branch", or re-plan the task. |
 | Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
+| `board.sh prune-harness` lists worktrees under `.claude/worktrees/` from earlier runs or sessions | Show the removable list and ask one question before `board.sh prune-harness --apply`. Leave every entry in `kept` alone: it is recent, dirty, holds unique commits, or is on the board. |
 | `board.sh merge` reports `worktree_kept` | The worktree still has uncommitted files. Look at them before anything is discarded. `board.sh cleanup` retries the removal later. |
 | A question needs the user mid-run | Ask one question and keep the other developers working. Only the asking developer waits. |
 | The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Run the Retrospective, then report which DoD items hold and which do not, and why. Ask one question on how to go on. When the run later meets the DoD, run the Retrospective again (`retro.md` step 1). |

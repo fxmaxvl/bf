@@ -4,7 +4,7 @@ set -euo pipefail
 
 BOARD="$(cd "$(dirname "$0")" && pwd)/board.sh"
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+trap '[ -n "${KEEP:-}" ] || rm -rf "$tmp"' EXIT
 export GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.com
 export GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@example.com
 
@@ -158,6 +158,30 @@ rm "$wt5/stray.txt"
 out=$(bash "$BOARD" cleanup)
 check "cleanup removes it once the stray file is gone" "[w for w in d['removed'] if w.endswith('wt five')]" "$out"
 [ ! -d "$wt5" ] || { echo "FAIL: kept worktree not removed on retry"; exit 1; }
+
+# The harness puts a worktree under .claude/worktrees/agent-<x> on branch worktree-agent-<x>. A merge that removes
+# the worktree deletes that branch too. A worktree it keeps keeps its branch.
+printf '.claude/\n' >> "$(git rev-parse --git-common-dir)/info/exclude"
+for n in 6 7; do
+  bash "$BOARD" add "t$n" --title "Harness $n" --mode micro >/dev/null
+  bash "$BOARD" branch "t$n" >/dev/null
+  hw="$repo/.claude/worktrees/agent-h$n"
+  git worktree add -q --lock -b "worktree-agent-h$n" "$hw" feat/add-login
+  git -C "$hw" checkout -q "team/add-login/t$n"
+  printf 'h%s\n' "$n" > "$hw/h$n.txt" && git -C "$hw" add "h$n.txt" && git -C "$hw" commit -qm "t$n"
+done
+out=$(bash "$BOARD" merge t6)
+check "merge deletes the harness branch" "d['merged'] and d['harness_deleted']==['worktree-agent-h6'] and d['harness_kept']==[]" "$out"
+[ ! -d "$repo/.claude/worktrees/agent-h6" ] || { echo "FAIL: harness worktree left behind"; exit 1; }
+! git rev-parse --verify --quiet refs/heads/worktree-agent-h6 >/dev/null || { echo "FAIL: harness branch left behind"; exit 1; }
+printf 'stray\n' > "$repo/.claude/worktrees/agent-h7/stray.txt"
+out=$(bash "$BOARD" merge t7)
+check "a kept worktree keeps its harness branch" "d['merged'] and d['worktree_kept'] and d['harness_deleted']==[] and d['harness_kept']==[]" "$out"
+git rev-parse --verify --quiet refs/heads/worktree-agent-h7 >/dev/null || { echo "FAIL: kept worktree lost its harness branch"; exit 1; }
+rm "$repo/.claude/worktrees/agent-h7/stray.txt"
+out=$(bash "$BOARD" cleanup)
+check "cleanup deletes the harness branch" "d['harness_deleted']==['worktree-agent-h7'] and d['harness_kept']==[]" "$out"
+! git rev-parse --verify --quiet refs/heads/worktree-agent-h7 >/dev/null || { echo "FAIL: cleanup left the harness branch"; exit 1; }
 
 other="$tmp/other repo"
 mkdir -p "$other" && ( cd "$other" && git init -q -b main && printf 'o\n' > o.txt && git add . && git commit -qm init )
@@ -371,6 +395,72 @@ json.dump(b, open(bp, 'w'))
 PY
 out=$(cd "$ev" && bash "$BOARD" status)
 check "status copes with a task that has no agent" "d['tasks'][0]['agent']==''" "$out"
+pass=$((pass + 1))
+
+# prune-harness: stale harness worktrees. Every rule keeps a worktree that fails it.
+backdate() {  # backdate <path>... : set the mtime of each path and everything under it to ten days ago
+  python3 - "$@" <<'PY'
+import os, sys, time
+old = time.time() - 10 * 86400
+for top in sys.argv[1:]:
+    for d, dirs, names in os.walk(top):
+        for n in dirs + names + ['']:
+            f = os.path.join(d, n) if n else d
+            try:
+                os.utime(f, (old, old), follow_symlinks=False)
+            except OSError:
+                pass
+PY
+}
+ph="$tmp/prune"
+mkdir -p "$ph" && ( cd "$ph" && git init -q -b main && printf 'x\n' > x.txt && git add . && git commit -qm init )
+printf '.claude/\n' >> "$ph/.git/info/exclude"
+(cd "$ph" && bash "$BOARD" init --slug ph < /dev/null >/dev/null)
+(cd "$ph" && bash "$BOARD" add b1 --title "On the board" --mode micro >/dev/null)
+for n in ok dirty uniq board new; do
+  git -C "$ph" worktree add -q --lock -b "worktree-agent-$n" "$ph/.claude/worktrees/agent-$n" HEAD
+done
+printf 'stray\n' > "$ph/.claude/worktrees/agent-dirty/stray.txt"
+printf 'u\n' > "$ph/.claude/worktrees/agent-uniq/u.txt"
+git -C "$ph/.claude/worktrees/agent-uniq" add u.txt && git -C "$ph/.claude/worktrees/agent-uniq" commit -qm unique
+(cd "$ph" && bash "$BOARD" set b1 "worktree=$ph/.claude/worktrees/agent-board" >/dev/null)
+for n in ok dirty uniq board; do
+  backdate "$ph/.claude/worktrees/agent-$n" "$ph/.git/worktrees/agent-$n"
+done
+plog="$ph/.bf/team/ph/events.jsonl"
+lines_before=$(wc -l < "$plog")
+out=$(cd "$ph" && bash "$BOARD" prune-harness)
+check "prune-harness dry run lists only the merged clean old worktree" "d['applied'] is False and d['older_than_days']==1 and [r['branch'] for r in d['removable']]==['worktree-agent-ok'] and {k['path'].rsplit('-',1)[1]:k['reason'] for k in d['kept']}=={'dirty':'dirty','uniq':'unique_commits','board':'on_board','new':'recent'} and d['removed']==[] and d['harness_deleted']==[]" "$out"
+for n in ok dirty uniq board new; do
+  [ -d "$ph/.claude/worktrees/agent-$n" ] || { echo "FAIL: dry run removed agent-$n"; exit 1; }
+done
+[ "$(wc -l < "$plog")" = "$lines_before" ] || { echo "FAIL: dry run wrote an event"; exit 1; }
+out=$(cd "$ph" && bash "$BOARD" prune-harness --older-than 30)
+check "a longer age keeps every worktree as recent" "d['removable']==[] and d['older_than_days']==30 and len(d['kept'])==5 and {k['reason'] for k in d['kept']}=={'recent'}" "$out"
+out=$(cd "$ph" && bash "$BOARD" prune-harness --older-than abc || true)
+check "a bad age is refused" "d['error']=='bad_args'" "$out"
+out=$(cd "$ph" && bash "$BOARD" prune-harness --older-than -1 || true)
+check "a negative age is refused" "d['error']=='bad_args'" "$out"
+out=$(cd "$ph" && bash "$BOARD" prune-harness --apply)
+check "prune-harness --apply removes it and its branch" "d['applied'] and len(d['removed'])==1 and d['removed'][0].endswith('agent-ok') and d['harness_deleted']==['worktree-agent-ok'] and d['harness_kept']==[] and len(d['kept'])==4" "$out"
+[ ! -d "$ph/.claude/worktrees/agent-ok" ] || { echo "FAIL: --apply left the worktree"; exit 1; }
+! git -C "$ph" rev-parse --verify --quiet refs/heads/worktree-agent-ok >/dev/null || { echo "FAIL: --apply left the branch"; exit 1; }
+for n in dirty uniq board new; do
+  [ -d "$ph/.claude/worktrees/agent-$n" ] || { echo "FAIL: --apply removed agent-$n"; exit 1; }
+  git -C "$ph" rev-parse --verify --quiet "refs/heads/worktree-agent-$n" >/dev/null || { echo "FAIL: --apply deleted the branch of agent-$n"; exit 1; }
+done
+[ "$(($(wc -l < "$plog")))" = "$((lines_before + 1))" ] || { echo "FAIL: --apply did not log one event"; exit 1; }
+out=$(tail -n 1 "$plog" | python3 -c "import json,sys;print(json.dumps(json.load(sys.stdin)))")
+check "prune-harness logs its result" "d['cmd']=='prune-harness' and d['id'] is None and d['changes'] is None and d['result']['harness_deleted']==['worktree-agent-ok']" "$out"
+
+# With no run, prune-harness still works and writes no event file.
+np="$tmp/prune-norun"
+mkdir -p "$np" && ( cd "$np" && git init -q -b main && printf 'x\n' > x.txt && git add . && git commit -qm init )
+git -C "$np" worktree add -q --lock -b worktree-agent-ok "$np/.claude/worktrees/agent-ok" HEAD
+backdate "$np/.claude/worktrees/agent-ok" "$np/.git/worktrees/agent-ok"
+out=$(cd "$np" && bash "$BOARD" prune-harness --apply)
+check "prune-harness works without a run" "d['applied'] and d['harness_deleted']==['worktree-agent-ok'] and len(d['removed'])==1" "$out"
+[ ! -e "$np/.bf" ] || { echo "FAIL: prune-harness with no run wrote under .bf"; exit 1; }
 pass=$((pass + 1))
 
 echo "board-smoke: $pass passed"
