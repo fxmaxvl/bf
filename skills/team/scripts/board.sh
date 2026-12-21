@@ -26,10 +26,8 @@
 #                                               # task status to done. When it removed the worktree and the worktree
 #                                               # was a harness one (see prune-harness), it also deletes the harness
 #                                               # branch worktree-agent-<x> with branch -d. A worktree it keeps is
-#                                               # recorded for cleanup. The
-#                                               # worktree is the recorded one (set worktree=), else the one that
-#                                               # has the branch. A worktree it keeps loses its
-#                                               # harness lock.
+#                                               # recorded for cleanup and loses its harness lock. The worktree is the
+#                                               # recorded one (set worktree=), else the one that has the branch.
 #   board.sh status
 #   board.sh cleanup                            # removes the worktrees of done and dropped tasks (never the main
 #                                               # checkout) and deletes their merged task branches. Once every task is
@@ -698,7 +696,8 @@ def cmd_prune_harness(args):
         if reason:
             kept.append({'path': wt, 'reason': reason})
         else:
-            removable.append({'path': wt, 'branch': branch})
+            exists = git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, cwd=ROOT, check=False)
+            removable.append({'path': wt, 'branch': branch if exists.returncode == 0 else ''})
     removed, harness_deleted, harness_kept = [], [], []
     if apply:
         for item in removable:

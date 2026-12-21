@@ -245,10 +245,10 @@ comment on matching open issues. Then go to Report.
 
 ## Report
 
-When every DoD item holds, and after the retrospective and any issue, run `board.sh cleanup` as the
-last action before the report text. Then run `board.sh prune-harness`, a dry run that changes
-nothing. If it lists removable worktrees, show the list and ask the user one question before you run
-`board.sh prune-harness --apply`. Then report to the user:
+When every DoD item holds, and after the retrospective and any issue, run `board.sh cleanup` and
+then `board.sh prune-harness` as the last actions before the report text. The second is a dry run
+that changes nothing. If it lists removable worktrees, show the list and ask the user one question
+before you run `board.sh prune-harness --apply`. Then report to the user:
 
 ```
 ── bf:team | Done ──────────────────────────────────────

@@ -4,7 +4,7 @@ set -euo pipefail
 
 BOARD="$(cd "$(dirname "$0")" && pwd)/board.sh"
 tmp=$(mktemp -d)
-trap '[ -n "${KEEP:-}" ] || rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp"' EXIT
 export GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.com
 export GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@example.com
 
@@ -452,6 +452,23 @@ done
 [ "$(($(wc -l < "$plog")))" = "$((lines_before + 1))" ] || { echo "FAIL: --apply did not log one event"; exit 1; }
 out=$(tail -n 1 "$plog" | python3 -c "import json,sys;print(json.dumps(json.load(sys.stdin)))")
 check "prune-harness logs its result" "d['cmd']=='prune-harness' and d['id'] is None and d['changes'] is None and d['result']['harness_deleted']==['worktree-agent-ok']" "$out"
+
+# Other harness branches do not vouch for a commit. Two old worktrees on one unique commit stay.
+# A recent file under .bf/ counts as activity.
+pk="$tmp/prune-keep"
+mkdir -p "$pk" && ( cd "$pk" && git init -q -b main && printf 'x\n' > x.txt && git add . && git commit -qm init )
+git -C "$pk" worktree add -q --lock -b worktree-agent-one "$pk/.claude/worktrees/agent-one" HEAD
+printf 'u\n' > "$pk/.claude/worktrees/agent-one/u.txt"
+git -C "$pk/.claude/worktrees/agent-one" add u.txt && git -C "$pk/.claude/worktrees/agent-one" commit -qm unique
+git -C "$pk" worktree add -q --lock -b worktree-agent-two "$pk/.claude/worktrees/agent-two" worktree-agent-one
+git -C "$pk" worktree add -q --lock -b worktree-agent-live "$pk/.claude/worktrees/agent-live" main
+mkdir "$pk/.claude/worktrees/agent-live/.bf"
+printf 'busy\n' > "$pk/.claude/worktrees/agent-live/.bf/log.txt"
+backdate "$pk/.claude/worktrees/agent-one" "$pk/.git/worktrees/agent-one" "$pk/.claude/worktrees/agent-two" \
+  "$pk/.git/worktrees/agent-two" "$pk/.claude/worktrees/agent-live" "$pk/.git/worktrees/agent-live"
+python3 -c "import os,sys; os.utime(sys.argv[1], None)" "$pk/.claude/worktrees/agent-live/.bf/log.txt"
+out=$(cd "$pk" && bash "$BOARD" prune-harness)
+check "two worktrees on one unique commit are both kept, and a recent .bf file keeps a worktree" "d['removable']==[] and {k['path'].rsplit('-',1)[1]:k['reason'] for k in d['kept']}=={'one':'unique_commits','two':'unique_commits','live':'recent'}" "$out"
 
 # With no run, prune-harness still works and writes no event file.
 np="$tmp/prune-norun"
