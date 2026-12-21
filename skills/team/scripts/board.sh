@@ -115,18 +115,21 @@ def paths(slug):
             'reports_dir': os.path.join(run, 'reports')}
 
 
-def current_slug():
+def find_run():
+    """(paths, board) of the current run, or None when no run exists."""
     if not os.path.exists(CURRENT):
-        fail('no_run', 'run board.sh init first')
-    return open(CURRENT).read().strip()
+        return None
+    p = paths(open(CURRENT).read().strip())
+    if not os.path.exists(p['board']):
+        return None
+    return p, json.load(open(p['board']))
 
 
 def load():
-    slug = current_slug()
-    p = paths(slug)
-    if not os.path.exists(p['board']):
-        fail('no_run', p['board'])
-    return p, json.load(open(p['board']))
+    run = find_run()
+    if run is None:
+        fail('no_run', 'run board.sh init first')
+    return run
 
 
 def save(p, board):
@@ -429,11 +432,24 @@ def is_leftover(line):
     return path == '.bf' or path.startswith('.bf/')
 
 
+def list_worktrees(repo):
+    """The entries of git worktree list --porcelain, as dicts with path, head and branch."""
+    out = git('worktree', 'list', '--porcelain', cwd=repo, check=False).stdout
+    entries = []
+    for line in out.splitlines():
+        if line.startswith('worktree '):
+            entries.append({'path': line[len('worktree '):], 'head': '', 'branch': ''})
+        elif entries and line.startswith('HEAD '):
+            entries[-1]['head'] = line[len('HEAD '):]
+        elif entries and line.startswith('branch '):
+            entries[-1]['branch'] = line[len('branch '):]
+    return entries
+
+
 def main_checkout(repo):
     """Real path of the main checkout of the repo that holds the directory repo."""
-    out = git('worktree', 'list', '--porcelain', cwd=repo, check=False).stdout
-    first = out.splitlines()[0][len('worktree '):] if out.startswith('worktree ') else repo
-    return os.path.realpath(first)
+    entries = list_worktrees(repo)
+    return os.path.realpath(entries[0]['path'] if entries else repo)
 
 
 def is_main_checkout(path, repo):
@@ -469,13 +485,9 @@ def delete_harness_branch(path, home, deleted, kept):
 
 def worktree_of(branch, cwd):
     """The worktree that has the branch checked out, or '' when none has."""
-    out = git('worktree', 'list', '--porcelain', cwd=cwd, check=False).stdout
-    path = ''
-    for line in out.splitlines():
-        if line.startswith('worktree '):
-            path = line[len('worktree '):]
-        elif line == 'branch refs/heads/' + branch and not is_main_checkout(path, cwd):
-            return path
+    for entry in list_worktrees(cwd):
+        if entry['branch'] == 'refs/heads/' + branch and not is_main_checkout(entry['path'], cwd):
+            return entry['path']
     return ''
 
 
@@ -499,6 +511,18 @@ def remove_worktree(path, cwd=None):
     return git(*args, cwd=cwd, check=False).returncode == 0
 
 
+def retire_worktree(path, home, deleted, kept):
+    """Remove the worktree at path and, once it is gone, delete its harness branch.
+    Returns 'absent' when there was no worktree, 'removed' when it went, 'kept' when it stayed.
+    Only 'removed' touches the harness branch. A refusal to delete the branch goes to kept."""
+    if nothing_to_remove(path, home):
+        return 'absent'
+    if not remove_worktree(path, home):
+        return 'kept'
+    delete_harness_branch(path, home, deleted, kept)
+    return 'removed'
+
+
 def cmd_merge(args):
     if not args:
         fail('bad_args', 'merge <id>')
@@ -519,14 +543,11 @@ def cmd_merge(args):
         return
     head = git('rev-parse', 'HEAD', cwd=home).stdout.strip()
     wt = t['worktree'] or worktree_of(t['branch'], home)
-    to_remove = not nothing_to_remove(wt, home)
-    kept = '' if remove_worktree(wt, home) else wt
-    t['worktree'] = wt  # a kept worktree stays on the board, so cleanup retries it
     harness_deleted, harness_kept = [], []
+    kept = wt if retire_worktree(wt, home, harness_deleted, harness_kept) == 'kept' else ''
+    t['worktree'] = wt  # a kept worktree stays on the board, so cleanup retries it
     if not kept:
         git('branch', '-d', t['branch'], cwd=home, check=False)
-        if to_remove:
-            delete_harness_branch(wt, home, harness_deleted, harness_kept)
     old_status, t['status'] = t['status'], 'done'
     save(p, board)
     out = {'merged': True, 'repo': t.get('repo', ''), 'commit': head, 'worktree_kept': kept,
@@ -556,9 +577,9 @@ def cmd_cleanup(args):
         home = cleanup_home(board, t)
         if nothing_to_remove(t['worktree'], home):
             continue  # reported neither removed nor kept
-        if t['status'] in ('done', 'dropped') and remove_worktree(t['worktree'], home):
+        if t['status'] in ('done', 'dropped') and \
+                retire_worktree(t['worktree'], home, harness_deleted, harness_kept) == 'removed':
             removed.append(t['worktree'])
-            delete_harness_branch(t['worktree'], home, harness_deleted, harness_kept)
         else:
             kept.append(t['worktree'])
     for t in board['tasks']:
@@ -583,29 +604,13 @@ def cmd_cleanup(args):
 def board_worktrees():
     """Real paths of the worktrees the current board records, empty when no run exists.
     Not load(): it fails without a run, and prune-harness works without one."""
-    if not os.path.exists(CURRENT):
+    run = find_run()
+    if run is None:
         return set()
-    p = paths(open(CURRENT).read().strip())
-    if not os.path.exists(p['board']):
-        return set()
-    board = json.load(open(p['board']))
+    board = run[1]
     recorded = [t.get('worktree', '') for t in board['tasks']]
     recorded += [r.get('worktree', '') for r in board.get('repos', {}).values()]
     return {os.path.realpath(w) for w in recorded if w}
-
-
-def list_worktrees(repo):
-    """The entries of git worktree list --porcelain, as dicts with path, head and branch."""
-    out = git('worktree', 'list', '--porcelain', cwd=repo, check=False).stdout
-    entries = []
-    for line in out.splitlines():
-        if line.startswith('worktree '):
-            entries.append({'path': line[len('worktree '):], 'head': '', 'branch': ''})
-        elif entries and line.startswith('HEAD '):
-            entries[-1]['head'] = line[len('HEAD '):]
-        elif entries and line.startswith('branch '):
-            entries[-1]['branch'] = line[len('branch '):]
-    return entries
 
 
 def newest_mtime(wt):
@@ -697,18 +702,16 @@ def cmd_prune_harness(args):
     removed, harness_deleted, harness_kept = [], [], []
     if apply:
         for item in removable:
-            if remove_worktree(item['path'], ROOT):
+            if retire_worktree(item['path'], ROOT, harness_deleted, harness_kept) != 'kept':
                 removed.append(item['path'])
-                delete_harness_branch(item['path'], ROOT, harness_deleted, harness_kept)
             else:
                 kept.append({'path': item['path'], 'reason': 'remove_failed'})
     out = {'applied': apply, 'older_than_days': int(days) if days == int(days) else days,
            'removable': removable, 'removed': removed, 'kept': kept,
            'harness_deleted': harness_deleted, 'harness_kept': harness_kept}
-    if apply and os.path.exists(CURRENT):
-        p = paths(open(CURRENT).read().strip())
-        if os.path.exists(p['board']):
-            log_event(p, 'prune-harness', result=out)
+    run = find_run()
+    if apply and run:
+        log_event(run[0], 'prune-harness', result=out)
     emit(out)
 
 
