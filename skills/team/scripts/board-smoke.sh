@@ -414,13 +414,14 @@ PY
 }
 ph="$tmp/prune"
 mkdir -p "$ph" && ( cd "$ph" && git init -q -b main && printf 'x\n' > x.txt && git add . && git commit -qm init )
-printf '.claude/\n' >> "$ph/.git/info/exclude"
+printf '.claude/\n*.cache\n' >> "$ph/.git/info/exclude"
 (cd "$ph" && bash "$BOARD" init --slug ph < /dev/null >/dev/null)
 (cd "$ph" && bash "$BOARD" add b1 --title "On the board" --mode micro >/dev/null)
 for n in ok dirty uniq board new; do
   git -C "$ph" worktree add -q --lock -b "worktree-agent-$n" "$ph/.claude/worktrees/agent-$n" HEAD
 done
 printf 'stray\n' > "$ph/.claude/worktrees/agent-dirty/stray.txt"
+printf 'junk\n' > "$ph/.claude/worktrees/agent-ok/build.cache"
 printf 'u\n' > "$ph/.claude/worktrees/agent-uniq/u.txt"
 git -C "$ph/.claude/worktrees/agent-uniq" add u.txt && git -C "$ph/.claude/worktrees/agent-uniq" commit -qm unique
 (cd "$ph" && bash "$BOARD" set b1 "worktree=$ph/.claude/worktrees/agent-board" >/dev/null)
@@ -430,7 +431,7 @@ done
 plog="$ph/.bf/team/ph/events.jsonl"
 lines_before=$(wc -l < "$plog")
 out=$(cd "$ph" && bash "$BOARD" prune-harness)
-check "prune-harness dry run lists only the merged clean old worktree" "d['applied'] is False and d['older_than_days']==1 and [r['branch'] for r in d['removable']]==['worktree-agent-ok'] and {k['path'].rsplit('-',1)[1]:k['reason'] for k in d['kept']}=={'dirty':'dirty','uniq':'unique_commits','board':'on_board','new':'recent'} and d['removed']==[] and d['harness_deleted']==[]" "$out"
+check "prune-harness dry run lists only the merged clean old worktree" "d['applied'] is False and d['older_than_days']==1 and [r['branch'] for r in d['removable']]==['worktree-agent-ok'] and d['removable'][0]['ignored']==['build.cache'] and d['removable'][0]['ignored_count']==1 and {k['path'].rsplit('-',1)[1]:k['reason'] for k in d['kept']}=={'dirty':'dirty','uniq':'unique_commits','board':'on_board','new':'recent'} and d['removed']==[] and d['harness_deleted']==[]" "$out"
 for n in ok dirty uniq board new; do
   [ -d "$ph/.claude/worktrees/agent-$n" ] || { echo "FAIL: dry run removed agent-$n"; exit 1; }
 done
@@ -476,7 +477,7 @@ mkdir -p "$np" && ( cd "$np" && git init -q -b main && printf 'x\n' > x.txt && g
 git -C "$np" worktree add -q --lock -b worktree-agent-ok "$np/.claude/worktrees/agent-ok" HEAD
 backdate "$np/.claude/worktrees/agent-ok" "$np/.git/worktrees/agent-ok"
 out=$(cd "$np" && bash "$BOARD" prune-harness --apply)
-check "prune-harness works without a run" "d['applied'] and d['harness_deleted']==['worktree-agent-ok'] and len(d['removed'])==1" "$out"
+check "prune-harness works without a run" "d['applied'] and d['removable'][0]['ignored']==[] and d['removable'][0]['ignored_count']==0 and d['harness_deleted']==['worktree-agent-ok'] and len(d['removed'])==1" "$out"
 [ ! -e "$np/.bf" ] || { echo "FAIL: prune-harness with no run wrote under .bf"; exit 1; }
 pass=$((pass + 1))
 

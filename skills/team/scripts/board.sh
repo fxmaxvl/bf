@@ -44,6 +44,9 @@
 #                                               # .bf/, has a HEAD that a branch other than worktree-agent-* or a
 #                                               # remote branch contains, and is not recorded on the current
 #                                               # board. Never the main checkout or the worktree it runs in.
+#                                               # Ignored files do not block removal. Each removable entry lists
+#                                               # them, which a remove deletes, as ignored (at most 20 paths,
+#                                               # sorted, none under .bf/) and ignored_count (the full number).
 #                                               # --apply removes those and deletes their harness branches with
 #                                               # branch -d. It works without a run.
 # Event log: every command that changes state appends one JSON line to <run_dir>/events.jsonl, after it
@@ -654,29 +657,43 @@ def prune_args(args):
     return apply, days
 
 
+def status_paths(out):
+    """(code, path) for each entry of git status --porcelain -z output. A rename or copy entry
+    is followed by its source path, which is skipped."""
+    fields = out.split('\0')
+    entries, i = [], 0
+    while i < len(fields) and fields[i]:
+        entries.append((fields[i][:2], fields[i][3:]))
+        i += 2 if fields[i][0] in 'RC' else 1
+    return entries
+
+
 def prune_verdict(entry, days, on_board):
-    """The reason to keep a harness worktree, or '' when it can go. The age check runs first,
-    before any git command touches the worktree, so a live one is not disturbed."""
+    """(reason, ignored). The reason to keep a harness worktree, or '' when it can go. ignored is
+    the sorted list of the ignored paths outside .bf/ that a remove would delete. The age check runs
+    first, before any git command touches the worktree, so a live one is not disturbed."""
     wt = entry['path']
     if not os.path.isdir(wt):
-        return 'missing'
+        return 'missing', []
     newest = newest_mtime(wt)
     if newest is None or time.time() - newest < days * 86400:
-        return 'recent'
+        return 'recent', []
     # --no-optional-locks: a plain status can rewrite the index, and a dry run must change nothing.
-    st = git('--no-optional-locks', 'status', '--porcelain', cwd=wt, check=False)
-    if st.returncode != 0 or not all(is_leftover(l) for l in st.stdout.splitlines()):
-        return 'dirty'
+    st = git('--no-optional-locks', 'status', '--porcelain', '-z', '--ignored=matching', cwd=wt, check=False)
+    entries = status_paths(st.stdout) if st.returncode == 0 else []
+    if st.returncode != 0 or not all(is_leftover('   ' + p) for c, p in entries if c != '!!'):
+        return 'dirty', []
+    ignored = sorted(p for c, p in entries if c == '!!' and not is_leftover('   ' + p))
     # Other harness branches do not vouch for the commit: two stale worktrees on one unique commit
     # would keep each other's work alive and then lose it together.
     refs = git('for-each-ref', '--contains', entry['head'], '--format=%(refname)', 'refs/heads', 'refs/remotes',
                cwd=ROOT, check=False)
     if not entry['head'] or refs.returncode != 0 or \
             not [r for r in refs.stdout.split() if not r.startswith('refs/heads/worktree-agent-')]:
-        return 'unique_commits'
+        return 'unique_commits', []
     if os.path.realpath(wt) in on_board:
-        return 'on_board'
-    return ''
+        return 'on_board', []
+    return '', ignored
 
 
 def cmd_prune_harness(args):
@@ -692,12 +709,13 @@ def cmd_prune_harness(args):
         real = os.path.realpath(wt)
         if not branch or is_main_checkout(wt, ROOT) or here == real or here.startswith(real + os.sep):
             continue
-        reason = prune_verdict(entry, days, on_board)
+        reason, ignored = prune_verdict(entry, days, on_board)
         if reason:
             kept.append({'path': wt, 'reason': reason})
         else:
             exists = git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, cwd=ROOT, check=False)
-            removable.append({'path': wt, 'branch': branch if exists.returncode == 0 else ''})
+            removable.append({'path': wt, 'branch': branch if exists.returncode == 0 else '',
+                              'ignored': ignored[:20], 'ignored_count': len(ignored)})
     removed, harness_deleted, harness_kept = [], [], []
     if apply:
         for item in removable:
