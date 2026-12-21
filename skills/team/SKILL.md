@@ -158,14 +158,18 @@ Loop until `board.sh ready` returns no ready task and nothing is running.
    A research task has no branch.
 2. Fill `${CLAUDE_PLUGIN_ROOT}/skills/team/references/dev-brief.md` for the task, with the mode as
    its skill. Pass only what the task needs, and leave the rest of the feature out.
-3. Spawn one agent per task, all of a batch in one message: name the `agent` value that `board.sh add`
-   printed for the task, the task's model, and the filled brief as the prompt. Add `isolation: "worktree"`
-   for a code task. The harness gives the developer its own worktree, and the agents its skill spawns
-   inherit it. Spawns are asynchronous, and each developer reports through `SendMessage`.
+3. Spawn one agent per task, all of a batch in one message: name the `agent` value that
+   `board.sh add` printed for the task, the task's model, and the filled brief as the prompt. Add
+   `isolation: "worktree"` for a code task. The harness gives the developer its own worktree, and the
+   agents its skill spawns inherit it. Spawns are asynchronous. A developer reports by `SendMessage`
+   or by its hand-back when it ends its turn, and both are normal.
 4. `board.sh set <id> status=in_progress assignee=<agent name>`.
 
 Start the silent-agent watch from **Parallel Fan-Out** in `plugin-main.md` for each batch. A
 developer that answers with a status is alive, because tasks can take a long time.
+Before the lead messages a quiet developer, it reads `board.sh status` and names the phase in its
+question. This is a hint only. The file can lag the real phase, so liveness stays the report or the
+answer.
 
 **Questions.** The brief pre-answers the routine gates (branch, finalize as `commit only`). Every
 other gate of the developer's skill comes to you as a `QUESTION`, including its plan approval. For a
@@ -176,8 +180,8 @@ when the answer would change the DoD or the agreed scope. That is one question, 
 their answer. Reply to the developer with the answer and the reason. When the answer matters to other
 tasks, add it under `## Decisions` in `brief` and to the briefs you have not sent yet.
 
-**Review.** `DONE <id>` arrives as a message, or as the agent's hand-back when it ends its turn.
-Isolated developers sometimes cannot load `SendMessage`. Either way, run
+**Review.** `DONE <id>` arrives by `SendMessage` or as the agent's hand-back when it ends its turn,
+and both are normal. Isolated developers sometimes cannot load `SendMessage`. Either way, run
 `board.sh set <id> status=review`, then review the work yourself. Do not delegate the review.
 1. Save the report from the `DONE` message to `<reports_dir>/<id>.md`. The lead saves it because the
    report arrives as a message. For a code task, record its worktree:

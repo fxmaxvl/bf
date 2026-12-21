@@ -10,7 +10,7 @@ export GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@example.com
 
 pass=0
 check() {
-  if python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if ($2) else 1)" <<<"$3"; then
+  if python3 -c "import json,os,sys; d=json.load(sys.stdin); sys.exit(0 if ($2) else 1)" <<<"$3"; then
     pass=$((pass + 1))
   else
     echo "FAIL: $1"; echo "  got: $3"; exit 1
@@ -395,6 +395,37 @@ json.dump(b, open(bp, 'w'))
 PY
 out=$(cd "$ev" && bash "$BOARD" status)
 check "status copes with a task that has no agent" "d['tasks'][0]['agent']==''" "$out"
+pass=$((pass + 1))
+
+# status shows the live worktree and build-state phase of a running task, and nothing for the others.
+lv="$tmp/live"
+mkdir -p "$lv" && ( cd "$lv" && git init -q -b main && printf 'x\n' > x.txt && git add . && git commit -qm init )
+(cd "$lv" && bash "$BOARD" init --slug live < /dev/null >/dev/null)
+for n in 1 2 3 4; do (cd "$lv" && bash "$BOARD" add "t$n" --title "T$n" --mode micro >/dev/null); done
+(cd "$lv" && bash "$BOARD" set t1 status=in_progress >/dev/null && bash "$BOARD" branch t1 >/dev/null \
+  && bash "$BOARD" set t2 status=rework >/dev/null && bash "$BOARD" branch t2 >/dev/null \
+  && bash "$BOARD" set t3 status=review >/dev/null)
+git -C "$lv" worktree add -q "$tmp/live-wt1" team/live/t1
+git -C "$lv" worktree add -q "$tmp/live-wt2" team/live/t2
+mkdir -p "$tmp/live-wt1/.bf/sessions"
+printf '{"phase":"execute","phase_status":"in_progress","updated_at":"2026-01-02T03:04:05+00:00"}\n' \
+  > "$tmp/live-wt1/.bf/sessions/build-state.json"
+live_log="$lv/.bf/team/live/events.jsonl"
+out=$(cd "$lv" && bash "$BOARD" status)
+check "in_progress task shows the phase from its worktree" "[t for t in d['tasks'] if t['id']=='t1'][0]['phase']=='execute' and [t for t in d['tasks'] if t['id']=='t1'][0]['phase_status']=='in_progress' and [t for t in d['tasks'] if t['id']=='t1'][0]['updated_at'].startswith('2026-01-02') and os.path.realpath([t for t in d['tasks'] if t['id']=='t1'][0]['live_worktree'])==os.path.realpath('$tmp/live-wt1')" "$out"
+check "a worktree without build-state.json gives empty strings" "{k:v for k,v in [t for t in d['tasks'] if t['id']=='t2'][0].items() if k in ('phase','phase_status','updated_at')}=={'phase':'','phase_status':'','updated_at':''} and os.path.realpath([t for t in d['tasks'] if t['id']=='t2'][0]['live_worktree'])==os.path.realpath('$tmp/live-wt2')" "$out"
+check "a running task with no branch has empty live fields" "[t for t in d['tasks'] if t['id']=='t3'][0]['live_worktree']=='' and [t for t in d['tasks'] if t['id']=='t3'][0]['phase']==''" "$out"
+check "a todo task has no live fields" "not {'live_worktree','phase','phase_status','updated_at'} & set([t for t in d['tasks'] if t['id']=='t4'][0])" "$out"
+(cd "$lv" && bash "$BOARD" add t5 --title "T5" --mode micro >/dev/null && bash "$BOARD" set t5 status=in_progress >/dev/null && bash "$BOARD" branch t5 >/dev/null)
+mkdir -p "$lv/.bf/sessions"
+printf '{"phase":"execute","phase_status":"in_progress","updated_at":"2026-01-02T03:04:05+00:00"}\n' > "$lv/.bf/sessions/build-state.json"
+live_lines=$(wc -l < "$live_log")
+out=$(cd "$lv" && bash "$BOARD" status)
+check "a running task with a branch and no worktree has empty live fields" "[t for t in d['tasks'] if t['id']=='t5'][0]['live_worktree']=='' and [t for t in d['tasks'] if t['id']=='t5'][0]['phase']==''" "$out"
+printf 'not json' > "$tmp/live-wt1/.bf/sessions/build-state.json"
+out=$(cd "$lv" && bash "$BOARD" status)
+check "an unreadable build-state.json gives empty strings" "[t for t in d['tasks'] if t['id']=='t1'][0]['phase']=='' and [t for t in d['tasks'] if t['id']=='t1'][0]['live_worktree']!=''" "$out"
+[ "$(wc -l < "$live_log")" = "$live_lines" ] || { echo "FAIL: status wrote an event"; exit 1; }
 pass=$((pass + 1))
 
 # prune-harness: stale harness worktrees. Every rule keeps a worktree that fails it.

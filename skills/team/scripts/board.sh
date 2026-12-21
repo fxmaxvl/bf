@@ -28,7 +28,16 @@
 #                                               # branch worktree-agent-<x> with branch -d. A worktree it keeps is
 #                                               # recorded for cleanup and loses its harness lock. The worktree is the
 #                                               # recorded one (set worktree=), else the one that has the branch.
-#   board.sh status
+#   board.sh status                             # read-only, writes no event. A task in_progress, review or rework also
+#                                               # gets live_worktree (the worktree that has its branch checked out, ''
+#                                               # when none) and phase, phase_status, updated_at from
+#                                               # <live_worktree>/.bf/sessions/build-state.json. Each is '' when the
+#                                               # worktree or file is missing or unreadable. A hint only: the file can
+#                                               # lag the real phase, so it never proves a developer is alive.
+#                                               # skills/feature/scripts/state-ops.sh writes that file. board.sh reads
+#                                               # its phase, phase_status and updated_at keys.
+#                                               # A task with a repo shows empty live fields, because its developer's
+#                                               # build-state.json is not in a worktree that has the task branch.
 #   board.sh cleanup                            # removes the worktrees of done and dropped tasks (never the main
 #                                               # checkout) and deletes their merged task branches. Once every task is
 #                                               # finished it also removes the lead worktrees of the other repos. It runs
@@ -80,6 +89,7 @@ from team_git import default_branch, github_remote
 MODES = ('micro', 'quick', 'bug-fix', 'research', 'poc')
 KINDS = ('feature', 'poc')
 STATUSES = ('todo', 'in_progress', 'review', 'rework', 'done', 'dropped')
+ACTIVE_STATUSES = ('in_progress', 'review', 'rework')
 SETTABLE = ('status', 'assignee', 'model', 'title', 'deps', 'worktree', 'branch')
 OTHER_REPO_MODES = ('micro', 'research')
 
@@ -348,7 +358,7 @@ def cmd_set(args):
 def cmd_ready(args):
     p, board = load()
     finished = {t['id'] for t in board['tasks'] if t['status'] in ('done', 'dropped')}
-    active = [t for t in board['tasks'] if t['status'] in ('in_progress', 'review', 'rework')]
+    active = [t for t in board['tasks'] if t['status'] in ACTIVE_STATUSES]
     ready = [t for t in board['tasks'] if t['status'] == 'todo' and all(d in finished for d in t['deps'])]
     # An other-repo micro task keeps its state in the session repo's one build-state.json,
     # so two at once would overwrite each other: hand out one, and none while one is active.
@@ -562,12 +572,31 @@ def cmd_merge(args):
     emit(out)
 
 
+def live_state(board, t):
+    """live_worktree, phase, phase_status and updated_at of a running task. Empty strings when unknown."""
+    live = {'live_worktree': '', 'phase': '', 'phase_status': '', 'updated_at': ''}
+    if t.get('repo') or not t.get('branch'):
+        return live
+    try:
+        live['live_worktree'] = worktree_of(t['branch'], merge_home(board, t)[0])
+        if not live['live_worktree']:
+            return live
+        with open(os.path.join(live['live_worktree'], '.bf', 'sessions', 'build-state.json')) as f:
+            state = json.load(f)
+        for key in ('phase', 'phase_status', 'updated_at'):
+            live[key] = state[key] if isinstance(state.get(key), str) else ''
+    except (OSError, ValueError, AttributeError, KeyError):
+        pass
+    return live
+
+
 def cmd_status(args):
     p, board = load()
     emit({'slug': board['slug'], 'kind': board.get('kind', 'feature'), 'feature_branch': board['feature_branch'], 'counts': summary(board),
           'repos': board.get('repos', {}),
           'tasks': [dict({k: t[k] for k in ('id', 'title', 'mode', 'status', 'deps', 'rework', 'assignee')},
-                         repo=t.get('repo', ''), agent=t.get('agent', '')) for t in board['tasks']]})
+                         repo=t.get('repo', ''), agent=t.get('agent', ''),
+                         **(live_state(board, t) if t['status'] in ACTIVE_STATUSES else {})) for t in board['tasks']]})
 
 
 def cleanup_home(board, t):
