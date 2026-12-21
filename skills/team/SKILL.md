@@ -158,8 +158,8 @@ Loop until `board.sh ready` returns no ready task and nothing is running.
    A research task has no branch.
 2. Fill `${CLAUDE_PLUGIN_ROOT}/skills/team/references/dev-brief.md` for the task, with the mode as
    its skill. Pass only what the task needs, and leave the rest of the feature out.
-3. Spawn one agent per task, all of a batch in one message: name `dev-<id>` (`research-<id>` for a
-   research task), the task's model, and the filled brief as the prompt. Add `isolation: "worktree"`
+3. Spawn one agent per task, all of a batch in one message: name the `agent` value that `board.sh add`
+   printed for the task, the task's model, and the filled brief as the prompt. Add `isolation: "worktree"`
    for a code task. The harness gives the developer its own worktree, and the agents its skill spawns
    inherit it. Spawns are asynchronous, and each developer reports through `SendMessage`.
 4. `board.sh set <id> status=in_progress assignee=<agent name>`.

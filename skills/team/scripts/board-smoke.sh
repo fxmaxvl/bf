@@ -305,4 +305,72 @@ out=$(printf '%s\n' "$tgt" | bash "$LANDSCAPE")
 check "landscape reports an unknown default branch as empty" "d['repos'][0]['default_branch']==''" "$out"
 pass=$((pass + 1))
 
+# The event log: one line per state change, none for reads or failures. Agent names stay within 64 characters.
+ev="$tmp/events"
+mkdir -p "$ev" && ( cd "$ev" && git init -q -b main && printf 'x\n' > x.txt && git add . && git commit -qm init )
+long="a-very-long-slug-that-goes-on-and-on-and-on-abcd"
+(cd "$ev" && bash "$BOARD" init --slug "$long" < /dev/null >/dev/null)
+out=$(cd "$ev" && bash "$BOARD" add t1 --title "Edit" --mode micro)
+check "add prints a capped agent name" "len(d['agent'])<=64 and d['agent'].endswith('-t1') and d['agent'].startswith('dev-')" "$out"
+out=$(cd "$ev" && bash "$BOARD" add research-with-a-long-task-id --title "Look" --mode research)
+check "research agent name keeps the id whole" "len(d['agent'])==64 and d['agent'].startswith('research-') and d['agent'].endswith('-research-with-a-long-task-id')" "$out"
+out=$(cd "$ev" && bash "$BOARD" status)
+check "status shows agent" "all(t['agent'] for t in d['tasks'])" "$out"
+log="$ev/.bf/team/$long/events.jsonl"
+lines_before=$(wc -l < "$log")
+(cd "$ev" && bash "$BOARD" status >/dev/null && bash "$BOARD" ready >/dev/null && bash "$BOARD" paths >/dev/null)
+(cd "$ev" && bash "$BOARD" set t1 status=bogus >/dev/null || true)
+(cd "$ev" && bash "$BOARD" add t1 --title dup --mode micro >/dev/null || true)
+[ "$(wc -l < "$log")" = "$lines_before" ] || { echo "FAIL: read-only or failed command wrote an event"; exit 1; }
+(cd "$ev" && bash "$BOARD" set t1 status=in_progress rework=+1 >/dev/null)
+(cd "$ev" && bash "$BOARD" branch t1 >/dev/null)
+git -C "$ev" worktree add -q "$tmp/ev-wt" "team/$long/t1"
+( cd "$tmp/ev-wt" && printf 'w\n' > w.txt && git add w.txt && git commit -qm work )
+(cd "$ev" && bash "$BOARD" set t1 worktree="$tmp/ev-wt" >/dev/null)
+out=$(cd "$ev" && bash "$BOARD" merge t1)
+check "merge succeeded" "d['merged']" "$out"
+out=$(python3 -c "
+import json
+print(json.dumps([json.loads(l) for l in open('$log')]))")
+check "event lines and fields" "all(set(r)=={'ts','cmd','id','changes','result'} and r['ts'].endswith('Z') for r in d) and [r['cmd'] for r in d]==['init','add','add','set','branch','set','merge'] and d[0]['changes']=={'resumed':False,'kind':'feature'} and d[1]['changes']['id']=='t1' and d[3]['changes']=={'status':['todo','in_progress'],'rework':[0,1]} and d[4]['changes']['branch'][0]=='' and d[6]['changes']=={'status':['in_progress','done']} and d[6]['result']['merged'] is True and d[0]['id'] is None and d[0]['result'] is None" "$out"
+pass=$((pass + 1))
+
+# One call that names a key twice logs the value from before the call as the old value.
+(cd "$ev" && bash "$BOARD" add t9 --title "Twice" --mode micro >/dev/null)
+(cd "$ev" && bash "$BOARD" set t9 status=in_progress status=review rework=+1 rework=+1 >/dev/null)
+out=$(tail -n 1 "$log" | python3 -c "import json,sys;print(json.dumps(json.load(sys.stdin)))")
+check "repeated key keeps the first old value" "d['cmd']=='set' and d['changes']=={'status':['todo','review'],'rework':[0,2]}" "$out"
+
+# repo and cleanup log. A repeated repo call does not log. A poc init logs from its own call site.
+ev_other="$tmp/ev-other"
+mkdir -p "$ev_other" && ( cd "$ev_other" && git init -q -b main && printf 'o\n' > o.txt && git add . && git commit -qm init )
+(cd "$ev" && bash "$BOARD" repo evapi --path "$ev_other" >/dev/null)
+out=$(tail -n 1 "$log" | python3 -c "import json,sys;print(json.dumps(json.load(sys.stdin)))")
+check "repo logs when it creates" "d['cmd']=='repo' and d['result']['created'] is True" "$out"
+lines_before=$(wc -l < "$log")
+(cd "$ev" && bash "$BOARD" repo evapi --path "$ev_other" >/dev/null)
+[ "$(wc -l < "$log")" = "$lines_before" ] || { echo "FAIL: repo that created nothing wrote an event"; exit 1; }
+(cd "$ev" && bash "$BOARD" cleanup >/dev/null)
+out=$(tail -n 1 "$log" | python3 -c "import json,sys;print(json.dumps(json.load(sys.stdin)))")
+check "cleanup logs removed and kept" "d['cmd']=='cleanup' and 'removed' in d['result'] and 'kept' in d['result']" "$out"
+(cd "$ev" && bash "$BOARD" init --slug evpoc --kind poc < /dev/null >/dev/null)
+out=$(python3 -c "
+import json
+print(json.dumps(json.loads(open('$ev/.bf/team/evpoc/events.jsonl').readline())))")
+check "poc init logs" "d['cmd']=='init' and d['changes']=={'resumed':False,'kind':'poc'}" "$out"
+
+(cd "$ev" && bash "$BOARD" init --slug "$long" < /dev/null >/dev/null)
+
+# An old board has no agent key on its tasks. status still prints and shows an empty agent.
+python3 - "$log" <<'PY'
+import json, sys, os
+bp = os.path.join(os.path.dirname(sys.argv[1]), 'board.json')
+b = json.load(open(bp))
+del b['tasks'][0]['agent']
+json.dump(b, open(bp, 'w'))
+PY
+out=$(cd "$ev" && bash "$BOARD" status)
+check "status copes with a task that has no agent" "d['tasks'][0]['agent']==''" "$out"
+pass=$((pass + 1))
+
 echo "board-smoke: $pass passed"
