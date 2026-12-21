@@ -44,20 +44,38 @@
 #                                               # git worktree prune in the session repo and in each other repo.
 #                                               # A worktree it keeps loses its harness lock. It deletes the harness
 #                                               # branch of each worktree it removed, as merge does.
-#   board.sh prune-harness [--apply] [--older-than <days>]
+#   board.sh prune-harness [--apply] [--older-than <days>] [< <approved paths file>]
 #                                               # harness worktrees under <main checkout>/.claude/worktrees/agent-*
 #                                               # that an earlier run or session left behind. A dry run by default:
-#                                               # it lists and changes nothing. A worktree is removable when it
-#                                               # exists, is older than <days> (default 1, newest mtime of its git
-#                                               # HEAD, index, logs/HEAD and of .bf/), has a clean tree apart from
-#                                               # .bf/, has a HEAD that a branch other than worktree-agent-* or a
-#                                               # remote branch contains, and is not recorded on the current
-#                                               # board. Never the main checkout or the worktree it runs in.
-#                                               # Ignored files do not block removal. Each removable entry lists
-#                                               # the ignored files that a remove deletes: ignored (at most 20
+#                                               # it lists and changes nothing, and reads no stdin. A worktree is
+#                                               # removable when it exists, is older than <days> (default 1, newest
+#                                               # mtime of its git HEAD, index, logs/HEAD and of .bf/), has a clean
+#                                               # tree apart from .bf/, has a HEAD that a branch other than
+#                                               # worktree-agent-* or a remote branch contains, and is not recorded
+#                                               # on the current board. Never the main checkout or the worktree it
+#                                               # runs in. Ignored files do not block removal. Each removable entry
+#                                               # lists the ignored files that a remove deletes: ignored (at most 20
 #                                               # paths, sorted, none under .bf/) and ignored_count (the full number).
-#                                               # --apply removes those and deletes their harness branches with
-#                                               # branch -d. It works without a run.
+#                                               # A worktree that git lists but whose directory is gone is removable
+#                                               # too, with missing: true, ignored [] and ignored_count 0. The age and
+#                                               # clean-tree rules do not apply to it. The other rules do.
+#                                               # --apply reads the approved worktree paths from stdin, one per line,
+#                                               # blank lines ignored, and works without a run. The approved list is
+#                                               # the only gate: --apply changes nothing outside it. It removes each
+#                                               # approved worktree that still qualifies and deletes its harness
+#                                               # branch with branch -d. For approved missing entries it unlocks
+#                                               # them, runs one git worktree prune, then deletes the branch of each
+#                                               # one that is no longer registered. removable then lists only the
+#                                               # entries that went. Every other path goes to kept, with a reason:
+#                                               #   missing         an approved path that git lists as no harness worktree
+#                                               #   recent          newer than <days>, or no sign of age could be read
+#                                               #   dirty           changes outside .bf/, or git status failed
+#                                               #   unique_commits  no other branch or remote branch holds its HEAD
+#                                               #   on_board        the current board records it
+#                                               #   remove_failed   git could not remove it, or it is still registered
+#                                               #                   after the prune. A failed remove leaves the
+#                                               #                   worktree unlocked, and its branch stays.
+#                                               #   not_approved    removable, but not on the approved list
 # Event log: every command that changes state appends one JSON line to <run_dir>/events.jsonl, after it
 # succeeded and saved. Read-only commands and failed commands write nothing. A command that
 # succeeds always logs, including a set or branch that leaves a value as it was. Only the cases that
@@ -79,7 +97,17 @@ if [ "${1:-}" = "init" ]; then
   idea=$(cat)
 fi
 
-TEAM_SCRIPTS="$(cd "$(dirname "$0")" && pwd)" BOARD_IDEA="$idea" python3 -B - "$@" <<'PY'
+approved=""
+if [ "${1:-}" = "prune-harness" ]; then
+  for arg in "$@"; do
+    if [ "$arg" = "--apply" ]; then
+      approved=$(cat)
+      break
+    fi
+  done
+fi
+
+TEAM_SCRIPTS="$(cd "$(dirname "$0")" && pwd)" BOARD_IDEA="$idea" BOARD_APPROVED="$approved" python3 -B - "$@" <<'PY'
 import json, os, re, subprocess, sys, time
 from datetime import datetime, timezone
 
@@ -475,23 +503,32 @@ def is_main_checkout(path, repo):
     return os.path.realpath(path) == main_checkout(repo)
 
 
-def harness_branch(path, repo):
+HARNESS_BRANCH_PREFIX = 'worktree-agent-'
+
+
+def is_harness_branch(ref):
+    """True for a harness branch, given as a name or as refs/heads/<name>."""
+    return ref.startswith(HARNESS_BRANCH_PREFIX) or ref.startswith('refs/heads/' + HARNESS_BRANCH_PREFIX)
+
+
+def harness_branch(path, repo, worktrees_dir=None):
     """The branch the harness cut for the worktree at path, or '' when path is not one of its worktrees.
     The harness puts worktrees in <main checkout>/.claude/worktrees/agent-<x> on branch worktree-agent-<x>.
-    Both sides go through realpath: a temp dir can be a symlink, as /var is on macOS."""
+    Both sides go through realpath: a temp dir can be a symlink, as /var is on macOS.
+    worktrees_dir is the real path of that directory. A caller that checks many paths passes it once."""
     path = path.rstrip('/')
     parent = os.path.realpath(os.path.dirname(path))
     name = os.path.basename(path)
-    if parent == os.path.realpath(os.path.join(main_checkout(repo), '.claude', 'worktrees')) \
-            and re.match(r'^agent-.+$', name):
-        return 'worktree-' + name
+    worktrees_dir = worktrees_dir or os.path.realpath(os.path.join(main_checkout(repo), '.claude', 'worktrees'))
+    if parent == worktrees_dir and re.match(r'^agent-.+$', name):
+        return HARNESS_BRANCH_PREFIX + name[len('agent-'):]
     return ''
 
 
-def delete_harness_branch(path, home, deleted, kept):
+def delete_harness_branch(path, home, deleted, kept, worktrees_dir=None):
     """After the worktree at path is removed: delete its harness branch, if it has one.
     Never -D. A refusal goes to kept with git's message, and the branch stays."""
-    branch = harness_branch(path, home)
+    branch = harness_branch(path, home, worktrees_dir)
     if not branch or git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, cwd=home, check=False).returncode != 0:
         return
     r = git('branch', '-d', branch, cwd=home, check=False)
@@ -509,35 +546,29 @@ def worktree_of(branch, cwd):
     return ''
 
 
-def nothing_to_remove(path, cwd):
-    """True for a path with no worktree to remove: unset, gone, or the main checkout."""
-    return not path or not os.path.isdir(path) or is_main_checkout(path, cwd)
+def nothing_to_remove(path, cwd, main=None):
+    """True for a path with no worktree to remove: unset, gone, or the main checkout.
+    main is the real path of the main checkout. A caller that checks many paths passes it once."""
+    return not path or not os.path.isdir(path) or os.path.realpath(path) == (main or main_checkout(cwd))
 
 
-def remove_worktree(path, cwd=None):
-    """The harness locks the worktrees it creates, so unlock before removing.
+def retire_worktree(path, home, deleted, kept, main=None, worktrees_dir=None):
+    """Remove the worktree at path and, once it is gone, delete its harness branch.
+    Returns 'absent' when there was no worktree, 'removed' when it went, 'kept' when it stayed.
+    Only 'removed' touches the harness branch. A refusal to delete the branch goes to kept.
+    The harness locks the worktrees it creates, so unlock before removing.
     A bf skill leaves its session files under .bf/, and they block a plain remove. Only that
     leftover justifies --force: any other change keeps the worktree for a person to look at.
     Ignored files never block a plain remove, so the status call does not list them."""
-    cwd = cwd or ROOT
-    if nothing_to_remove(path, cwd):
-        return True
-    git('worktree', 'unlock', path, cwd=cwd, check=False)
+    if nothing_to_remove(path, home, main):
+        return 'absent'
+    git('worktree', 'unlock', path, cwd=home, check=False)
     lines = git('status', '--porcelain', cwd=path, check=False).stdout.splitlines()
     only_leftovers = all(is_leftover(l) for l in lines)
     args = ['worktree', 'remove'] + (['--force'] if lines and only_leftovers else []) + [path]
-    return git(*args, cwd=cwd, check=False).returncode == 0
-
-
-def retire_worktree(path, home, deleted, kept):
-    """Remove the worktree at path and, once it is gone, delete its harness branch.
-    Returns 'absent' when there was no worktree, 'removed' when it went, 'kept' when it stayed.
-    Only 'removed' touches the harness branch. A refusal to delete the branch goes to kept."""
-    if nothing_to_remove(path, home):
-        return 'absent'
-    if not remove_worktree(path, home):
+    if git(*args, cwd=home, check=False).returncode != 0:
         return 'kept'
-    delete_harness_branch(path, home, deleted, kept)
+    delete_harness_branch(path, home, deleted, kept, worktrees_dir)
     return 'removed'
 
 
@@ -659,6 +690,8 @@ def newest_mtime(wt):
     try:
         gitdir = [l for l in open(os.path.join(wt, '.git')).read().splitlines() if l.startswith('gitdir:')][0]
         admin = gitdir[len('gitdir:'):].strip()
+        if not os.path.isabs(admin):
+            admin = os.path.join(wt, admin)  # worktree.useRelativePaths writes a path relative to the worktree
         files += [os.path.join(admin, n) for n in ('HEAD', 'index', os.path.join('logs', 'HEAD'))]
     except (OSError, IndexError):
         pass
@@ -707,29 +740,72 @@ def status_paths(out):
 def prune_verdict(entry, days, on_board):
     """(reason, ignored). The reason to keep a harness worktree, or '' when it can go. ignored is
     the sorted list of the ignored paths outside .bf/ that a remove would delete. The age check runs
-    first, before any git command touches the worktree, so a live one is not disturbed."""
+    first, before any git command touches the worktree, so a live one is not disturbed.
+    A worktree whose directory is gone has no age, tree or ignored files to check: it goes
+    straight to the commit and board rules."""
     wt = entry['path']
-    if not os.path.isdir(wt):
-        return 'missing', []
-    newest = newest_mtime(wt)
-    if newest is None or time.time() - newest < days * 86400:
-        return 'recent', []
-    # --no-optional-locks: a plain status can rewrite the index, and a dry run must change nothing.
-    st = git('--no-optional-locks', 'status', '--porcelain', '-z', '--ignored=matching', cwd=wt, check=False)
-    entries = status_paths(st.stdout) if st.returncode == 0 else []
-    if st.returncode != 0 or not all(is_leftover_path(p) for c, p in entries if c != '!!'):
-        return 'dirty', []
-    ignored = sorted(p for c, p in entries if c == '!!' and not is_leftover_path(p))
+    ignored = []
+    if os.path.isdir(wt):
+        newest = newest_mtime(wt)
+        if newest is None or time.time() - newest < days * 86400:
+            return 'recent', []
+        # --no-optional-locks: a plain status can rewrite the index, and a dry run must change nothing.
+        st = git('--no-optional-locks', 'status', '--porcelain', '-z', '--ignored=matching', cwd=wt, check=False)
+        entries = status_paths(st.stdout) if st.returncode == 0 else []
+        if st.returncode != 0 or not all(is_leftover_path(p) for c, p in entries if c != '!!'):
+            return 'dirty', []
+        ignored = sorted(p for c, p in entries if c == '!!' and not is_leftover_path(p))
     # Other harness branches do not vouch for the commit: two stale worktrees on one unique commit
     # would keep each other's work alive and then lose it together.
     refs = git('for-each-ref', '--contains', entry['head'], '--format=%(refname)', 'refs/heads', 'refs/remotes',
                cwd=ROOT, check=False)
-    if not entry['head'] or refs.returncode != 0 or \
-            not [r for r in refs.stdout.split() if not r.startswith('refs/heads/worktree-agent-')]:
+    if not entry['head'] or refs.returncode != 0 or not [r for r in refs.stdout.split() if not is_harness_branch(r)]:
         return 'unique_commits', []
     if os.path.realpath(wt) in on_board:
         return 'on_board', []
     return '', ignored
+
+
+def approved_paths():
+    """Real path -> path as written, for each line of the approved list that --apply read from stdin."""
+    lines = [l.strip() for l in os.environ.get('BOARD_APPROVED', '').splitlines() if l.strip()]
+    return {os.path.realpath(l): l for l in lines}
+
+
+def prune_missing(items, kept, deleted, harness_kept, worktrees_dir):
+    """Drop the registrations of approved worktrees whose directory is gone, then their harness branches.
+    git worktree prune skips a locked entry and the harness locks its worktrees, so unlock first.
+    Returns the items that are no longer registered. The others go to kept as remove_failed."""
+    for item in items:
+        git('worktree', 'unlock', item['path'], cwd=ROOT, check=False)
+    git('worktree', 'prune', cwd=ROOT, check=False)
+    registered = {os.path.realpath(e['path']) for e in list_worktrees(ROOT)}
+    gone = []
+    for item in items:
+        if os.path.realpath(item['path']) in registered:
+            kept.append({'path': item['path'], 'reason': 'remove_failed'})
+        else:
+            delete_harness_branch(item['path'], ROOT, deleted, harness_kept, worktrees_dir)
+            gone.append(item)
+    return gone
+
+
+def apply_prune(items, approved, kept, main, worktrees_dir):
+    """Remove the removable items that are on the approved list, and send every other one to kept.
+    Returns (items that went, harness_deleted, harness_kept)."""
+    gone, deleted, harness_kept, missing = [], [], [], []
+    for item in items:
+        if os.path.realpath(item['path']) not in approved:
+            kept.append({'path': item['path'], 'reason': 'not_approved'})
+        elif item['missing']:
+            missing.append(item)
+        elif retire_worktree(item['path'], ROOT, deleted, harness_kept, main, worktrees_dir) == 'kept':
+            kept.append({'path': item['path'], 'reason': 'remove_failed'})
+        else:
+            gone.append(item)
+    if missing:
+        gone += prune_missing(missing, kept, deleted, harness_kept, worktrees_dir)
+    return gone, deleted, harness_kept
 
 
 def cmd_prune_harness(args):
@@ -738,27 +814,29 @@ def cmd_prune_harness(args):
         fail('not_a_git_repo', 'prune-harness needs a git repo')
     here = os.path.realpath(os.getcwd())
     on_board = board_worktrees()
-    removable, kept = [], []
+    main = main_checkout(ROOT)
+    worktrees_dir = os.path.realpath(os.path.join(main, '.claude', 'worktrees'))
+    scanned, removable, kept = set(), [], []
     for entry in list_worktrees(ROOT):
         wt = entry['path']
-        branch = harness_branch(wt, ROOT)
+        branch = harness_branch(wt, ROOT, worktrees_dir)
         real = os.path.realpath(wt)
-        if not branch or is_main_checkout(wt, ROOT) or here == real or here.startswith(real + os.sep):
+        if not branch or real == main or here == real or here.startswith(real + os.sep):
             continue
+        scanned.add(real)
         reason, ignored = prune_verdict(entry, days, on_board)
         if reason:
             kept.append({'path': wt, 'reason': reason})
         else:
             exists = git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, cwd=ROOT, check=False)
             removable.append({'path': wt, 'branch': branch if exists.returncode == 0 else '',
-                              'ignored': ignored[:20], 'ignored_count': len(ignored)})
+                              'missing': not os.path.isdir(wt), 'ignored': ignored[:20], 'ignored_count': len(ignored)})
     removed, harness_deleted, harness_kept = [], [], []
     if apply:
-        for item in removable:
-            if retire_worktree(item['path'], ROOT, harness_deleted, harness_kept) != 'kept':
-                removed.append(item['path'])
-            else:
-                kept.append({'path': item['path'], 'reason': 'remove_failed'})
+        approved = approved_paths()
+        removable, harness_deleted, harness_kept = apply_prune(removable, approved, kept, main, worktrees_dir)
+        removed = [item['path'] for item in removable]
+        kept += [{'path': orig, 'reason': 'missing'} for real, orig in approved.items() if real not in scanned]
     out = {'applied': apply, 'older_than_days': int(days) if days == int(days) else days,
            'removable': removable, 'removed': removed, 'kept': kept,
            'harness_deleted': harness_deleted, 'harness_kept': harness_kept}
