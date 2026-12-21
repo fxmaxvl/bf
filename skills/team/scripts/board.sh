@@ -63,19 +63,19 @@
 #                                               # blank lines ignored, and works without a run. The approved list is
 #                                               # the only gate: --apply changes nothing outside it. It removes each
 #                                               # approved worktree that still qualifies and deletes its harness
-#                                               # branch with branch -d. For approved missing entries it unlocks
-#                                               # them, runs one git worktree prune, then deletes the branch of each
-#                                               # one that is no longer registered. removable then lists only the
-#                                               # entries that went. Every other path goes to kept, with a reason:
+#                                               # branch with branch -d. For an approved missing entry it unlocks
+#                                               # the path, runs git worktree remove on it, then deletes its branch.
+#                                               # removable then lists only the entries that went. Every other path
+#                                               # goes to kept, with a reason:
 #                                               #   not_harness     an approved path that is not a harness worktree this command may touch:
-#                   gone from git's list, the main checkout, or the worktree it runs in
+#                                               #                   gone from git's list, the main checkout, or
+#                                               #                   the worktree it runs in
 #                                               #   recent          newer than <days>, or no sign of age could be read
 #                                               #   dirty           changes outside .bf/, or git status failed
 #                                               #   unique_commits  no other branch or remote branch holds its HEAD
 #                                               #   on_board        the current board records it
-#                                               #   remove_failed   git could not remove it, or it is still registered
-#                                               #                   after the prune. A failed remove leaves the
-#                                               #                   worktree unlocked, and its branch stays.
+#                                               #   remove_failed   git could not remove it. A failed remove leaves
+#                                               #                   the worktree unlocked, and its branch stays.
 #                                               #   not_approved    removable, but not on the approved list
 # Event log: every command that changes state appends one JSON line to <run_dir>/events.jsonl, after it
 # succeeded and saved. Read-only commands and failed commands write nothing. A command that
@@ -781,39 +781,33 @@ def approved_paths():
     return {os.path.realpath(l): l for l in lines}
 
 
-def prune_missing(items, kept, deleted, harness_kept):
-    """Drop the registrations of approved worktrees whose directory is gone, then their harness branches.
-    git worktree prune skips a locked entry and the harness locks its worktrees, so unlock first.
-    Returns the items that are no longer registered. The others go to kept as remove_failed."""
-    for item in items:
-        git('worktree', 'unlock', item['path'], cwd=ROOT, check=False)
-    git('worktree', 'prune', cwd=ROOT, check=False)
-    registered = {os.path.realpath(e['path']) for e in list_worktrees(ROOT)}
-    gone = []
-    for item in items:
-        if os.path.realpath(item['path']) in registered:
-            kept.append({'path': item['path'], 'reason': 'remove_failed'})
-        else:
-            delete_harness_branch(item['path'], ROOT, deleted, harness_kept)
-            gone.append(item)
-    return gone
+def retire_missing(path, deleted, harness_kept):
+    """Drop the registration of an approved worktree whose directory is gone, then delete its harness branch.
+    The harness locks its worktrees and git refuses to remove a locked one, so unlock first.
+    Returns True when git dropped the registration. A failed remove leaves the worktree unlocked."""
+    git('worktree', 'unlock', path, cwd=ROOT, check=False)
+    if git('worktree', 'remove', path, cwd=ROOT, check=False).returncode != 0:
+        return False
+    delete_harness_branch(path, ROOT, deleted, harness_kept)
+    return True
 
 
 def apply_prune(items, approved, kept):
     """Remove the removable items that are on the approved list, and send every other one to kept.
     Returns (items that went, harness_deleted, harness_kept)."""
-    gone, deleted, harness_kept, missing = [], [], [], []
+    gone, deleted, harness_kept = [], [], []
     for item in items:
         if os.path.realpath(item['path']) not in approved:
             kept.append({'path': item['path'], 'reason': 'not_approved'})
-        elif item['missing']:
-            missing.append(item)
-        elif retire_worktree(item['path'], ROOT, deleted, harness_kept) == 'kept':
-            kept.append({'path': item['path'], 'reason': 'remove_failed'})
+            continue
+        if item['missing']:
+            went = retire_missing(item['path'], deleted, harness_kept)
         else:
+            went = retire_worktree(item['path'], ROOT, deleted, harness_kept) != 'kept'
+        if went:
             gone.append(item)
-    if missing:
-        gone += prune_missing(missing, kept, deleted, harness_kept)
+        else:
+            kept.append({'path': item['path'], 'reason': 'remove_failed'})
     return gone, deleted, harness_kept
 
 
