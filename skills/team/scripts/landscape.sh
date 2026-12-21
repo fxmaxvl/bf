@@ -14,14 +14,10 @@ RESOLVE_ADR="$PLUGIN_ROOT/skills/adr-writer/scripts/resolve-adr.sh"
 paths=$(cat)
 
 TEAM_SCRIPTS="$(cd "$(dirname "$0")" && pwd)" HOST_RULES="$HOST_RULES" RESOLVE_ADR="$RESOLVE_ADR" PATHS="$paths" python3 -B - <<'PY'
-import json, os, shutil, subprocess, sys
+import json, os, shutil, sys
 
 sys.path.insert(0, os.environ['TEAM_SCRIPTS'])
 import team_git
-
-def run(cmd, cwd):
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
-    return r.returncode, r.stdout.strip()
 
 def as_json(text, default):
     try:
@@ -30,13 +26,13 @@ def as_json(text, default):
         return default
 
 def git_facts(path):
-    code, top = run(['git', 'rev-parse', '--show-toplevel'], path)
+    code, top = team_git.git(path, 'rev-parse', '--show-toplevel')
     if code != 0:
         return {'git': False}
     return {'git': True, 'root': top, 'remote': team_git.github_slug(top),
             'default_branch': team_git.default_branch(top),
-            'current_branch': run(['git', 'branch', '--show-current'], top)[1],
-            'dirty': bool(run(['git', 'status', '--porcelain', '--untracked-files=no'], top)[1])}
+            'current_branch': team_git.git(top, 'branch', '--show-current')[1],
+            'dirty': bool(team_git.git(top, 'status', '--porcelain', '--untracked-files=no')[1])}
 
 def openspec(root):
     d = os.path.join(root, 'openspec')
@@ -68,8 +64,8 @@ for raw in os.environ['PATHS'].splitlines():
     info = {'path': path}
     info.update(git_facts(path))
     root = info.get('root', path)
-    info['rules'] = as_json(run(['bash', os.environ['HOST_RULES']], root)[1], []) if info['git'] else []
-    adr = as_json(run(['bash', os.environ['RESOLVE_ADR']], root)[1], {}) if info['git'] else {}
+    info['rules'] = as_json(team_git.run(['bash', os.environ['HOST_RULES']], root)[1], []) if info['git'] else []
+    adr = as_json(team_git.run(['bash', os.environ['RESOLVE_ADR']], root)[1], {}) if info['git'] else {}
     info['adr'] = {'dir': adr.get('adr_dir', '') if adr.get('dir_exists') else '', 'count': len(adr.get('adrs', []))}
     conv = os.path.join(root, '.bf', 'conventions')
     info['bf_conventions'] = sorted(os.path.join(conv, f) for f in os.listdir(conv)) if os.path.isdir(conv) else []

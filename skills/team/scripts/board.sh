@@ -31,13 +31,13 @@
 #   board.sh status                             # read-only, writes no event. A task in_progress, review or rework also
 #                                               # gets live_worktree (the worktree that has its branch checked out, ''
 #                                               # when none) and phase, phase_status, updated_at from
-#                                               # <live_worktree>/.bf/sessions/build-state.json. Each is '' when the
-#                                               # worktree or file is missing or unreadable. A hint only: the file can
-#                                               # lag the real phase, so it never proves a developer is alive.
-#                                               # skills/feature/scripts/state-ops.sh writes that file. board.sh reads
-#                                               # its phase, phase_status and updated_at keys.
+#                                               # state-ops.sh, run in <live_worktree>. Each is '' when the
+#                                               # worktree is missing or state-ops.sh fails to read it. A hint only:
+#                                               # the state can lag the real phase, so it never proves a developer
+#                                               # is alive. skills/feature/scripts/state-ops.sh owns the file, its
+#                                               # location and its keys.
 #                                               # A task with a repo shows empty live fields, because its developer's
-#                                               # build-state.json is not in a worktree that has the task branch.
+#                                               # state is not in a worktree that has the task branch.
 #   board.sh cleanup                            # removes the worktrees of done and dropped tasks (never the main
 #                                               # checkout) and deletes their merged task branches. Once every task is
 #                                               # finished it also removes the lead worktrees of the other repos. It runs
@@ -90,8 +90,10 @@ MODES = ('micro', 'quick', 'bug-fix', 'research', 'poc')
 KINDS = ('feature', 'poc')
 STATUSES = ('todo', 'in_progress', 'review', 'rework', 'done', 'dropped')
 ACTIVE_STATUSES = ('in_progress', 'review', 'rework')
+FINISHED_STATUSES = ('done', 'dropped')
 SETTABLE = ('status', 'assignee', 'model', 'title', 'deps', 'worktree', 'branch')
 OTHER_REPO_MODES = ('micro', 'research')
+STATE_OPS = os.path.join(os.environ['TEAM_SCRIPTS'], '..', '..', 'feature', 'scripts', 'state-ops.sh')
 
 
 def emit(obj):
@@ -357,7 +359,7 @@ def cmd_set(args):
 
 def cmd_ready(args):
     p, board = load()
-    finished = {t['id'] for t in board['tasks'] if t['status'] in ('done', 'dropped')}
+    finished = {t['id'] for t in board['tasks'] if t['status'] in FINISHED_STATUSES}
     active = [t for t in board['tasks'] if t['status'] in ACTIVE_STATUSES]
     ready = [t for t in board['tasks'] if t['status'] == 'todo' and all(d in finished for d in t['deps'])]
     # An other-repo micro task keeps its state in the session repo's one build-state.json,
@@ -581,8 +583,8 @@ def live_state(board, t):
         live['live_worktree'] = worktree_of(t['branch'], merge_home(board, t)[0])
         if not live['live_worktree']:
             return live
-        with open(os.path.join(live['live_worktree'], '.bf', 'sessions', 'build-state.json')) as f:
-            state = json.load(f)
+        r = subprocess.run(['bash', STATE_OPS], capture_output=True, text=True, cwd=live['live_worktree'])
+        state = json.loads(r.stdout) if r.returncode == 0 else {}
         for key in ('phase', 'phase_status', 'updated_at'):
             live[key] = state[key] if isinstance(state.get(key), str) else ''
     except (OSError, ValueError, AttributeError, KeyError):
@@ -612,7 +614,7 @@ def cmd_cleanup(args):
         home = cleanup_home(board, t)
         if nothing_to_remove(t['worktree'], home):
             continue  # reported neither removed nor kept
-        if t['status'] in ('done', 'dropped') and \
+        if t['status'] in FINISHED_STATUSES and \
                 retire_worktree(t['worktree'], home, harness_deleted, harness_kept) == 'removed':
             removed.append(t['worktree'])
         else:
@@ -622,7 +624,7 @@ def cmd_cleanup(args):
             git('branch', '-d', t['branch'], cwd=cleanup_home(board, t), check=False)
     if IN_GIT:
         git('worktree', 'prune', cwd=ROOT, check=False)
-    finished = all(t['status'] in ('done', 'dropped') for t in board['tasks'])
+    finished = all(t['status'] in FINISHED_STATUSES for t in board['tasks'])
     for r in board.get('repos', {}).values():
         # The lead's worktree goes once no task can merge into it; its branch keeps the work.
         if finished and os.path.isdir(r['worktree']):
