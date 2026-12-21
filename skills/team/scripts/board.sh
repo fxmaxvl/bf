@@ -800,7 +800,7 @@ def apply_prune(items, approved, kept):
         if os.path.realpath(item['path']) not in approved:
             kept.append({'path': item['path'], 'reason': 'not_approved'})
             continue
-        if item['missing']:
+        if item['missing'] or not os.path.isdir(item['path']):
             went = retire_missing(item['path'], deleted, harness_kept)
         else:
             went = retire_worktree(item['path'], ROOT, deleted, harness_kept) != 'kept'
