@@ -27,7 +27,11 @@ Print banner (plain text):
 1. Run this skill in the top-level session, because the lead talks to the user at every gate.
    Stop and say so when the `Agent` tool is missing.
 2. Load the deferred tools the lead needs: `ToolSearch` with `select:SendMessage,TaskStop`.
-3. Resolve conventions once: `bash "${CLAUDE_PLUGIN_ROOT}/skills/scan-conventions/scripts/resolve-conventions.sh" guidelines prose dev testing code-review git`. Keep the paths, because every brief names them.
+3. Resolve conventions once. Keep the paths, because every brief names them:
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/skills/scan-conventions/scripts/resolve-conventions.sh" \
+     guidelines prose dev testing code-review git
+   ```
 4. The lead runs on the session's model, because the frontmatter pins none. Read the model name from
    your system context and say in one line which model you run on. The strength order is fable,
    opus, sonnet, haiku. On opus or fable, go on. On a weaker model, or when the context names no
@@ -117,12 +121,16 @@ Agreeing to a DoD that includes a PR is the user's approval to push and open it 
 
 ## Phase 3: Plan
 
-Write `plan`: the approach in a few lines, then one entry per task with id, title, repo, mode, model,
-dependencies, acceptance criteria, and the files it touches. When a framework from Phase 0 applies,
-its documents are the plan, and `plan` maps their items to task ids.
+Write `plan`: the approach in a few lines, then one entry per task. Each entry has the id, title,
+repo, mode, model, dependencies, acceptance criteria, files, and whether it is `light`. When a
+framework from Phase 0 applies, its documents are the plan, and `plan` maps their items to task ids.
 
 - **Small tasks.** One task is one reviewable change, one commit-sized idea, that you can review in
   one sitting. Split anything larger.
+- **Split by behavior, not by file kind.** A task that changes behavior also owns the doc lines
+  that describe that behavior. Do not give the docs to a separate task.
+- **Light tasks.** Mark a doc-only or tiny task `light` in `plan`. The brief tells the developer,
+  and the developer stops its review cycles early. Every phase still runs.
 - **Mode, per task:** the bf skill the developer runs in full, with all its phases, agents and gates.
   - `micro`: a focused local change.
   - `quick`: a change that needs research, a plan and new tests.
@@ -178,7 +186,8 @@ Isolated developers sometimes cannot load `SendMessage`. Either way, run
    that every phase of the skill ran. A skipped phase is a rework finding, however small the change.
 2. Check every requirement of the task, one by one, against the code and the tests, not against the
    report's claim. That covers the acceptance criteria, the goal, and the decisions and spec lines
-   the brief passed on. Run the tests in the worktree when the report's evidence is thin.
+   the brief passed on. Run the tests in the worktree when the report's evidence is thin. For a new
+   test that guards a fix, you may revert the fix on a scratch copy and confirm the test fails.
 3. Check the diff against the `dev`, `testing` and `code-review` conventions, and against the scope.
    A research report needs evidence and a recommendation that answers the goal.
 4. **Challenge each concern.** A concern is a requirement met differently or only in part, a
