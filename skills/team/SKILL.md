@@ -122,8 +122,9 @@ are these six:
   5. `/bf:review` has run on the PR, and every finding is fixed or answered.
   6. Bot reviewers have had their bounded wait, and every PR comment is resolved through bf:pr-comments.
 
+Phase 4.5 and Phase 5 depend on the process items, so a correction at the playback keeps them.
 Without GitHub, drop items 4 to 6 and add: "The final diff passes the lead's review." That leaves
-four process items. Phase 4.5 and the PR step depend on these items, so they stay.
+four process items.
 
 Ask one question: approve, or correct. A correction gets a revised playback and the same question.
 Save the goal and the boundaries in `brief`, and the DoD under `## Definition of Done`, numbered
@@ -211,7 +212,8 @@ and both are normal. Isolated developers sometimes cannot load `SendMessage`. Ei
    In micro and quick, the complexity gate does not run under `--team`. A `Team mode:` line under
    `## Decisions` records this, and micro runs the consistency gate in its place. Under
    `--team --rework`, a `Rework mode:` line records one review cycle on the rework diff, and the log
-   has no `Team mode:` line. Both are expected.
+   has no `Team mode:` line. When micro drops the rework path, a `Rework mode dropped` line follows
+   the `Rework mode:` line, and Phase 4 of micro then writes a `Team mode:` line. All of these are expected.
 2. Check every requirement of the task, one by one, against the code and the tests, not against the
    report's claim. That covers the acceptance criteria, the goal, and the decisions and spec lines
    the brief passed on. Run the tests in the worktree when the report's evidence is thin. For a new
@@ -240,8 +242,8 @@ Then give one verdict:
 - **Rework:** send numbered findings, each with the file, the problem and the expected result. Label
   each finding light or full. A finding is full when it changes a contract, data handling or an
   approval boundary. When every finding is light, name `/bf:micro --team --rework` as the command in
-  the message. Otherwise name `/bf:micro --team`. This is a light rework, which is not a `light` task
-  from Phase 3 (Plan). Your acceptance review stays the backstop.
+  the message. Otherwise name `/bf:micro --team`. A rework with only light findings is a light rework, which is
+  not a `light` task from Phase 3 (Plan). Your acceptance review stays the backstop.
   Then `board.sh set <id> status=rework rework=+1`. After the third rework, stop sending it back.
   Re-plan instead: split the task, sharpen the criteria, or re-assign it on `opus`.
 
