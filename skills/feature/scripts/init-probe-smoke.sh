@@ -76,7 +76,7 @@ rwstate phase=execute
 eq "in-progress state + --team resumes" "$(rwfield '--team fix x' archive_done)" False
 eq "in-progress state keeps has_state" "$(rwfield '--team fix x' has_state)" True
 rwstate phase=done
-(cd "$rw" && bash "$dir/state-ops.sh" --archive >/dev/null)
+rwstate --archive
 eq "archived done state leaves no state" "$(rwfield '--team --rework fix x' has_state)" False
 mkdir -p "$rw/.bf/sessions" && printf '{bad' > "$rw/.bf/sessions/build-state.json"
 eq "corrupt state + --team -> no archive_done" "$(rwfield '--team fix x' archive_done)" False
