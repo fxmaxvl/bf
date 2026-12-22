@@ -59,6 +59,9 @@ def parse_args(raw):
     quick = bool(re.search(r'--quick\b', s))
     s = re.sub(r'--quick\b\s*', '', s)
 
+    team = bool(re.search(r'--team\b', s))
+    s = re.sub(r'--team\b\s*', '', s)
+
     gh_match = re.search(r'GH-ISSUE:(\d+)', s)
     gh_issue = int(gh_match.group(1)) if gh_match else None
     s = re.sub(r'GH-ISSUE:\d+\s*', '', s)
@@ -72,9 +75,9 @@ def parse_args(raw):
     if jira_match:
         s = s.replace(jira_match.group(0), '')
 
-    return quick, gh_issue, jira_url, jira_key, s.strip()
+    return quick, team, gh_issue, jira_url, jira_key, s.strip()
 
-quick, gh_issue, jira_url, jira_key, idea = parse_args(args_str)
+quick, team, gh_issue, jira_url, jira_key, idea = parse_args(args_str)
 
 root = git_root()
 cur  = current_branch()
@@ -112,6 +115,7 @@ def state_matches():
 
 print(json.dumps({
     'quick':          quick,
+    'team':           team,
     'gh_issue':       gh_issue,
     'jira_url':       jira_url,
     'jira_key':       jira_key,

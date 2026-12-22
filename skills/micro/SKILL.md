@@ -1,7 +1,7 @@
 ---
 name: micro
-description: Micro workflow for small, focused refactors — clarifies only if needed, then executes directly with complexity and quality guards.
-argument-hint: [refactoring description]
+description: Micro workflow for small, focused refactors — clarifies only if needed, then executes directly with complexity and quality guards. Under bf:team (`--team`), the consistency gate replaces the complexity gate, because the lead runs complexity once per repo.
+argument-hint: [--team] [refactoring description]
 allowed-tools: Read, Write, Grep, Glob, Agent, Bash(git *), Bash(gh *), Bash(bash *), Bash(mktemp *), mcp__*__jira__*
 model: opus
 disable-model-invocation: false
@@ -40,7 +40,7 @@ Print as plain text (not in a code block).
 ## Phase Flow
 
 ```
-init → [clarify if needed] → execute → verify → [complexity guard → review-impl ⇄ fix, skipped for non-code changes] → verify (silent) → [GATE: ready?] finalize → cleanup
+init → [clarify if needed] → execute → verify → [complexity guard (consistency under --team) → review-impl ⇄ fix, skipped for non-code changes] → verify (silent) → [GATE: ready?] finalize → cleanup
 ```
 
 ## On Invocation
@@ -51,7 +51,7 @@ Write `$ARGUMENTS` to `<working directory>/.bf/tmp/micro-args.txt` with the Writ
 bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/init-probe.sh" < "<working directory>/.bf/tmp/micro-args.txt"
 ```
 
-Keep its JSON for Phase 0. Micro reads `project_root`, `has_state`, `gh_issue`, `jira_key`, `jira_url`, `idea`, `current_branch`, `main_branch` and `is_main`. It ignores `quick` and `state_matches`, which describe feature runs, and `base_ref`, because micro never diffs against the base branch.
+Keep its JSON for Phase 0. Micro reads `project_root`, `has_state`, `team`, `gh_issue`, `jira_key`, `jira_url`, `idea`, `current_branch`, `main_branch` and `is_main`. It ignores `quick` and `state_matches`, which describe feature runs, and `base_ref`, because micro never diffs against the base branch.
 
 If `has_state` is `true`:
 - Run `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh"` to load state
@@ -91,6 +91,8 @@ Use the `init-probe.sh` output from On Invocation (do **not** re-run it).
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" phase=clarify phase_status=in_progress
    ```
+   When the probe's `team` is true, add `team=true` to that call. A resume has no arguments, so
+   Phase 4 reads `team` from state, never from `$ARGUMENTS`.
 7. Write the instruction to `paths.qa` under the `## QA` block header — that is the header
    review-impl, its fix pass, and the Phase 6 PR body all read:
    ```markdown
@@ -146,7 +148,7 @@ When tests and lint are green: proceed immediately to Phase 4. **Do not update `
 
 ## Phase 4 — Complexity Guard
 
-Print banner: `── bf:micro | Complexity Guard ───────────────────────────────`
+Print banner: `── bf:micro | Complexity Guard ───────────────────────────────`, or `Consistency Guard` in **Team mode** (below).
 
 **Non-code change check.** Both this phase and Phase 5 spawn opus agents to reason about
 new code. When the task produced none, they cost two round-trips and find nothing.
@@ -167,7 +169,16 @@ bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" phase=finalize 
 
 Tell the user which gates were skipped and which check licensed it, then proceed to Phase 6.
 
-Otherwise, run up to 3 scan → fix cycles:
+**Team mode.** When `team` (from the `state-ops.sh` read) is true, a bf:team developer runs this
+micro. The lead runs the complexity gate once per repo, after all of that repo's tasks merge. Run
+the cycles below with `feature/consistency-gate/SKILL.md` in place of the complexity gate, named
+`consistency-gate`. Read `## Consistency Report` wherever the steps name `## Complexity Report`,
+and its `BLOCK` section wherever they name Blocked Issues. Say "consistency issues" in the step 4
+question. Before the first cycle, append this line to the `## Decisions` block of
+`paths.session_log` (Block Writing Pattern, accumulate):
+`- Team mode: consistency-gate ran in place of complexity-gate.` The lead's phase check reads it.
+
+When the phase is not skipped, run up to 3 scan → fix cycles:
 
 1. Dispatch `feature/complexity-gate/SKILL.md` as an Agent (model: opus).
    Phase is `verify` — the skill auto-detects scan mode and scans `changed_files`.

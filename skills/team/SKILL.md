@@ -1,6 +1,6 @@
 ---
 name: team
-description: "Use when work is big enough to split across several developers — 'run this as a team', 'team lead with developers', 'split this across agents', 'swarm this feature', 'continue this branch as a team', 'build a POC with a team'. The work can be a new feature, a fix, continuing an existing branch or PR, a change across several repos, or a POC with no git. It first maps the repos, any knowledge repo, and any spec framework such as OpenSpec, and follows them. A lead brainstorms when needed, agrees a definition of done with you, plans small tasks, and runs developer agents in parallel, each running a real bf skill (micro, quick, bug-fix, research, or the poc build) in its own worktree or POC subfolder. It answers their questions, reviews and accepts every task itself, adds tasks for gaps, and reports only when the definition of done is met. The lead writes no code."
+description: "Use when work is big enough to split across several developers — 'run this as a team', 'team lead with developers', 'split this across agents', 'swarm this feature', 'continue this branch as a team', 'build a POC with a team'. The work can be a new feature, a fix, continuing an existing branch or PR, a change across several repos, or a POC with no git. It first maps the repos, any knowledge repo, and any spec framework such as OpenSpec, and follows them. A lead brainstorms when needed, agrees a definition of done with you, plans small tasks, and runs developer agents in parallel, each running a real bf skill (micro, quick, bug-fix, research, or the poc build) in its own worktree or POC subfolder. It answers their questions, reviews and accepts every task itself, runs the complexity review once per repo when that repo's tasks are merged, adds tasks for gaps, and reports only when the definition of done is met. The lead writes no code."
 inherit-model: true
 disable-model-invocation: false
 suggest: true
@@ -110,11 +110,12 @@ item holds.
 - Otherwise propose one and ask one question to accept or edit it. When `has_github` is true, the
   default is:
   1. All planned tasks are accepted and merged into `<feature_branch>`.
-  2. The full test suite and lint pass on `<feature_branch>`.
-  3. A PR is open from `<feature_branch>`.
-  4. `/bf:review` has run on the PR, and every finding is fixed or answered.
-  5. Bot reviewers have had their bounded wait, and every PR comment is resolved through bf:pr-comments.
-  Without GitHub, drop items 3 to 5 and add: "The final diff passes the lead's review."
+  2. The complexity pass (Phase 4.5) has run on each repo, and every accepted finding is fixed or listed as open.
+  3. The full test suite and lint pass on `<feature_branch>`.
+  4. A PR is open from `<feature_branch>`.
+  5. `/bf:review` has run on the PR, and every finding is fixed or answered.
+  6. Bot reviewers have had their bounded wait, and every PR comment is resolved through bf:pr-comments.
+  Without GitHub, drop items 4 to 6 and add: "The final diff passes the lead's review."
 
 Save the agreed list under `## Definition of Done` in `brief`, numbered `DoD-1`, `DoD-2` and so on.
 Agreeing to a DoD that includes a PR is the user's approval to push and open it in Phase 5.
@@ -151,7 +152,11 @@ A task outside the session repo follows the other-repo rules in `landscape.md`.
 
 ## Phase 4: Run the team
 
-Loop until `board.sh ready` returns no ready task and nothing is running.
+Loop until `board.sh ready` returns no ready task and nothing is running. After each merge, check
+`board.sh status`: when every task of that repo is `done` or `dropped`, and `brief` has no
+`Complexity pass: <repo>` line yet, run Phase 4.5 for that repo while developers in other repos keep
+working. The line makes the pass run once per repo, so the merge of its own fix task does not start
+it again.
 
 **Dispatch.** For each ready task, up to the cap:
 1. Code task: `board.sh branch <id>` gives the task `branch`, cut from the tip of `<feature_branch>`.
@@ -188,6 +193,8 @@ and both are normal. Isolated developers sometimes cannot load `SendMessage`. Ei
    `board.sh set <id> worktree=<path>`. A research task has no worktree. Read the diff:
    `git diff <feature_branch>...<branch>`. Open the skill's session log in that worktree and check
    that every phase of the skill ran. A skipped phase is a rework finding, however small the change.
+   In micro and quick, the complexity gate does not run under `--team`. A `Team mode:` line under
+   `## Decisions` records this, and micro runs the consistency gate in its place. That is expected.
 2. Check every requirement of the task, one by one, against the code and the tests, not against the
    report's claim. That covers the acceptance criteria, the goal, and the decisions and spec lines
    the brief passed on. Run the tests in the worktree when the report's evidence is thin. For a new
@@ -213,7 +220,7 @@ Then give one verdict:
   is true, send the developer the conflicting files, tell it to rebase on `<feature_branch>`, and
   treat this as rework.
 - **Rework:** send numbered findings, each with the file, the problem and the expected result. The
-  developer runs `/bf:micro` on them.
+  developer runs `/bf:micro --team` on them.
   Then `board.sh set <id> status=rework rework=+1`. After the third rework, stop sending it back.
   Re-plan instead: split the task, sharpen the criteria, or re-assign it on `opus`.
 
@@ -221,25 +228,57 @@ Then give one verdict:
 task with `board.sh add`, add it to `plan` with a line on why, and log it under `## Decisions` in
 `brief`. Tell the user in one line. Do not ask again, because the DoD already covers it.
 
+## Phase 4.5: Complexity pass
+
+Developers run micro and quick with `--team`, so no task runs the complexity gate. The lead runs it
+once per repo, on the whole diff, when every task of that repo is `done` or `dropped`. On a single
+repo, that is when the Phase 4 loop ends. A `poc` run skips this phase.
+
+Run it with no `--root` (the session repo) only while no other-repo task is `in_progress` or
+`rework`. Those developers keep micro's state in the session repo's `build-state.json`, and
+`/bf:review` moves that file aside while it runs. Wait for the task to merge first.
+
+1. Add `Complexity pass: <repo> started` under `## Decisions` in `brief`, unless this is the
+   re-check of step 4. Then run
+   `/bf:review --focus complexity <base>...<feature_branch>`, where `<base>` is
+   `origin/<default_branch>` (or `<default_branch>` when there is no remote). For another repo, add
+   `--root <lead worktree>` and use that repo's base and feature branch. At its fix selection, select
+   nothing. Decline its offer to post.
+2. Triage each finding against the brief, the plan and the `dev` convention. Note the reason for each
+   one you reject under `## Decisions` in `brief`.
+3. When you accept any, add one task: `board.sh add <repo>-cx1 --title "Complexity fixes" --mode micro
+   --model sonnet [--repo <name>]`, with `<repo>` as a short repo name. Its acceptance criteria are
+   the accepted findings, numbered, each with the file, the problem and the expected result. Dispatch,
+   review and merge it as in Phase 4.
+4. When a fix task merged, run step 1 once more on the result. When accepted findings remain, do not loop again. List
+   them under `## Decisions` as open, and name them in the report's `Open:` line. Two passes is the
+   cap per repo.
+
+Then add `Complexity pass: <repo> done` under `## Decisions`, with the open findings or "none".
+The complexity-pass item of the DoD then holds for that repo. A task added to the repo later, by
+Phase 4 gaps or by Phase 5, goes through the lead's normal review without a new pass.
+
 ## Phase 5: Definition of done
 
 Check every DoD item in order, with evidence. A failed item turns into new tasks, and Phase 4 runs again.
 
 1. `board.sh status`: every task is `done` or `dropped`, and each dropped task has a reason under `## Decisions`.
-2. Run the test and lint commands from `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/detect-stack.sh"` on `<feature_branch>`.
-3. Review the whole diff against `<default_branch>` yourself, checking it against the brainstorm and the DoD.
-4. PR (when in the DoD): write the PR body with the Write tool to `.bf/tmp/team-pr-body.md`. It
+2. Each target repo has a `Complexity pass: <repo> done` line under `## Decisions` (skip in a `poc` run).
+3. Run the test and lint commands from `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/detect-stack.sh"` on `<feature_branch>`.
+4. Review the whole diff against `<default_branch>` yourself, checking it against the brainstorm and the DoD.
+5. PR (when in the DoD): write the PR body with the Write tool to `.bf/tmp/team-pr-body.md`. It
    names each task and the DoD. Print one line, "this pushes `<feature_branch>` and opens a PR",
    then run `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/finalize-git.sh" --commit-msg "<msg>" --pr-title "<title>" --pr-body-file .bf/tmp/team-pr-body.md`.
-5. `/bf:review` (when in the DoD): run it on the PR. At its fix selection, select nothing, because
+6. `/bf:review` (when in the DoD): run `/bf:review --skip complexity` on the PR, because Phase 4.5
+   already ran the complexity gate. At its fix selection, select nothing, because
    developers make the fixes. Decline its offer to post. Turn each finding you agree with into a task,
    and note the reason for each one you reject.
-6. Bot comments (when in the DoD): run `bash "${CLAUDE_PLUGIN_ROOT}/skills/pr-comments/scripts/wait-for-review.sh" <pr>`.
+7. Bot comments (when in the DoD): run `bash "${CLAUDE_PLUGIN_ROOT}/skills/pr-comments/scripts/wait-for-review.sh" <pr>`.
    Then read `${CLAUDE_PLUGIN_ROOT}/skills/pr-comments/SKILL.md` and follow it inline, with one
    override: in Phase 3, each `accept` or `accept-different` item becomes a developer task through
    Phase 4. Once those tasks are merged, push, then go on to its Phase 4. Its closing gate stays
    with the user, because the replies are public.
-7. After any new merge, push it, then re-check items 2, 5 and 6.
+8. After any new merge, push it, then re-check items 3, 6 and 7.
 
 ## Retrospective
 

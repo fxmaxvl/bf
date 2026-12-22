@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for init-probe.sh's state_matches and base_ref against throwaway repos.
+# Smoke test for init-probe.sh's state_matches, --team and base_ref against throwaway repos.
 #
 # Usage: init-probe-smoke.sh
 # Output: one PASS/FAIL line per case; exit 0 when every case passes, 1 otherwise.
@@ -21,6 +21,11 @@ eq "no state -> null" "$(probe 'add dark mode')" None
 (cd "$repo" && HOME=$tmp/home bash "$dir/state-ops.sh" --init --slug dark-mode --idea 'add dark mode' --mode quick >/dev/null)
 eq "empty args resume" "$(probe '')" True
 eq "same idea and mode resume" "$(probe '--quick add dark mode')" True
+eq "--team does not break the match" "$(probe '--quick --team add dark mode')" True
+field() { (cd "$repo" && printf '%s' "$1" | bash "$dir/init-probe.sh" | python3 -c "import json,sys; print(json.load(sys.stdin)['$2'])"); }
+eq "--team sets team" "$(field '--quick --team add dark mode' team)" True
+eq "--team is stripped from idea" "$(field '--team add dark mode' idea)" "add dark mode"
+eq "no --team -> team false" "$(field 'add dark mode' team)" False
 eq "foreign idea" "$(probe '--quick fix login bug')" False
 eq "same idea, other mode" "$(probe 'add dark mode')" False
 eq "gh issue not in state" "$(probe '--quick GH-ISSUE:7 add dark mode')" False

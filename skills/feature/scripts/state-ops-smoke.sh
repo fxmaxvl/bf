@@ -107,5 +107,9 @@ co_read() { (cd "$co" && HOME=$tmp/commit-only bash "$script" | python3 -c 'impo
 eq "commit_only: init reads back as null" "$(co_read)" None
 (cd "$co" && HOME=$tmp/commit-only bash "$script" commit_only=true >/dev/null)
 eq "commit_only: a saved answer survives a read" "$(co_read)" True
+team_read() { (cd "$co" && HOME=$tmp/commit-only bash "$script" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("team", "missing"))'); }
+eq "team: unset reads back as false" "$(team_read)" False
+(cd "$co" && HOME=$tmp/commit-only bash "$script" team=true >/dev/null)
+eq "team: a saved flag survives a read" "$(team_read)" True
 
 [ "$fails" -eq 0 ]
