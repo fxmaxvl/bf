@@ -89,6 +89,17 @@ main = main_branch(root)
 
 state_path = os.path.join(root, '.bf', 'sessions', 'build-state.json')
 
+def load_state():
+    """The parsed build-state.json dict, or None for a missing, corrupt or non-dict file."""
+    if not os.path.exists(state_path):
+        return None
+    try:
+        with open(state_path) as f:
+            state = json.load(f)
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+        return None
+    return state if isinstance(state, dict) else None
+
 def state_matches():
     """None without state; True when the state belongs to this invocation.
 
@@ -97,12 +108,8 @@ def state_matches():
     """
     if not os.path.exists(state_path):
         return None
-    try:
-        with open(state_path) as f:
-            state = json.load(f)
-    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-        return False
-    if not isinstance(state, dict) or not all(
+    state = load_state()
+    if state is None or not all(
             k in state for k in ('slug', 'build_timestamp', 'phase', 'phase_status')):
         return False
     mode = state.get('mode')
@@ -124,14 +131,10 @@ def archive_done():
     state, a corrupt file included, is not archived. The mode is not checked: micro states have
     mode 'micro'.
     """
-    if not (team or rework) or not os.path.exists(state_path):
+    if not (team or rework):
         return False
-    try:
-        with open(state_path) as f:
-            state = json.load(f)
-    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-        return False
-    return isinstance(state, dict) and state.get('phase') == 'done'
+    state = load_state()
+    return state is not None and state.get('phase') == 'done'
 
 print(json.dumps({
     'quick':          quick,
