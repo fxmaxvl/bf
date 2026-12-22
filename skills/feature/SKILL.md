@@ -122,6 +122,8 @@ Quick mode skips **only** brainstorm and review-design. Every other phase — re
    - `state_matches` — `false` when the state belongs to another run (different idea, issue, ticket or mode, or a non-feature mode); empty arguments always match
    - `project_root` — git repository root
 
+   The script also prints `rework` and `archive_done`. This skill and bf:quick ignore both, because only bf:micro reads them.
+
 2. If `has_state` is `true` and `state_matches` is `false`: read the state's `slug`, `idea` and `mode` with `state-ops.sh`, show them, and ask one question: "A build-state from another run exists. Resume it, archive it and start fresh, or abort?" If the read returns `"corrupt": true`, say the state is unreadable and offer only archive or abort; do the same when its `mode` is not `full` or `quick`, since this skill cannot run another skill's phases. Resume: continue with step 3 using that state. Archive: `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" --archive` (moves it and its session log, temp and baseline files to `.bf/sessions/archive/`, never overwriting), then proceed to Phase 0. Abort: exit.
 
 3. If `has_state` is `true`: run `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh"` to load state and resume:
