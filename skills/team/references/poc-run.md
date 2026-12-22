@@ -15,7 +15,7 @@ records each decision as an ADR entry in `BRIEF.md`. This replaces bf:poc's "the
 steps fix the location (`./poc/<slug>/` or `~/.bf/pocs/<slug>/`) through `poc-paths.sh`, and write
 `BRIEF.md`. Then run its Phase 2 section (brief check). Record `poc_dir` and `brief_path` under
 `## Brainstorm` in the run's `brief`. `BRIEF.md` is the POC's own record, and the run's `brief`
-points at it. The plan-gate line comes from team On Invocation step 5.
+points at it. The plan-gate line comes from team On Invocation step 5 (resume or init).
 
 ## Phase 2: Playback and definition of done
 
