@@ -115,6 +115,7 @@ rb_read() { (cd "$co" && HOME=$tmp/commit-only bash "$script" | python3 -c 'impo
 eq "rework_base: unset reads back as null" "$(rb_read)" None
 (cd "$co" && HOME=$tmp/commit-only bash "$script" rework_base=abc1234 >/dev/null)
 eq "rework_base: a saved sha survives a read" "$(rb_read)" abc1234
-eq "rework_base: a saved sha survives a resume read" "$(rb_read)" abc1234
+(cd "$co" && HOME=$tmp/commit-only bash "$script" phase=review-impl >/dev/null)
+eq "rework_base: a saved sha survives a later phase write" "$(rb_read)" abc1234
 
 [ "$fails" -eq 0 ]
