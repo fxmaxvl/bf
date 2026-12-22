@@ -159,5 +159,5 @@ than defend the choice. Then wait for the verdict. The lead may also send you nu
 findings. When it does, rebase on `<feature branch>` first, so micro records the rework base after
 the rebase. Then read `<plugin root>/skills/micro/SKILL.md` and run the command the lead's message
 names on the findings, with the same gate answers. When the message names no command, run
-`/bf:micro --team`. Put any concern that is left after the one fix pass under Notes in the `DONE`
+`/bf:micro --team`. Put any concern that is left after the skill's last fix pass under Notes in the `DONE`
 report. Then redo the self-review, and send `DONE` with the new report.
