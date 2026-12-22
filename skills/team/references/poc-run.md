@@ -5,17 +5,22 @@ A POC run (`board.sh init --kind poc`) builds a proof of concept with the team. 
 work. Its hard rule holds for the whole run. No git: no branches, no worktrees, no commits, no PR.
 Reading repo state is fine. Where this file and the team phases differ, this file wins.
 
-## Phase 1: Understand
+## Phase 1: Interview
 
 Run inline, one question per turn, steps 2 to 4 of bf:poc's On Invocation section and its Phase 1
-section (interview and brainstorm). They fix the location (`./poc/<slug>/` or `~/.bf/pocs/<slug>/`) through
-`poc-paths.sh`, and write `BRIEF.md`. Then run its Phase 2 section (brief check). Record `poc_dir` and
-`brief_path` under `## Brainstorm` in the run's `brief`. `BRIEF.md` is the POC's own record, and the
-run's `brief` points at it.
+section (the interview). This is the product-owner interview of team Phase 1 (Interview). Ask the
+user the product items: the hypothesis, the proof of success, the core flow, and the scope and
+constraints. The lead decides the stack, the real versus faked parts and the approach itself. It
+records each decision as an ADR entry in `BRIEF.md`. This replaces bf:poc's "the user picks". The
+steps fix the location (`./poc/<slug>/` or `~/.bf/pocs/<slug>/`) through `poc-paths.sh`, and write
+`BRIEF.md`. Then run its Phase 2 section (brief check). Record `poc_dir` and `brief_path` under
+`## Brainstorm` in the run's `brief`. `BRIEF.md` is the POC's own record, and the run's `brief`
+points at it. The plan-gate line comes from team On Invocation step 5.
 
-## Phase 2: Definition of done
+## Phase 2: Playback and definition of done
 
-Propose this default, and ask one question to accept or edit it:
+Run one playback gate. Play back the hypothesis, the scope, the lead's stack and real-versus-faked
+choices, and the DoD below. Ask one question: approve, or correct. The default DoD items stay:
 1. All planned tasks are accepted.
 2. The smoke run passes end to end and shows the brief's "Proof of success".
 3. The sync check finds no drift between the code and `BRIEF.md`.
@@ -23,9 +28,12 @@ Propose this default, and ask one question to accept or edit it:
 
 ## Phase 3: Plan
 
-Split the core flow into components. Each `poc` task owns one subfolder of `poc_dir`. Tasks that
-share files go in sequence, through `--deps`. A task may also be `research`. There are no `micro`,
-`quick` or `bug-fix` tasks, because they commit.
+The plan belongs to the lead, as in team Phase 3 (Plan): the lead registers the tasks without a
+question, and asks for approval only when the plan-gate line in `brief` is on. Split the core flow
+into components. Each `poc` task owns one subfolder of `poc_dir`. Tasks that share files go in
+sequence, through `--deps`. A POC has no git and no rebase backstop, so the parallel same-file rule
+of team Phase 3 does not apply. A task may also be `research`. There are no `micro`, `quick` or
+`bug-fix` tasks, because they commit.
 
 ## Phase 4: Run the team
 
