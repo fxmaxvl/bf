@@ -43,7 +43,7 @@ Print as plain text (not in a code block).
 init → [clarify if needed] → execute → verify → [complexity guard (consistency under --team) → review-impl ⇄ fix, skipped for non-code changes] → verify (silent) → [GATE: ready?] finalize → cleanup
 ```
 
-Rework path (`--team --rework`, see Rework mode): init → execute → verify → one review-impl cycle, one fix pass → verify (silent) → finalize → cleanup.
+Rework path (`--team --rework`, see Rework mode): init → [clarify if needed] → execute → verify → one review-impl cycle, one fix pass → verify (silent) → [GATE: ready?] finalize → cleanup (skipped under bf:team).
 
 ## On Invocation
 
@@ -115,7 +115,7 @@ A bf:team developer runs `/bf:micro --team --rework` for a light rework: the lea
 
 - **Trigger.** The probe's `team` and `rework` are both true, and `## Target Repos` is empty. `--rework` without `--team` runs the normal flow. In a Target Repos run the checkout is new, so HEAD is not a rework base. Micro takes the full flow there.
 - **State.** Phase 0 (step 6, Override initial phase) saves `rework_base`, the HEAD sha before the rework edits. A non-null `rework_base` in state means rework mode. Later phases read it from state, because a resume has no arguments. Phase 0 also appends one line to `## Decisions` of `paths.session_log` (Block Writing Pattern, accumulate): `- Rework mode: consistency guard skipped, one review-impl cycle on git diff <sha>, one fix pass.` Write it only when `rework_base` is saved. The lead's phase check reads it. It stands in for the `Team mode:` line, which Phase 4 writes.
-- **Phase 3 (Verify).** After green, run `state-ops.sh phase=review-impl phase_status=in_progress` and go to Phase 5. This takes over Phase 4 step 5 (set the review-impl phase), because Phase 4 does not run. Write no `Team mode:` line.
+- **Phase 3 (Verify).** After green, skip Phase 4 steps 1 to 4 and go to Phase 4 step 5 (Set the review-impl phase). Write no `Team mode:` line.
 - **Phase 5 (Review Implementation).** Run one cycle, with the checks and prompts in Phase 5.
 - **Phase 6 and Phase 7** run unchanged.
 
@@ -211,21 +211,20 @@ When the phase is not skipped, run up to 3 scan → fix cycles:
 5. ```
    bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" phase=review-impl phase_status=in_progress
    ```
-   Rework mode keeps a second copy of this transition (Rework mode, Phase 3 (Verify)).
 6. Proceed immediately to Phase 5 (no approval gate).
 
 ## Phase 5 — Review Implementation
 
 Print banner: `── bf:micro | Review Implementation ───────────────────────────────`
 
-**Rework mode.** When state `rework_base` is not null, follow this block and the cycle steps below with these changes. Otherwise skip this block.
+**Rework mode.** When state `rework_base` is not null, follow this block with the cycle steps below. Outside Rework mode, skip this block.
 
 - First run `git merge-base --is-ancestor <rework_base> HEAD`. If it fails, the sha is gone or off this branch. Run `state-ops.sh rework_base=null phase=verify phase_status=in_progress`, append one line to `## Decisions` (`- Rework mode dropped: <sha> is not an ancestor of HEAD, full flow taken.`), and go back to Phase 4 (Complexity Guard) for the full flow.
-- Add this to the review-impl prompt and to the fix prompt: "Review the changes in `git diff <rework_base>` and in the untracked files from `git ls-files --others --exclude-standard`. This scope supersedes `changed_files`. You may read the surrounding code, and report a regression that these lines cause elsewhere. Do not raise concerns about code these lines do not affect."
+- Add this to the review-impl prompt and to the fix prompt: "Review the changes in `git diff <rework_base>` and in the untracked files from `git ls-files --others --exclude-standard -- . ':!.bf'`. This scope supersedes `changed_files`. You may read the surrounding code, and report a regression that these lines cause elsewhere. Do not raise concerns about code these lines do not affect."
 - Add this to the fix prompt: "Report each concern you did not fix, with the reason."
-- Run one cycle only. On CONCERN, ask the fix question as in step 4 and dispatch the fix agent at most once. Then go to step 5 (Set the finalize phase), with no second review and no 3rd-cycle message. List the concerns the fix pass left under `## Decisions`.
+- Run one cycle only. On CONCERN, ask the fix question as in step 4 (the CONCERN branch) and dispatch the fix agent at most once. Then go to step 5 (Set the finalize phase), with no second review and no 3rd-cycle message. List the concerns the fix pass left under `## Decisions`.
 
-Otherwise run up to 3 analyze → fix cycles:
+Run the cycle steps below. Outside Rework mode, run up to 3 analyze → fix cycles:
 
 1. Dispatch `feature/review-impl/SKILL.md` as an Agent (model: opus).
 2. Run: `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/check-report-status.sh" "<paths.temp>" --block "## Implementation Review"`
