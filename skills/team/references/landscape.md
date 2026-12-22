@@ -37,8 +37,8 @@ not code. Developers never edit them, so parallel developers cannot collide ther
   `openspec/project.md` describes. When the CLI exists, run `openspec validate <change-id>`. When the
   plan gate is on, it approves the proposal. Otherwise the proposal is part of the lead's plan. When
   the repo's own spec rules require the user to approve a proposal, ask the user. Each `tasks.md`
-  item maps to a board task. Tick an item when you accept its task. Add `openspec archive <change-id>` to the DoD unless the repo's rules say the
-  archive happens after merge.
+  item maps to a board task. Tick an item when you accept its task. Add `openspec archive
+  <change-id>` to the DoD unless the repo's rules say the archive happens after merge.
 - **Spec Kit** (`.specify/`): the feature's `spec.md`, `plan.md` and `tasks.md` under `specs/<n>-<name>/`
   play the same parts. Follow the repo's `.specify/` templates and constitution.
 - **ADRs:** a decision that contradicts or extends an ADR gets a new ADR through `/bf:adr-writer`
