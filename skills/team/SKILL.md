@@ -141,8 +141,12 @@ framework from Phase 0 applies, its documents are the plan, and `plan` maps thei
 - **Model, per task:** the developer's own model. The skill's nested agents keep their declared
   models. Use `sonnet` by default, the best value for coding. Use `opus` for `bug-fix` and for a task
   with tricky logic, concurrency or a wide blast radius.
-- **Order and parallel work.** Tasks that touch the same files go in sequence, through `--deps`.
-  Tasks with disjoint files can run in parallel. Run at most 4 developers at a time.
+- **Order and parallel work.** Code tasks may touch the same file when they change different
+  functions or hunks. Those run in parallel. Chain tasks through `--deps` only when their hunks or
+  functions overlap, or when one task defines a contract that another consumes. Each plan entry names
+  the files and the functions it changes, so the overlap check is visible. Each developer rebases on
+  `<feature_branch>` and re-runs its tests before `DONE`. The `board.sh merge` conflict path stays the
+  backstop. Run at most 4 developers at a time.
 - **Coverage.** Every DoD item maps to tasks or to a lead step in Phase 5. Write the mapping at the
   end of `plan`.
 
@@ -194,7 +198,9 @@ and both are normal. Isolated developers sometimes cannot load `SendMessage`. Ei
    `git diff <feature_branch>...<branch>`. Open the skill's session log in that worktree and check
    that every phase of the skill ran. A skipped phase is a rework finding, however small the change.
    In micro and quick, the complexity gate does not run under `--team`. A `Team mode:` line under
-   `## Decisions` records this, and micro runs the consistency gate in its place. That is expected.
+   `## Decisions` records this, and micro runs the consistency gate in its place. Under
+   `--team --rework`, a `Rework mode:` line records one review cycle on the rework diff, and the log
+   has no `Team mode:` line. Both are expected.
 2. Check every requirement of the task, one by one, against the code and the tests, not against the
    report's claim. That covers the acceptance criteria, the goal, and the decisions and spec lines
    the brief passed on. Run the tests in the worktree when the report's evidence is thin. For a new
@@ -217,10 +223,13 @@ and both are normal. Isolated developers sometimes cannot load `SendMessage`. Ei
 Then give one verdict:
 - **Accept:** `board.sh merge <id>`. When `merged` is true, stop the agent with `TaskStop`. A research
   task has nothing to merge: `board.sh set <id> status=done`, then stop the agent. When `conflict`
-  is true, send the developer the conflicting files, tell it to rebase on `<feature_branch>`, and
-  treat this as rework.
-- **Rework:** send numbered findings, each with the file, the problem and the expected result. The
-  developer runs `/bf:micro --team` on them.
+  is true, send the developer the conflicting files, tell it to rebase on `<feature_branch>` and run
+  `/bf:micro --team`, and treat this as rework.
+- **Rework:** send numbered findings, each with the file, the problem and the expected result. Label
+  each finding light or full. A finding is full when it changes a contract, data handling or an
+  approval boundary. When every finding is light, name `/bf:micro --team --rework` as the command in
+  the message. Otherwise name `/bf:micro --team`. This is a light rework, which is not a `light` task
+  from Phase 3 (Plan). Your acceptance review stays the backstop.
   Then `board.sh set <id> status=rework rework=+1`. After the third rework, stop sending it back.
   Re-plan instead: split the task, sharpen the criteria, or re-assign it on `opus`.
 
