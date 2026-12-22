@@ -115,7 +115,7 @@ A bf:team developer runs `/bf:micro --team --rework` for a light rework: the lea
 
 - **Trigger.** The probe's `team` and `rework` are both true, and `## Target Repos` is empty. `--rework` without `--team` runs the normal flow. In a Target Repos run the checkout is new, so HEAD is not a rework base. Micro takes the full flow there.
 - **State.** Phase 0 (step 6, Override initial phase) saves `rework_base`, the HEAD sha before the rework edits. A non-null `rework_base` in state means rework mode. Later phases read it from state, because a resume has no arguments. Phase 0 also appends one line to `## Decisions` of `paths.session_log` (Block Writing Pattern, accumulate): `- Rework mode: consistency guard skipped, one review-impl cycle on git diff <sha>, one fix pass.` Write it only when `rework_base` is saved. The lead's phase check reads it. It stands in for the `Team mode:` line, which Phase 4 writes.
-- **Phase 3 (Verify).** After green, skip Phase 4 steps 1 to 4 and go to Phase 4 step 5 (Set the review-impl phase). Write no `Team mode:` line.
+- **Phase 3 (Verify).** After green, skip the rest of Phase 4, the non-code change check included, and run only Phase 4 step 5 (Set the review-impl phase). Write no `Team mode:` line.
 - **Phase 5 (Review Implementation).** Run one cycle, with the checks and prompts in Phase 5.
 - **Phase 6 and Phase 7** run unchanged.
 
@@ -160,7 +160,7 @@ Dispatch `feature/verify/SKILL.md` as an Agent (model: sonnet), with the **Targe
 - Runs tests and lint, auto-fixes where possible.
 - Surfaces unrelated failures to the user.
 
-When tests and lint are green: proceed immediately to Phase 4. **Do not update `phase` — leave it as `verify`.** The complexity gate reads `phase=verify` to trigger scan mode. In Rework mode, Phase 4 does not run: follow Rework mode, Phase 3 (Verify).
+When tests and lint are green: proceed immediately to Phase 4. **Do not update `phase` — leave it as `verify`.** The complexity gate reads `phase=verify` to trigger scan mode. In Rework mode, Phase 4 runs only step 5 (Set the review-impl phase): follow Rework mode, Phase 3 (Verify).
 
 ## Phase 4 — Complexity Guard
 
