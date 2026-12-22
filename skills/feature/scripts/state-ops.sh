@@ -145,6 +145,7 @@ def read_output(root, state):
         'auto_fix_style':  state.get('auto_fix_style', AUTO_FIX_STYLE_DEFAULT),
         'skip_plan_gates': state.get('skip_plan_gates', SKIP_PLAN_GATES_DEFAULT),
         'team':            state.get('team') is True,
+        'rework_base':     state.get('rework_base'),
         'collect_todos':   state.get('collect_todos'),
         'commit_only':     state.get('commit_only'),
         'audit_started_at': state.get('audit_started_at'),
