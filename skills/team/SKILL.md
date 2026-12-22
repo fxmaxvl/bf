@@ -134,7 +134,7 @@ open it in Phase 5.
 ## Phase 3: Plan
 
 Write `plan`: the approach in a few lines, then one entry per task. Each entry has the id, title,
-repo, mode, model, dependencies, acceptance criteria, files, and whether it is `light`. When a
+repo, mode, model, dependencies, acceptance criteria, files and the functions it changes, and whether it is `light`. When a
 framework from Phase 0 applies, its documents are the plan, and `plan` maps their items to task ids.
 
 - **Small tasks.** One task is one reviewable change, one commit-sized idea, that you can review in
@@ -347,7 +347,7 @@ When the user approved a change to a DoD item later, its line reads `changed at 
 | Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
 | `board.sh prune-harness` lists worktrees under `.claude/worktrees/` from earlier runs or sessions | Show the removable list with each entry's ignored paths and ask which to remove. Write the approved paths, one per line, with the Write tool to `.bf/tmp/prune-approved.txt` and run `board.sh prune-harness --apply < <that file>`. An entry with `missing: true` has no directory left. `--apply` drops its registration and deletes its branch with `branch -d`. Leave every entry in `kept` alone. Its reason says why: `not_harness` (an approved path that is not a harness worktree this command may touch: gone from git's list, the main checkout, or the worktree it runs in), `recent` (newer than the age limit), `dirty` (changes outside `.bf/`), `unique_commits` (no other branch holds its HEAD), `on_board` (the board records it), `remove_failed` (git could not remove it) or `not_approved` (removable, but not on your list). A `remove_failed` entry needs a look before anything else is removed. |
 | `board.sh merge` reports `worktree_kept` | The worktree still has uncommitted files. Look at them before anything is discarded. `board.sh cleanup` retries the removal later. |
-| A question needs the user mid-run | When an answer would change the scope, pause the tasks it affects and ask one question. The other developers keep working. |
+| A question needs the user mid-run | When an answer would change the DoD or the agreed scope, pause the tasks it affects and ask one question. The other developers keep working. |
 | The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Run the Retrospective, then report which DoD items hold and which do not, and why. Ask one question on how to go on. When the run later meets the DoD, run the Retrospective again (`retro.md` step 1). |
 | `gh` fails or is not signed in when the retro files | Follow `retro.md` step 7. |
 | The user declines the retro issue, or the retro finds nothing new | Follow `retro.md` steps 5 and 6. |
