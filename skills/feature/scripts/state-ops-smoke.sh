@@ -111,5 +111,10 @@ team_read() { (cd "$co" && HOME=$tmp/commit-only bash "$script" | python3 -c 'im
 eq "team: unset reads back as false" "$(team_read)" False
 (cd "$co" && HOME=$tmp/commit-only bash "$script" team=true >/dev/null)
 eq "team: a saved flag survives a read" "$(team_read)" True
+rb_read() { (cd "$co" && HOME=$tmp/commit-only bash "$script" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("rework_base", "missing"))'); }
+eq "rework_base: unset reads back as null" "$(rb_read)" None
+(cd "$co" && HOME=$tmp/commit-only bash "$script" rework_base=abc1234 >/dev/null)
+eq "rework_base: a saved sha survives a read" "$(rb_read)" abc1234
+eq "rework_base: a saved sha survives a resume read" "$(rb_read)" abc1234
 
 [ "$fails" -eq 0 ]
