@@ -797,4 +797,109 @@ out=$(cd "$rc_repo" && bash "$BOARD" recover nope || true)
 check "recover of an unknown task fails" "d['error']=='unknown_task'" "$out"
 pass=$((pass + 1))
 
+# merge leaves an operation it did not start alone. The merge checkout can hold the user's own merge, with a staged result.
+mg="$tmp/mg"
+mkrepo "$mg"
+(cd "$mg" && bash "$BOARD" init --slug mg < /dev/null >/dev/null && bash "$BOARD" add t1 --title "T1" --mode micro >/dev/null && bash "$BOARD" branch t1 >/dev/null)
+git -C "$mg" worktree add -q "$tmp/mg-wt1" team/mg/t1
+printf 'one\n' > "$tmp/mg-wt1/t1.txt" && git -C "$tmp/mg-wt1" add t1.txt && git -C "$tmp/mg-wt1" commit -qm "t1 adds a file"
+(cd "$mg" && bash "$BOARD" set t1 status=review "worktree=$tmp/mg-wt1" >/dev/null)
+git -C "$mg" checkout -q -b theirs main && printf 'o\n' > "$mg/o.txt" && git -C "$mg" add o.txt && git -C "$mg" commit -qm "theirs adds o"
+git -C "$mg" checkout -q feat/mg
+git -C "$mg" merge -q --no-commit --no-ff theirs
+head_before=$(git -C "$mg" rev-parse HEAD)
+out=$(cd "$mg" && bash "$BOARD" merge t1)
+check "merge leaves the user's own merge alone and reports it" "d['merged'] is False and d['conflict'] is False and d['blocked'] is True and d['reason']=='merge_in_progress' and 'merge' in d['detail']" "$out"
+[ -e "$mg/.git/MERGE_HEAD" ] && [ "$(git -C "$mg" rev-parse HEAD)" = "$head_before" ] && [ "$(git -C "$mg" diff --cached --name-only)" = "o.txt" ] || { echo "FAIL: merge aborted or changed the user's merge"; exit 1; }
+git -C "$mg" merge --abort
+printf 'lead\n' > "$mg/a.txt" && git -C "$mg" commit -qam "lead edits a"
+git -C "$mg" checkout -q -b theirs2 main && printf 'theirs\n' > "$mg/a.txt" && git -C "$mg" commit -qam "theirs2 edits a"
+git -C "$mg" checkout -q feat/mg
+git -C "$mg" merge -q theirs2 >/dev/null 2>&1 || true
+out=$(cd "$mg" && bash "$BOARD" merge t1)
+check "merge leaves the user's conflicted merge alone" "d['merged'] is False and d['conflict'] is False and d['blocked'] is True and d['reason']=='merge_in_progress'" "$out"
+[ -e "$mg/.git/MERGE_HEAD" ] && [ -n "$(git -C "$mg" diff --name-only --diff-filter=U)" ] || { echo "FAIL: merge aborted the user's conflicted merge"; exit 1; }
+git -C "$mg" merge --abort
+out=$(cd "$mg" && bash "$BOARD" merge t1)
+check "the same merge succeeds once the user's merge is gone" "d['merged'] is True" "$out"
+
+# A rescue commit of recover is checked by no hook. merge refuses a task branch that holds one.
+(cd "$mg" && bash "$BOARD" add t2 --title "T2" --mode micro >/dev/null && bash "$BOARD" branch t2 >/dev/null)
+git -C "$mg" worktree add -q "$tmp/mg-wt2" team/mg/t2
+printf 'two\n' > "$tmp/mg-wt2/t2.txt" && git -C "$tmp/mg-wt2" add t2.txt && git -C "$tmp/mg-wt2" commit -qm "t2 adds a file"
+printf 'secret\n' > "$tmp/mg-wt2/unsaved.txt"
+(cd "$mg" && bash "$BOARD" set t2 status=review "worktree=$tmp/mg-wt2" >/dev/null)
+out=$(cd "$mg" && bash "$BOARD" recover t2)
+check "recover saves the unsaved file" "d['recovered'] is True and d['files']==['unsaved.txt']" "$out"
+head_before=$(git -C "$mg" rev-parse HEAD)
+out=$(cd "$mg" && bash "$BOARD" merge t2)
+check "merge refuses a task branch with a rescue commit" "d['merged'] is False and d['conflict'] is False and d['blocked'] is False and d['reason']=='rescue_commit' and len(d['commits'])==1" "$out"
+[ "$(git -C "$mg" rev-parse HEAD)" = "$head_before" ] && [ ! -e "$mg/.git/MERGE_HEAD" ] || { echo "FAIL: a refused merge changed the lead checkout"; exit 1; }
+out=$(cd "$mg" && bash "$BOARD" status)
+check "a refused merge leaves the task in review" "[t['status'] for t in d['tasks'] if t['id']=='t2']==['review']" "$out"
+git -C "$mg" worktree add -q "$tmp/mg-wt2b" team/mg/t2
+git -C "$tmp/mg-wt2b" reset -q --soft HEAD~1
+git -C "$tmp/mg-wt2b" commit -qm "t2 saves unsaved.txt again"
+(cd "$mg" && bash "$BOARD" set t2 "worktree=$tmp/mg-wt2b" >/dev/null)
+out=$(cd "$mg" && bash "$BOARD" merge t2)
+check "merge accepts the branch once the rescue commit is undone" "d['merged'] is True" "$out"
+
+# A hook must not stop the rescue. A failing pre-commit, prepare-commit-msg or post-checkout hook leaves recover whole.
+hk="$tmp/hooks"
+mkrepo "$hk"
+(cd "$hk" && bash "$BOARD" init --slug hk < /dev/null >/dev/null)
+for n in 1 2 3; do
+  (cd "$hk" && bash "$BOARD" add "t$n" --title "T$n" --mode micro >/dev/null && bash "$BOARD" branch "t$n" >/dev/null)
+  git -C "$hk" worktree add -q "$tmp/hk-wt$n" "team/hk/t$n"
+  printf 'edit\n' >> "$tmp/hk-wt$n/a.txt"
+  (cd "$hk" && bash "$BOARD" set "t$n" status=in_progress "worktree=$tmp/hk-wt$n" >/dev/null)
+done
+n=0
+for hook in pre-commit prepare-commit-msg post-checkout; do
+  n=$((n + 1))
+  printf '#!/bin/sh\nexit 1\n' > "$hk/.git/hooks/$hook" && chmod +x "$hk/.git/hooks/$hook"
+  out=$(cd "$hk" && bash "$BOARD" recover "t$n" || true)
+  check "a failing $hook hook does not stop recover" "d['recovered'] is True and len(d['wip_commit'])==40 and d['files']==['a.txt']" "$out"
+  [ "$(git -C "$hk" rev-parse "team/hk/t$n")" = "$(python3 -c "import json,sys;print(json.load(sys.stdin)['wip_commit'])" <<<"$out")" ] || { echo "FAIL: $hook: the WIP commit is not the branch tip"; exit 1; }
+  [ -z "$(git -C "$tmp/hk-wt$n" branch --show-current)" ] || { echo "FAIL: $hook: the branch is still held"; exit 1; }
+  rm "$hk/.git/hooks/$hook"
+done
+out=$(tail -n 1 "$hk/.bf/team/hk/events.jsonl" | python3 -c "import json,sys;print(json.dumps(json.load(sys.stdin)))")
+check "a recover past a failing hook still logs its event" "d['cmd']=='recover' and d['id']=='t3' and d['result']['recovered'] is True" "$out"
+
+# git can list the old worktree after its directory is gone. recover drops that one registration, whether or not it is locked.
+ms="$tmp/missing"
+mkrepo "$ms"
+(cd "$ms" && bash "$BOARD" init --slug ms < /dev/null >/dev/null)
+for n in 1 2; do (cd "$ms" && bash "$BOARD" add "t$n" --title "T$n" --mode micro >/dev/null && bash "$BOARD" branch "t$n" >/dev/null); done
+git -C "$ms" worktree add -q --lock "$tmp/ms gone" team/ms/t1
+git -C "$ms" worktree add -q "$tmp/ms other gone" team/ms/t2
+(cd "$ms" && bash "$BOARD" set t1 status=in_progress "worktree=$tmp/ms gone" >/dev/null)
+rm -rf "$tmp/ms gone" "$tmp/ms other gone"
+out=$(cd "$ms" && bash "$BOARD" recover t1 || true)
+check "recover drops the registration of a worktree whose directory is gone" "d['recovered'] is True and d['blocked'] is False and d['directory_missing'] is True and d['wip_commit']=='' and d['files']==[] and os.path.realpath(d['old_worktree'])==os.path.realpath('$tmp/ms gone')" "$out"
+git -C "$ms" worktree add -q "$tmp/ms new" team/ms/t1 || { echo "FAIL: the branch is still held"; exit 1; }
+listed=$(git -C "$ms" worktree list --porcelain)
+case "$listed" in *"ms other gone"*) ;; *) echo "FAIL: recover pruned a worktree that is not the task's"; exit 1;; esac
+out=$(python3 -c "import json;print(json.dumps([t for t in json.load(open('$ms/.bf/team/ms/board.json'))['tasks'] if t['id']=='t1'][0]))")
+check "recover of a missing directory clears the board worktree" "d['worktree']=='' and d['status']=='in_progress'" "$out"
+out=$(tail -n 1 "$ms/.bf/team/ms/events.jsonl" | python3 -c "import json,sys;print(json.dumps(json.load(sys.stdin)))")
+check "recover of a missing directory logs one event" "d['cmd']=='recover' and d['id']=='t1' and d['result']['directory_missing'] is True and d['changes']['worktree'][1]==''" "$out"
+
+# A lead worktree that was deleted with rm -rf stays registered in git and holds the feature branch. init drops only that registration.
+ad="$tmp/adopt"
+mkrepo "$ad"
+git -C "$ad" worktree add -q -b side-b "$tmp/adopt wt" main
+git -C "$ad" worktree add -q "$tmp/adopt other" -b side-c main
+(cd "$tmp/adopt wt" && bash "$BOARD" init --slug ad --branch current < /dev/null >/dev/null)
+git -C "$ad" worktree lock "$tmp/adopt wt"
+rm -rf "$tmp/adopt wt" "$tmp/adopt other"
+out=$(cd "$ad" && bash "$BOARD" init --slug ad < /dev/null || true)
+check "resume adopts the current checkout when the recorded one was deleted without git" "d['resumed'] is True and d['feature_branch']=='side-b' and os.path.realpath(d['root'])==os.path.realpath('$ad')" "$out"
+[ "$(git -C "$ad" branch --show-current)" = "side-b" ] || { echo "FAIL: adopting did not check out the feature branch"; exit 1; }
+listed=$(git -C "$ad" worktree list --porcelain)
+case "$listed" in *"adopt wt"*) echo "FAIL: the registration of the old lead worktree is still listed"; exit 1;; esac
+case "$listed" in *"adopt other"*) ;; *) echo "FAIL: init pruned a worktree that is not the old lead"; exit 1;; esac
+pass=$((pass + 1))
+
 echo "board-smoke: $pass passed"

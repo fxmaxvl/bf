@@ -87,7 +87,10 @@ source path. Planning and briefs draw from these two sections.
   round. Name the recorded `worktree` and `branch` in the message or the brief, and tell the developer
   to continue in them. Micro must not start a second checkout, because that one starts from the
   remote's default branch and loses the first round. `board.sh recover <id>` changes nothing for an
-  other-repo task. It returns the recorded `checkout` and `branch`. Check
+  other-repo task. It returns the recorded `checkout` and `branch`, which are empty in the first round.
+  Before a re-spawn, read the `## Target Repos` block of the old developer's session log in the session
+  repo, and record it with `board.sh set <id> branch=<branch> worktree=<checkout>`. When there is no such
+  block, the new developer starts fresh. Check
   `git -C <checkout> status` before a re-spawn: uncommitted work there is the old developer's.
 - **Phase 5:** run the checks in each repo's lead worktree. Commit the files the lead owns there
   by explicit path first (`git add -- <paths>`, then `git commit -m <msg> -- <paths>`). Open one PR

@@ -58,13 +58,17 @@ this one:
 > task already has a checkout, `<recorded checkout>` on branch `<recorded branch>`. Continue in them.
 > Micro must not make a second checkout, because the commits of the first round are there. Give
 > micro the checkout with its `--reuse` mode. In a re-spawn, check `git -C <recorded checkout> status`
-> first: uncommitted work there is your predecessor's.
+> first: uncommitted work there is your predecessor's. The lead fills `<recorded checkout>` and
+> `<recorded branch>` from the board, after it reads them from your predecessor's session log. When
+> your predecessor never made a checkout, the lead leaves them out, and the first-round text applies.
 
 ## Branch
 
 You run in your own git worktree, and every agent you spawn inherits it. Before anything else, run
 `git checkout <task branch>`, then `git rev-parse --show-toplevel`. Your toplevel must differ from
-`<main checkout path>`, the lead's checkout. When it does not, stop and tell the lead.
+`<root from board.sh init>`, the lead's checkout. Fill it with the `root` value that `board.sh init`
+returned, never with the main checkout's path, because the lead's checkout can be a linked worktree.
+When your toplevel equals it, stop and tell the lead.
 
 - Edit and commit only in your worktree. Never push, never open a PR, never merge.
 - Before every report, run `git rebase <feature branch>`, then re-run the tests. When the rebase
@@ -158,8 +162,12 @@ Decisions: <small calls you made, one per line, or "none">
 Notes: <risks, follow-ups the lead should know, or "none">
 ```
 
-**Re-spawn with a WIP commit.** When the lead's brief says your task branch ends in a WIP commit, it
-holds your predecessor's unfinished work. Review it, fix it and fold it into your work. When the brief
+**Re-spawn with a rescue commit.** When the lead's brief says your task branch ends in a rescue
+commit, it holds your predecessor's unfinished work. The lead saved it with every hook off, so no hook
+checked it, and it must not reach the feature branch as it is. As your first step, before any rebase
+or new commit, run `git reset --soft HEAD~1`, so that HEAD is still that commit. Review the staged
+changes, fix them, fold them into your work, and commit them again with hooks on. The lead's merge
+refuses a branch that still holds the rescue commit. When the brief
 says you did not write the code, answer `WHY` from the code, the tests and the session log at the old
 worktree path the brief names. Do not guess what the first developer meant.
 
