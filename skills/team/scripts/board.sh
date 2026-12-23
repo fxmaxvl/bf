@@ -16,7 +16,10 @@
 #                                              # back to the main checkout. A resume from another checkout fails with
 #                                              # wrong_checkout and names the recorded one, unless that directory is gone:
 #                                              # then init adopts the current checkout. Any other command fails with
-#                                              # lead_checkout_missing when it is gone. No command removes, detaches or
+#                                              # lead_checkout_missing when it is gone, and with lead_checkout_unreadable when
+#                                              # a stat error other than not-found hides it (nothing changes). A moved directory
+#                                              # or an unmounted volume looks gone, so the lead asks the user before it runs
+#                                              # init to adopt. No command removes, detaches or
 #                                              # recovers the main checkout or the lead's checkout.
 #                                              # When init adopts the current checkout, it drops the git registration of the
 #                                              # recorded lead worktree, only that one and only when its directory is gone.
@@ -47,41 +50,60 @@
 #                                               # files the merge would overwrite. detail holds the tail of git's output.
 #                                               # A blocked merge is not a conflict and not rework: nothing changed, and the task
 #                                               # keeps its status.
-#                                               # Before it runs git merge, merge checks the merge checkout for an unfinished
-#                                               # merge, rebase, cherry-pick, revert or unmerged files. When it finds one it
-#                                               # returns {blocked: true, reason: rebase_in_progress|merge_in_progress|
-#                                               # unmerged_files, detail} and touches nothing. It never aborts an operation it
-#                                               # did not start.
+#                                               # Before the branch check and before it runs git merge, merge checks the merge
+#                                               # checkout for an unfinished merge, rebase, cherry-pick, revert or unmerged
+#                                               # files. A stopped rebase leaves HEAD detached, so this check comes first.
+#                                               # When it finds one it returns {blocked: true, reason: rebase_in_progress|
+#                                               # merge_in_progress|unmerged_files, detail} and touches nothing. It never
+#                                               # aborts an operation it did not start.
 #                                               # It also refuses a task branch that holds a rescue commit of recover between
-#                                               # the feature branch and the branch tip. The commit subject starts with
-#                                               # RESCUE_SUBJECT. It returns {merged: false, conflict: false, blocked: false,
-#                                               # reason: rescue_commit, commits, detail} and changes nothing. The task goes
-#                                               # back to its developer, who commits that work again with hooks on.
-#   board.sh recover <id>                       # frees a task branch that an old worktree still holds, so a new developer can
+#                                               # the feature branch and the branch tip, not only at the tip. The commit
+#                                               # subject starts with RESCUE_SUBJECT. It returns {merged: false, conflict:
+#                                               # false, blocked: false, reason: rescue_commit, commits (oldest first),
+#                                               # undo_to, detail} and changes nothing. undo_to is the parent of the oldest
+#                                               # rescue commit. The task goes back to its developer, who runs
+#                                               # git reset --soft <undo_to> and commits that work again with hooks on.
+#   board.sh recover <id> [--drop-missing]      # frees a task branch that an old worktree still holds, so a new developer can
 #                                               # check it out. For a code task in the session repo it finds the worktree that
-#                                               # holds the branch, also one stopped in a rebase. It commits the tracked and
-#                                               # untracked, non-ignored files outside .bf/ as one WIP commit on the task branch
-#                                               # with the subject RESCUE_SUBJECT plus the task id, then detaches that worktree's
-#                                               # HEAD. Both git calls run with core.hooksPath=/dev/null, so no hook can block
-#                                               # the rescue. The commit is not checked by hooks, so the developer undoes it
-#                                               # with a soft reset and commits the work again with hooks on, and merge refuses
-#                                               # the branch while that commit is on it. It keeps the directory, so ignored
-#                                               # files and the session log stay. It
-#                                               # clears a board worktree that named it. A nested git repo is not committed (it
-#                                               # would become a gitlink) and is listed in left_out.
-#                                               # When git lists the old worktree but its directory is gone, nothing can be
-#                                               # saved. recover unlocks and removes that one registration (never a repo-wide
-#                                               # prune), which frees the branch, clears the board worktree when it named
-#                                               # that path, logs the event, and returns recovered: true with
-#                                               # directory_missing: true, wip_commit empty and no files.
+#                                               # holds the branch, also one stopped in a rebase, and also one whose directory
+#                                               # is gone (its rebase state is read from its admin directory). It commits the
+#                                               # tracked and untracked, non-ignored files outside .bf/ as one rescue commit on
+#                                               # the task branch with the subject RESCUE_SUBJECT plus the task id, then
+#                                               # detaches that worktree's HEAD. Both git calls run with core.hooksPath=/dev/null,
+#                                               # so no hook can block the rescue. The commit is not checked by hooks, so the
+#                                               # developer undoes it with git reset --soft <undo_to> and commits the work
+#                                               # again with hooks on, and merge refuses the branch while a rescue commit is
+#                                               # on it. The reset can also fold real commits made after the oldest rescue
+#                                               # commit into the staged changes, so the developer commits those again too.
+#                                               # recover keeps the directory, so ignored files and the session log stay. It
+#                                               # clears a board worktree that named it, and records the old worktree's path and
+#                                               # detached HEAD on the task as recovered_worktree (see prune-harness).
+#                                               # A nested git repo is not committed (it would become a gitlink) and is listed
+#                                               # in left_out.
+#                                               # When git lists the old worktree but os.stat says its directory is gone
+#                                               # (only FileNotFoundError and NotADirectoryError count), nothing can be saved.
+#                                               # The directory may be deleted, moved, or on a volume that is not mounted, and
+#                                               # the path cannot tell which. Without --drop-missing recover returns blocked:
+#                                               # true, reason directory_missing and changes nothing, so the lead can ask the
+#                                               # user. With --drop-missing it unlocks and removes that one registration (never
+#                                               # a repo-wide prune), which frees the branch, clears the board worktree when it
+#                                               # named that path, logs the event, and returns recovered: true with
+#                                               # directory_missing: true, wip_commit empty and no files. Any other stat error,
+#                                               # such as an unreadable parent, returns blocked: true, reason
+#                                               # directory_unreadable and changes nothing.
 #                                               # Output: {recovered, blocked, reason, id, branch, repo, checkout, old_worktree,
-#                                               # directory_missing, wip_commit (empty when nothing was saved), files, left_out}.
+#                                               # directory_missing, wip_commit (empty when nothing was saved), files, left_out,
+#                                               # rescue_commits, undo_to}. For a code task rescue_commits (oldest first) and
+#                                               # undo_to list every rescue commit between the feature branch and the task
+#                                               # branch, also when this call saved nothing new, and in the no_old_worktree and
+#                                               # directory_missing cases. undo_to is '' when there is none.
 #                                               # It changes nothing, and logs nothing, in these cases: no worktree holds the
 #                                               # branch (reason no_old_worktree), an other-repo task (reason other_repo, with
 #                                               # the recorded checkout and branch to continue in), and blocked: true with
 #                                               # reason rebase_in_progress, merge_in_progress, unmerged_files,
-#                                               # held_by_lead_checkout (the main or lead checkout holds the branch) or
-#                                               # remove_failed (git could not drop the registration of a missing directory).
+#                                               # held_by_lead_checkout (the main or lead checkout holds the branch),
+#                                               # directory_missing, directory_unreadable or remove_failed (git could not drop
+#                                               # the registration of a missing directory).
 #   board.sh status                             # read-only, writes no event. A task in_progress, review or rework also
 #                                               # gets live_worktree (the worktree that has its branch checked out, ''
 #                                               # when none) and phase, phase_status, updated_at from
@@ -126,7 +148,10 @@
 #                                               #                   the worktree it runs in
 #                                               #   recent          newer than <days>, or no sign of age could be read
 #                                               #   dirty           changes outside .bf/, or git status failed
-#                                               #   unique_commits  no other branch or remote branch holds its HEAD
+#                                               #   unique_commits  no other branch or remote branch holds its HEAD. The rule
+#                                               #                   is skipped for the old worktree that recover
+#                                               #                   detached, when that task is done, the path matches
+#                                               #                   and its HEAD is still the recorded one.
 #                                               #   on_board        the current board records it
 #                                               #   remove_failed   git could not remove it. A failed remove leaves
 #                                               #                   the worktree unlocked, and its branch stays.
@@ -165,7 +190,7 @@ if [ "${1:-}" = "prune-harness" ]; then
 fi
 
 TEAM_SCRIPTS="$(cd "$(dirname "$0")" && pwd)" BOARD_IDEA="$idea" BOARD_APPROVED="$approved" python3 -B - "$@" <<'PY'
-import functools, json, os, re, subprocess, sys, time
+import functools, json, os, re, stat, subprocess, sys, time
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.environ['TEAM_SCRIPTS'])
@@ -221,6 +246,19 @@ def lead_of(board):
     return board.get('lead_checkout') or ROOT
 
 
+def dir_state(path):
+    """'dir', 'gone' or 'unreadable'. Only FileNotFoundError and NotADirectoryError from os.stat prove that a
+    directory is gone. A moved directory or an unmounted volume looks the same, which the caller cannot tell.
+    Any other error, such as an unreadable parent, proves nothing, so it is 'unreadable' and nothing may change."""
+    try:
+        st = os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return 'gone'
+    except OSError:
+        return 'unreadable'
+    return 'dir' if stat.S_ISDIR(st.st_mode) else 'gone'
+
+
 def paths(slug):
     run = os.path.join(TEAM_DIR, slug)
     return {'root': ROOT, 'run_dir': run, 'brief': os.path.join(run, 'brief.md'),
@@ -252,8 +290,11 @@ def load():
     if run is None:
         fail('no_run', 'run board.sh init first')
     set_lead(run[0]['root'])
-    if not os.path.isdir(LEAD):
-        fail('lead_checkout_missing', '%s is gone. Run board.sh init --slug %s from the checkout you work in to adopt it.' % (LEAD, run[1]['slug']))
+    state = dir_state(LEAD)
+    if state == 'unreadable':
+        fail('lead_checkout_unreadable', '%s cannot be read. Fix its permissions. Nothing was changed.' % LEAD)
+    if state == 'gone':
+        fail('lead_checkout_missing', '%s is gone. It may have been moved, or its volume is not mounted. Ask the user, then run board.sh init --slug %s from the checkout you work in to adopt the current one.' % (LEAD, run[1]['slug']))
     return run
 
 
@@ -378,10 +419,13 @@ def cmd_init(args):
     if resumed:
         board = json.load(open(p['board']))
         recorded = lead_of(board)
-        if os.path.realpath(recorded) != os.path.realpath(LEAD) and os.path.isdir(recorded):
-            fail('wrong_checkout', 'run %s belongs to the checkout %s. Run init there.' % (slug, recorded))
         board['lead_checkout'] = LEAD
         if os.path.realpath(recorded) != os.path.realpath(LEAD):
+            state = dir_state(recorded)
+            if state == 'unreadable':
+                fail('lead_checkout_unreadable', '%s cannot be read. Fix its permissions. Nothing was changed.' % recorded)
+            if state == 'dir':
+                fail('wrong_checkout', 'run %s belongs to the checkout %s. Run init there.' % (slug, recorded))
             gone_lead = recorded
     current = git('branch', '--show-current', cwd=LEAD).stdout.strip()
     if not current:
@@ -604,17 +648,23 @@ def _main_checkout(real_repo):
     return os.path.realpath(entries[0]['path'] if entries else real_repo)
 
 
+def unlock_and_remove(path, cwd):
+    """Drop git's registration of the worktree at path, whose directory is gone. Git refuses to remove a
+    locked worktree, so unlock first. Returns True when git dropped it."""
+    git('worktree', 'unlock', path, cwd=cwd, check=False)
+    return git('worktree', 'remove', path, cwd=cwd, check=False).returncode == 0
+
+
 def drop_registration(path):
-    """Drop git's registration of the one worktree at path, when its directory is gone. Unlock it first,
-    because git refuses to remove a locked worktree. Returns True when git dropped it. It never runs a
-    repo-wide git worktree prune, and it never touches the main checkout or a directory that exists."""
-    if os.path.isdir(path) or os.path.realpath(path) == main_checkout(LEAD):
+    """Drop git's registration of the one worktree at path, when its directory is gone. Returns True when git
+    dropped it. It never runs a repo-wide git worktree prune, and it never touches the main checkout or a
+    directory that exists or cannot be read."""
+    if dir_state(path) != 'gone' or os.path.realpath(path) == main_checkout(LEAD):
         return False
     real = os.path.realpath(path)
     if not any(os.path.realpath(e['path']) == real for e in list_worktrees(LEAD)):
         return False
-    git('worktree', 'unlock', path, cwd=LEAD, check=False)
-    return git('worktree', 'remove', '--force', path, cwd=LEAD, check=False).returncode == 0
+    return unlock_and_remove(path, LEAD)
 
 
 @functools.lru_cache(maxsize=None)
@@ -697,6 +747,16 @@ def retire_worktree(path, home, deleted, kept):
     return 'removed'
 
 
+def rescue_commits(home, feature, branch):
+    """(rescue commits between feature and branch, oldest first, and the undo target). The undo target is
+    the parent of the oldest one, or '' when there is none. A rescue commit is not always the branch tip,
+    so the developer resets to the undo target and never counts back from HEAD."""
+    lines = git('log', '--reverse', '--format=%H %s', '%s..%s' % (feature, branch), cwd=home, check=False).stdout.splitlines()
+    shas = [l.split(' ', 1)[0] for l in lines if l.split(' ', 1)[-1].startswith(RESCUE_SUBJECT)]
+    undo = git('rev-parse', shas[0] + '^', cwd=home, check=False).stdout.strip() if shas else ''
+    return shas, undo
+
+
 def cmd_merge(args):
     if not args:
         fail('bad_args', 'merge <id>')
@@ -706,24 +766,24 @@ def cmd_merge(args):
     if not t['branch']:
         fail('no_branch', t['id'])
     home, feature = merge_home(board, t)
+    # An unfinished operation is not ours. It runs before the branch check, because a stopped rebase leaves
+    # HEAD detached. Abort only a merge that this call starts, never one that was already under way, and
+    # change nothing.
+    why = unfinished_operation(home)
+    if why:
+        emit({'merged': False, 'conflict': False, 'blocked': True, 'reason': why,
+              'detail': 'the checkout %s has an unfinished operation (%s). Finish or abort it yourself, then merge again.' % (home, why)})
+        return
     current = git('branch', '--show-current', cwd=home).stdout.strip()
     if current != feature:
         fail('wrong_branch', '%s is on %s, not %s' % (home, current, feature))
     # A rescue commit of recover holds work that no hook checked, and the push would publish it. The task
     # goes back to its developer, who commits that work again. This is neither a conflict nor a block.
-    rescue = [l.split(' ', 1) for l in git('log', '--format=%H %s', '%s..%s' % (feature, t['branch']), cwd=home, check=False).stdout.splitlines()
-              if l.split(' ', 1)[-1].startswith(RESCUE_SUBJECT)]
+    rescue, undo_to = rescue_commits(home, feature, t['branch'])
     if rescue:
         emit({'merged': False, 'conflict': False, 'blocked': False, 'reason': 'rescue_commit',
-              'commits': [sha for sha, subject in rescue],
-              'detail': 'task branch %s still holds the rescue commit of board.sh recover. Send the task back to its developer to undo it with a soft reset and commit the work again with hooks on.' % t['branch']})
-        return
-    # An unfinished operation is not ours. Abort only a merge that this call starts, never one that was
-    # already under way, and change nothing.
-    why = unfinished_operation(home)
-    if why:
-        emit({'merged': False, 'conflict': False, 'blocked': True, 'reason': why,
-              'detail': 'the checkout %s has an unfinished operation (%s). Finish or abort it yourself, then merge again.' % (home, why)})
+              'commits': rescue, 'undo_to': undo_to,
+              'detail': 'task branch %s still holds the rescue commit of board.sh recover. Send the task back to its developer to run git reset --soft %s, then commit the work again with hooks on.' % (t['branch'], undo_to)})
         return
     r = git('merge', '--no-ff', '-m', 'Merge task %s: %s' % (t['id'], t['title']), t['branch'], cwd=home, check=False)
     if r.returncode != 0:
@@ -758,17 +818,35 @@ def git_path(wt, name):
     return git('rev-parse', '--path-format=absolute', '--git-path', name, cwd=wt, check=False).stdout.strip()
 
 
+def admin_dir(path, repo):
+    """The admin directory of the linked worktree at path, under <git common dir>/worktrees/, found by the
+    gitdir file in it. It stays when the worktree directory is gone. '' when there is none."""
+    common = git('rev-parse', '--path-format=absolute', '--git-common-dir', cwd=repo).stdout.strip()
+    base, real = os.path.join(common, 'worktrees'), os.path.realpath(path)
+    for name in os.listdir(base) if os.path.isdir(base) else []:
+        try:
+            gitdir = open(os.path.join(base, name, 'gitdir')).read().strip()
+        except OSError:
+            continue
+        if os.path.realpath(os.path.dirname(gitdir)) == real:
+            return os.path.join(base, name)
+    return ''
+
+
 def holder_of(branch, repo):
     """The worktree that holds the branch, or ''. Unlike worktree_of it also finds the main checkout and the
     lead's checkout, and a worktree whose rebase of the branch stopped: its HEAD is detached, so
-    git worktree list shows no branch for it, but git still refuses to check the branch out elsewhere."""
+    git worktree list shows no branch for it, but git still refuses to check the branch out elsewhere.
+    When the directory is gone, the head-name file of the rebase is read from the admin directory."""
     ref = 'refs/heads/' + branch
     for entry in list_worktrees(repo):
         if entry['branch'] == ref:
             return entry['path']
-        if not entry['branch'] and os.path.isdir(entry['path']):
-            for d in ('rebase-merge', 'rebase-apply'):
-                head_name = os.path.join(git_path(entry['path'], d), 'head-name')
+        if not entry['branch']:
+            here = dir_state(entry['path']) == 'dir'
+            admin = '' if here else admin_dir(entry['path'], repo)
+            for d in ('rebase-merge', 'rebase-apply') if here or admin else ():
+                head_name = os.path.join(git_path(entry['path'], d) if here else os.path.join(admin, d), 'head-name')
                 if os.path.isfile(head_name) and open(head_name).read().strip() == ref:
                     return entry['path']
     return ''
@@ -786,8 +864,10 @@ def unfinished_operation(wt):
 
 
 def cmd_recover(args):
-    if not args:
-        fail('bad_args', 'recover <id>')
+    drop_missing = '--drop-missing' in args
+    args = [a for a in args if a != '--drop-missing']
+    if len(args) != 1:
+        fail('bad_args', 'recover <id> [--drop-missing]')
     p, board = load()
     no_git_for_poc(board)
     t = task(board, args[0])
@@ -797,33 +877,51 @@ def cmd_recover(args):
     if t.get('repo'):
         emit(dict(out, reason='other_repo', checkout=t['worktree']))  # its checkout is not in the session repo
         return
+    changes = recover_code(p, board, t, out, drop_missing)
+    # The rescue commits are listed in every result for a code task, also when this call saved nothing new.
+    out['rescue_commits'], out['undo_to'] = rescue_commits(LEAD, board['feature_branch'], t['branch'])
+    if changes is not None:
+        log_event(p, 'recover', t['id'], changes, out)
+    emit(out)
+
+
+def recover_code(p, board, t, out, drop_missing):
+    """Frees the task branch of a code task and fills out. Returns the board changes to log, or None when
+    the call changed nothing."""
     old = holder_of(t['branch'], LEAD) if t['branch'] else ''
     if not old:
-        emit(dict(out, reason='no_old_worktree'))
-        return
+        out.update(reason='no_old_worktree')
+        return None
     out['old_worktree'] = old
     if is_protected(old, LEAD):
-        emit(dict(out, blocked=True, reason='held_by_lead_checkout'))
-        return
-    if not os.path.isdir(old):
-        # Git lists the worktree but its directory is gone, so nothing can be saved. Drop only that one
-        # registration, which frees the branch.
+        out.update(blocked=True, reason='held_by_lead_checkout')
+        return None
+    state = dir_state(old)
+    if state == 'unreadable':
+        out.update(blocked=True, reason='directory_unreadable')
+        return None
+    if state == 'gone':
+        # Git lists the worktree but its directory is gone. It may be deleted, moved, or on a volume that is
+        # not mounted, and the path cannot tell which. Without --drop-missing nothing changes, so the lead can
+        # ask the user first. With it, drop only that one registration, which frees the branch.
+        out['directory_missing'] = True
+        if not drop_missing:
+            out.update(blocked=True, reason='directory_missing')
+            return None
         if not drop_registration(old):
-            emit(dict(out, blocked=True, reason='remove_failed'))
-            return
+            out.update(blocked=True, reason='remove_failed')
+            return None
         changes = {}
         if t['worktree'] and os.path.realpath(t['worktree']) == os.path.realpath(old):
             changes['worktree'] = [t['worktree'], '']
             t['worktree'] = ''
             save(p, board)
-        out.update(recovered=True, directory_missing=True)
-        log_event(p, 'recover', t['id'], changes, out)
-        emit(out)
-        return
+        out.update(recovered=True)
+        return changes
     why = unfinished_operation(old)
     if why:
-        emit(dict(out, blocked=True, reason=why))
-        return
+        out.update(blocked=True, reason=why)
+        return None
     # The files to save: tracked edits and untracked, non-ignored files outside .bf/. A nested git repo
     # shows as one directory entry. git add would stage it as a gitlink, so it is left out and listed.
     st = git('status', '--porcelain', '-z', '--untracked-files=all', cwd=old, check=False)
@@ -854,10 +952,12 @@ def cmd_recover(args):
     if t['worktree'] and os.path.realpath(t['worktree']) == os.path.realpath(old):
         changes['worktree'] = [t['worktree'], '']
         t['worktree'] = ''
-        save(p, board)
+    # prune-harness skips its unique_commits rule for this worktree once the task is done and the HEAD is
+    # still this one. The rescue commit stays reachable only from here after the developer undid it.
+    t['recovered_worktree'] = {'path': old, 'head': git('rev-parse', 'HEAD', cwd=old).stdout.strip()}
+    save(p, board)
     out['recovered'] = True
-    log_event(p, 'recover', t['id'], changes, out)
-    emit(out)
+    return changes
 
 
 def live_state(board, t):
@@ -989,15 +1089,28 @@ def status_paths(out):
     return entries
 
 
-def prune_verdict(entry, days, on_board):
+def finished_recoveries(board):
+    """{(real path, HEAD)} of the old worktrees that recover detached for a task that is now done."""
+    if board is None:
+        return set()
+    return {(os.path.realpath(t['recovered_worktree']['path']), t['recovered_worktree']['head'])
+            for t in board['tasks'] if t['status'] == 'done' and t.get('recovered_worktree')}
+
+
+def prune_verdict(entry, days, on_board, recovered=frozenset()):
     """(reason, ignored). The reason to keep a harness worktree, or '' when it can go. ignored is
     the sorted list of the ignored paths outside .bf/ that a remove would delete. The age check runs
     first, before any git command touches the worktree, so a live one is not disturbed.
     A worktree whose directory is gone has no age, tree or ignored files to check: it goes
-    straight to the commit and board rules."""
+    straight to the commit and board rules. A worktree in recovered is skipped by the unique_commits
+    rule only: its rescue commit was committed again by the developer, and the task is done. The
+    dirty, recent and approval rules still apply."""
     wt = entry['path']
     ignored = []
-    if os.path.isdir(wt):
+    state = dir_state(wt)
+    if state == 'unreadable':
+        return 'recent', []  # no sign of age could be read
+    if state == 'dir':
         newest = newest_mtime(wt)
         if newest is None or time.time() - newest < days * 86400:
             return 'recent', []
@@ -1011,7 +1124,8 @@ def prune_verdict(entry, days, on_board):
     # would keep each other's work alive and then lose it together.
     refs = git('for-each-ref', '--contains', entry['head'], '--format=%(refname)', 'refs/heads', 'refs/remotes',
                cwd=ROOT, check=False)
-    if not entry['head'] or refs.returncode != 0 or not [r for r in refs.stdout.split() if not is_harness_branch(r)]:
+    if (os.path.realpath(wt), entry['head']) not in recovered and \
+            (not entry['head'] or refs.returncode != 0 or not [r for r in refs.stdout.split() if not is_harness_branch(r)]):
         return 'unique_commits', []
     if os.path.realpath(wt) in on_board:
         return 'on_board', []
@@ -1026,10 +1140,8 @@ def approved_paths():
 
 def retire_missing(path, deleted, harness_kept):
     """Drop the registration of an approved worktree whose directory is gone, then delete its harness branch.
-    The harness locks its worktrees and git refuses to remove a locked one, so unlock first.
     Returns True when git dropped the registration. A failed remove leaves the worktree unlocked."""
-    git('worktree', 'unlock', path, cwd=ROOT, check=False)
-    if git('worktree', 'remove', path, cwd=ROOT, check=False).returncode != 0:
+    if not unlock_and_remove(path, ROOT):
         return False
     delete_harness_branch(path, ROOT, deleted, harness_kept)
     return True
@@ -1043,7 +1155,7 @@ def apply_prune(items, approved, kept):
         if os.path.realpath(item['path']) not in approved:
             kept.append({'path': item['path'], 'reason': 'not_approved'})
             continue
-        if item['missing'] or not os.path.isdir(item['path']):
+        if item['missing']:
             went = retire_missing(item['path'], deleted, harness_kept)
         else:
             went = retire_worktree(item['path'], ROOT, deleted, harness_kept) != 'kept'
@@ -1061,6 +1173,7 @@ def cmd_prune_harness(args):
     here = os.path.realpath(os.getcwd())
     run = find_run()  # not load(): it fails without a run, and prune-harness works without one
     on_board = board_worktrees(run[1] if run else None)
+    recovered = finished_recoveries(run[1] if run else None)
     set_lead(run[0]['root'] if run else ROOT)
     scanned, removable, kept = set(), [], []
     for entry in list_worktrees(ROOT):
@@ -1070,13 +1183,13 @@ def cmd_prune_harness(args):
         if not branch or is_protected(wt, ROOT) or here == real or here.startswith(real + os.sep):
             continue
         scanned.add(real)
-        reason, ignored = prune_verdict(entry, days, on_board)
+        reason, ignored = prune_verdict(entry, days, on_board, recovered)
         if reason:
             kept.append({'path': wt, 'reason': reason})
         else:
             exists = git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, cwd=ROOT, check=False)
             removable.append({'path': wt, 'branch': branch if exists.returncode == 0 else '',
-                              'missing': not os.path.isdir(wt), 'ignored': ignored[:20], 'ignored_count': len(ignored)})
+                              'missing': dir_state(wt) == 'gone', 'ignored': ignored[:20], 'ignored_count': len(ignored)})
     removed, harness_deleted, harness_kept = [], [], []
     if apply:
         approved = approved_paths()

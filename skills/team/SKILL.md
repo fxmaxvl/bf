@@ -42,9 +42,13 @@ Print banner (plain text):
    for a resumed run. This step runs on a resumed run too, because it comes before the resume step.
 5. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's stored slug and kind.
    `board.sh paths` prints the kind. Call init with that `--kind`, so it never hits `kind_mismatch`.
-   When `board.sh paths` fails with `lead_checkout_missing`, the checkout that started the run is gone.
-   Take the slug from `detail` and run `board.sh init --slug <slug>` from the current checkout. A
-   resumed init needs no `--kind` and adopts the current checkout as the lead's.
+   When `board.sh paths` fails with `lead_checkout_missing`, the checkout that started the run looks
+   gone. A moved directory or an unmounted volume looks the same as a deleted one. Ask the user one
+   question first: was it moved, or is its volume not mounted? If so, stop and let them fix that.
+   Otherwise take the slug from `detail` and run `board.sh init --slug <slug>` from the current
+   checkout. A resumed init needs no `--kind` and adopts the current checkout as the lead's.
+   `lead_checkout_unreadable` means the path exists but cannot be read. Nothing changed. Tell the
+   user to fix the permissions.
    When the kind is `poc`, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now.
    Otherwise strip `--review-plan` from `$ARGUMENTS`, pick a short kebab-case slug from the rest,
    and pick the run kind:
@@ -93,24 +97,28 @@ Print banner (plain text):
 The old worktree still holds the task branch, so a plain `git checkout` in a new worktree exits 128,
 and the old work is uncommitted there. For a code task in the session repo:
 1. Stop the old agent when it may still be alive (`TaskStop` with its `assignee` name).
-2. Run `board.sh recover <id>`. It commits the tracked and untracked files outside `.bf/` as one WIP
+2. Run `board.sh recover <id>`. It commits the tracked and untracked files outside `.bf/` as one rescue
    commit on the task branch, detaches the old worktree's HEAD, and clears the board's `worktree`
    when it named that one. It keeps the old directory, so its ignored files and session log stay.
    No hook runs for the rescue, so a failing hook cannot stop it, and no hook checked that commit.
-   The output has `old_worktree`, `wip_commit` (empty when there was nothing to save) and `files`.
-   `left_out` lists nested git repos it did not commit. When `directory_missing` is true, git listed
-   the old worktree but its directory was gone. Nothing could be saved, `recover` dropped that one
-   registration, and the branch is free. Tell the user in the final report that the old developer's
-   uncommitted work is lost. A `blocked` result (`rebase_in_progress`,
-   `merge_in_progress`, `unmerged_files`, `held_by_lead_checkout`, `remove_failed`) changed nothing.
-   Look at that worktree yourself and fix the cause before you spawn.
-3. Spawn the new developer with the brief. A `wip_commit` goes into the brief: "Your task branch ends
-   in a rescue commit that holds your predecessor's unfinished work. No hook checked it, so it must
-   not reach the feature branch as it is. As your first step, before any rebase or new commit, run
-   `git reset --soft HEAD~1`, so that HEAD is still that commit. Review the staged changes, fold them
-   into your work, and commit them again with hooks on." Add "Continue from the commits on your task
-   branch." `board.sh merge` refuses a task branch that still holds a rescue commit (`reason`
-   `rescue_commit`). Send that task back to its developer with the same instruction.
+   The output has `old_worktree`, `wip_commit` (empty when there was nothing to save), `files`,
+   `rescue_commits` and `undo_to`. `rescue_commits` lists every rescue commit on the task branch, also
+   one from an earlier `recover` when this call saved nothing, and `undo_to` is the parent of the oldest.
+   `left_out` lists nested git repos it did not commit. A `blocked` result changed nothing: look at
+   that worktree yourself and fix the cause before you spawn. The reasons are `rebase_in_progress`,
+   `merge_in_progress`, `unmerged_files`, `held_by_lead_checkout`, `remove_failed`,
+   `directory_unreadable` (the path exists but cannot be read) and `directory_missing`.
+   For `directory_missing`, git lists the old worktree but its directory looks gone. A moved directory
+   or an unmounted volume looks the same as a deleted one. Ask the user one question before you
+   go on: was it moved, or is its volume not mounted? If so, stop and let them restore it. Otherwise run
+   `board.sh recover <id> --drop-missing`. It drops that one registration, and the branch is free.
+   Nothing could be saved, so tell the user in the final report that the old developer's
+   uncommitted work is lost.
+3. Spawn the new developer with the brief. When `rescue_commits` is not empty, add the text in
+   `dev-brief.md` under **Re-spawn with a rescue commit**, with `undo_to` filled in. Add "Continue from
+   the commits on your task branch." `board.sh merge` refuses a task branch that still holds a rescue
+   commit (`reason` `rescue_commit`, with `commits` and `undo_to`). Send that task back to its
+   developer with the same instruction.
    For a `review` task, the brief says the new developer did not write the code. It answers `WHY`
    from the code, the tests and the session log at `<old_worktree>`.
 
@@ -292,9 +300,11 @@ Then give one verdict:
   `rebase_in_progress` or `unmerged_files` means the lead's checkout holds an unfinished operation that
   `board.sh` did not start. It touched nothing. Ask the user one question: the operation is theirs to
   finish or abort. When `merged` is false and `reason` is `rescue_commit`, the task branch still holds
-  the commit that `board.sh recover` made. It is neither a conflict nor a block. Send the task back to
-  its developer to undo that commit with `git reset --soft HEAD~1` and commit the work again with
-  hooks on. This does not raise the rework counter.
+  a commit that `board.sh recover` made, not always the tip. It is neither a conflict nor a block. Send
+  the task back to its developer to run `git reset --soft <undo_to>`, with the `undo_to` from the
+  result, and commit the work again with hooks on. The reset can also fold real commits made after
+  the oldest rescue commit into the staged changes, so the developer commits those again too. This
+  does not raise the rework counter.
 - **Rework:** send numbered findings, each with the file, the problem and the expected result. Label
   each finding light or full. A finding is full when it changes a contract, data handling or an
   approval boundary. When every finding is light, name `/bf:micro --team --rework` as the command in
@@ -408,7 +418,7 @@ When the user approved a change to a DoD item later, its line reads `changed at 
 | `board.sh prune-harness` lists worktrees under `.claude/worktrees/` from earlier runs or sessions | Show the removable list with each entry's ignored paths and ask which to remove. Write the approved paths, one per line, with the Write tool to `.bf/tmp/prune-approved.txt` and run `board.sh prune-harness --apply < <that file>`. An entry with `missing: true` has no directory left. `--apply` drops its registration and deletes its branch with `branch -d`. Leave every entry in `kept` alone. Its reason says why: `not_harness` (an approved path that is not a harness worktree this command may touch: gone from git's list, the main checkout, or the worktree it runs in), `recent` (newer than the age limit), `dirty` (changes outside `.bf/`), `unique_commits` (no other branch holds its HEAD), `on_board` (the board records it), `remove_failed` (git could not remove it) or `not_approved` (removable, but not on your list). A `remove_failed` entry needs a look before anything else is removed. |
 | `board.sh merge` reports `blocked` | Not a conflict and not rework. Follow the `blocked` step under **Accept**. |
 | `board.sh merge` reports `reason` `rescue_commit` | The branch holds the commit of `board.sh recover`. Send it back to its developer to undo it. See **Accept**. |
-| `board.sh paths` or another command returns `lead_checkout_missing` | Follow the resume step (step 5). |
+| `board.sh paths` or another command returns `lead_checkout_missing` or `lead_checkout_unreadable` | Follow the resume step (step 5). Ask the user before you run init to adopt. |
 | `board.sh init` returns `wrong_checkout` | Follow the `root` note after init (step 5). |
 | `board.sh merge` reports `worktree_kept` | The worktree still has uncommitted files. Look at them before anything is discarded. `board.sh cleanup` retries the removal later. |
 | A question needs the user mid-run | When an answer would change the DoD or the agreed scope, pause the tasks it affects and ask one question. The other developers keep working. |

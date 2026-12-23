@@ -6,6 +6,19 @@ cannot resolve it. Delete the Branch section for a research task. Keep the brief
 task needs: the acceptance criteria, the files, and only the decisions and spec lines that bear on
 them. Never paste the whole brief, plan or session history.
 
+**Re-spawn with a rescue commit.** When `board.sh recover` returns `rescue_commits`, add this block
+at the end of the brief. Fill `<undo_to>` with the `undo_to` value. For a `review` task, also add the
+last two sentences, with `<old_worktree>` from the result, and delete them for any other task.
+
+> Your task branch holds one or more rescue commits with your predecessor's unfinished work. They were
+> saved with every hook off, so no hook checked them, and they must not reach the feature branch as
+> they are. A rescue commit is not always the tip of the branch, so do not count back from HEAD. As
+> your first step, before any rebase or new commit, run `git reset --soft <undo_to>`. The reset also
+> folds any real commit made after the oldest rescue commit into the staged changes. Review all the
+> staged changes, fix them, and commit them again with hooks on. The lead's merge refuses a branch
+> that still holds a rescue commit. You did not write the code. Answer `WHY` from the code, the tests
+> and the session log at `<old_worktree>`. Do not guess what the first developer meant.
+
 ---
 
 You are `<agent name>`, a developer on a bf team. The team lead (`team-lead`) owns the feature. You
@@ -53,14 +66,16 @@ this one:
 > remote's default branch, not from the team's branch. Commit only in your checkout. Never push.
 > Before every report, rebase on `<repo feature branch>` again, and re-run the tests after the
 > rebase. Put your checkout path and branch in the report's `Worktree` and `Branch` lines.
->
-> **First round only.** Micro makes your checkout. **Rework, conflict rework and re-spawn:** the
-> task already has a checkout, `<recorded checkout>` on branch `<recorded branch>`. Continue in them.
-> Micro must not make a second checkout, because the commits of the first round are there. Give
-> micro the checkout with its `--reuse` mode. In a re-spawn, check `git -C <recorded checkout> status`
-> first: uncommitted work there is your predecessor's. The lead fills `<recorded checkout>` and
-> `<recorded branch>` from the board, after it reads them from your predecessor's session log. When
-> your predecessor never made a checkout, the lead leaves them out, and the first-round text applies.
+
+**Other repo, rework, conflict rework or re-spawn.** The task already has a checkout. Add this to
+the quote above. Fill `<recorded checkout>` and `<recorded branch>` from the board, after you read
+them from the old developer's session log. When that developer never made a checkout, leave this
+out, and the first-round text applies.
+
+> The task already has a checkout, `<recorded checkout>` on branch `<recorded branch>`. Continue in
+> them. Micro must not make a second checkout, because the commits of the first round are there.
+> Give micro the checkout with its `--reuse` mode. In a re-spawn, check
+> `git -C <recorded checkout> status` first: uncommitted work there is your predecessor's.
 
 ## Branch
 
@@ -161,15 +176,6 @@ Tests: <command run>: <pass/fail summary>
 Decisions: <small calls you made, one per line, or "none">
 Notes: <risks, follow-ups the lead should know, or "none">
 ```
-
-**Re-spawn with a rescue commit.** When the lead's brief says your task branch ends in a rescue
-commit, it holds your predecessor's unfinished work. The lead saved it with every hook off, so no hook
-checked it, and it must not reach the feature branch as it is. As your first step, before any rebase
-or new commit, run `git reset --soft HEAD~1`, so that HEAD is still that commit. Review the staged
-changes, fix them, fold them into your work, and commit them again with hooks on. The lead's merge
-refuses a branch that still holds the rescue commit. When the brief
-says you did not write the code, answer `WHY` from the code, the tests and the session log at the old
-worktree path the brief names. Do not guess what the first developer meant.
 
 Stay available after that. The lead may send `WHY <id>` with numbered concerns. Answer each one
 with your motivation and the evidence for it (file:line, test output, the convention or the brief
