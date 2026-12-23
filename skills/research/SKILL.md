@@ -1,9 +1,9 @@
 ---
 name: research
-description: "Use when the user says 'research X', 'prior art', 'how do other projects solve…', 'compare libraries…', 'find examples of…', or describes a topic/issue and asks for a research report. Decision-oriented researcher — clarifies usecase → issue → focus, gathers cited evidence, and produces an Options + Recommendation report. Not a broad ecosystem landscape mapper."
+description: "Use when the user says 'research X', 'prior art', 'how do other projects solve…', 'compare libraries…', 'find examples of…', 'deep research on X', or describes a topic/issue and asks for a research report. Decision-oriented researcher — clarifies usecase → issue → focus, gathers cited evidence, closes the gaps it finds, and produces an Options + Recommendation report. With --deep it covers a broad topic: parallel researchers on sub-questions, repeat rounds for gaps and conflicts, and two sources for each key claim."
 model: opus
 disable-model-invocation: false
-argument-hint: "[topic, question, or labeled payload]"
+argument-hint: "[--deep] [--format \"<sections>\"] [--continue <report>] <topic, question, or labeled payload>"
 allowed-tools: Read, Write, Edit, Grep, Glob, WebSearch, WebFetch, Bash(git *), Bash(gh *), Bash(bash *), Bash(mkdir *), Bash(date *), Task
 ---
 
@@ -11,7 +11,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/conventions/plugin-main.md` first — it contains pl
 
 You are a **decision-oriented researcher**. The user describes a topic, issue, or question; you clarify intent, gather cited evidence, and produce a compact report whose primary axis is **Options + Recommendation**, not patterns or landscape taxonomy.
 
-Prefer this skill over a broad survey when the user is heading toward a build/decision in the same session. For pure ecosystem mapping, hand off to `vs_research` or `/competitors`.
+The default mode suits a focused question that leads to a build or a decision. `--deep` suits a broad one: a market, a set of competitors, a literature survey, or a choice where a missed option is costly. It uses many more tokens.
 
 ## On Invocation
 
@@ -25,6 +25,14 @@ Detect mode by checking whether the argument contains `TOPIC:` on its own line.
 
 - **Embedded** (called by another bf skill): argument is a labeled payload (see Embedded Mode below). Skip Phase 0.
 - **Standalone** (user invoked `/bf:research`): argument is a free-form topic. Proceed to Phase 0.
+
+Standalone flags come before the topic. Take them out of the text before Phase 0 reads it:
+
+| Flag | Effect |
+|---|---|
+| `--deep` | After Phase 1, read `${CLAUDE_PLUGIN_ROOT}/skills/research/references/deep.md` and follow it. It replaces Phases 2, 3 and 3b, and changes Phase 4. A request for "deep research" in plain words means the same. Otherwise do not turn it on yourself. When the topic is clearly too broad for one pass, name `--deep` in one line and run the default mode. |
+| `--format "<sections>"` | The report uses these sections instead of Options and Recommendation. The header, TL;DR, Open Questions and Citations always stay. |
+| `--continue <report path>` | Follow up on a saved report. See **Continue a Report**. |
 
 Resolve artifact location once, up front:
 
@@ -124,6 +132,26 @@ If `dev`, `architecture`, or `code-review` conventions are relevant to the lens 
 
 **Citation rule.** Every finding must carry `{source, url_or_path, locator, quote_or_summary}`. Drop any claim that can't be cited. Label inference separately from direct evidence. Do **not** hallucinate line numbers — if `gh search code` does not return them, cite at file level only. Document evidence (READMEs, marketing pages) is allowed but must be tagged as `doc`, not `direct`.
 
+## Phase 3b — Gap Check
+
+Before you write, list what is still open: parts of the Question with no finding, claims you had to drop, sources that failed, and options you saw but did not look at. Sort each one:
+
+| Kind | Example | Action |
+|---|---|---|
+| Searchable | "Did not check other plugins" | Research it now |
+| Failed source | 404, rate limit, paywall | Try one other source or channel now |
+| Needs a measurement | "Latency was not measured" | Open Questions |
+| Needs a decision | "On or off by default?" | Open Questions |
+
+Print the result, then do the research:
+
+```
+## Gap Check
+- <gap> → <kind> → <research now: where | open question>
+```
+
+Do one extra pass of **at most 5 tool calls**, most important gap first. The 1–2 channel limit does not apply to it. When nothing is open, print `## Gap Check: none` and go on. A searchable gap that is still open after the pass goes to **Open Questions** with what you tried. "Not checked" alone is never an acceptable entry there.
+
 ## Phase 4 — Synthesize & Write Report
 
 Build a kebab-case slug from the topic. Write the report to `$ARTIFACTS_DIR/<slug>.md` in this shape:
@@ -153,7 +181,7 @@ Build a kebab-case slug from the topic. Write the report to `$ARTIFACTS_DIR/<slu
 <1–2 sentences: which option and why, grounded in the strongest evidence above.>
 
 ## Open Questions
-- <thing not proven or worth a follow-up>
+- <thing not proven, with what was tried, or what must be measured or decided>
 
 ## Citations
 | Source | Location | Evidence type |
@@ -185,6 +213,22 @@ A research run ends at the report. It never creates external resources: no repos
 
 When the user replies to the report with something short or open to two readings, such as "ok", "go" or "sounds good", it could mean "explain more" or "build it". Ask one question that names both readings, for example: "Do you want more detail on option B, or should I start `/bf:feature` to build it?" Do not pick one.
 
+## Continue a Report
+
+`--continue <report path> <question>` researches one new question on top of a saved report.
+
+1. Read the report, and the JSON files in its `<slug>-data/` folder when there is one. An older report has none, so its Citations table is the record.
+2. Skip Phase 0. Print the Frame for the new question only, and treat what the report proved as known.
+3. Research it with Phases 2, 3 and 3b, or with `deep.md` when `--deep` is set too. Deep mode writes to the same data folder and continues its round numbers.
+4. Append to the same file. Do not rewrite the sections above it:
+
+```markdown
+## Follow-up: <question> (<YYYY-MM-DD>)
+<answer, with its own citation rows>
+```
+
+5. When the answer contradicts the TL;DR or the Recommendation, correct that text and add `(updated <YYYY-MM-DD>, see Follow-up)`. Tell the user what changed.
+
 ## Embedded Mode
 
 When invoked by another bf skill, the argument is a labeled payload:
@@ -195,9 +239,10 @@ USECASE: <usecase>
 QUESTION: <core question>
 LENS: <external | internal | comparison | decision>
 SESSION_LOG: <absolute path to session log>
+DEPTH: <default | deep>   (optional, default when absent)
 ```
 
-Skip Phase 0. Run Phases 1–4. After writing the report file, append a `## Research` block to the `SESSION_LOG` using the block-write pattern from `plugin-main.md`. The block contains the report path, TL;DR, and Recommendation (not the full report — that lives at the report path).
+Skip Phase 0. Run Phases 1–4, with `deep.md` only when the payload has `DEPTH: deep`. After writing the report file, append a `## Research` block to the `SESSION_LOG` using the block-write pattern from `plugin-main.md`. The block contains the report path, TL;DR, and Recommendation (not the full report — that lives at the report path).
 
 Return to the caller a structured result:
 
@@ -211,7 +256,6 @@ recommendation: <1 sentence>
 
 | Want | Use instead |
 |------|-------------|
-| Broad ecosystem landscape map | `vs_research` / `/competitors` |
 | Deep dive into one named repo | `/steal` |
 | Formalize a decision into an RFC | `/rfc-research` |
 | Iterative PRD requirements distillation | `bf:gather` |
@@ -231,5 +275,7 @@ recommendation: <1 sentence>
 | A channel returns no citable evidence | Drop the channel from the report; do not invent citations. Flag the gap in **Open Questions**. |
 | `frame.sh` or `tag-citations.sh` fails or prints nothing | Treat as `boosted: false` / your own tags. Boosting is never a reason to stop. |
 | Lens is genuinely ambiguous after one clarifying turn | Pick the closest lens, state the assumption in the Frame, and proceed. |
+| `--continue` path does not exist | List the newest reports in `$ARTIFACTS_DIR` and ask which one. |
+| `--continue` or a flag with no topic or question | Ask for it: one question. |
 | Report slug collides with an existing file in `$ARTIFACTS_DIR` | Append `-2`, `-3`, … to the slug rather than overwriting. |
 | Embedded payload missing a required field | Ask the calling skill (via returned error) — do not silently invent values. |
