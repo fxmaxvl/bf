@@ -2,7 +2,8 @@
 # init-probe.sh — Parse invocation arguments and probe git state.
 # Replaces manual --quick/GH-ISSUE/Jira detection and git branch probing in the orchestrator.
 # Usage: bash init-probe.sh < <args file>   (the invocation arguments arrive on stdin)
-# Outputs JSON.
+# Outputs JSON. Keys: quick, team, rework, gh_issue, jira_url, jira_key, idea, branch info, base_ref,
+# has_state, state_matches, archive_done (micro is the only consumer of archive_done), project_root.
 
 set -euo pipefail
 
@@ -62,6 +63,9 @@ def parse_args(raw):
     team = bool(re.search(r'--team\b', s))
     s = re.sub(r'--team\b\s*', '', s)
 
+    rework = bool(re.search(r'--rework\b', s))
+    s = re.sub(r'--rework\b\s*', '', s)
+
     gh_match = re.search(r'GH-ISSUE:(\d+)', s)
     gh_issue = int(gh_match.group(1)) if gh_match else None
     s = re.sub(r'GH-ISSUE:\d+\s*', '', s)
@@ -75,15 +79,26 @@ def parse_args(raw):
     if jira_match:
         s = s.replace(jira_match.group(0), '')
 
-    return quick, team, gh_issue, jira_url, jira_key, s.strip()
+    return quick, team, rework, gh_issue, jira_url, jira_key, s.strip()
 
-quick, team, gh_issue, jira_url, jira_key, idea = parse_args(args_str)
+quick, team, rework, gh_issue, jira_url, jira_key, idea = parse_args(args_str)
 
 root = git_root()
 cur  = current_branch()
 main = main_branch(root)
 
 state_path = os.path.join(root, '.bf', 'sessions', 'build-state.json')
+
+def load_state():
+    """The parsed build-state.json dict, or None for a missing, corrupt or non-dict file."""
+    if not os.path.exists(state_path):
+        return None
+    try:
+        with open(state_path) as f:
+            state = json.load(f)
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+        return None
+    return state if isinstance(state, dict) else None
 
 def state_matches():
     """None without state; True when the state belongs to this invocation.
@@ -93,12 +108,8 @@ def state_matches():
     """
     if not os.path.exists(state_path):
         return None
-    try:
-        with open(state_path) as f:
-            state = json.load(f)
-    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-        return False
-    if not isinstance(state, dict) or not all(
+    state = load_state()
+    if state is None or not all(
             k in state for k in ('slug', 'build_timestamp', 'phase', 'phase_status')):
         return False
     mode = state.get('mode')
@@ -113,9 +124,23 @@ def state_matches():
                 and jira_key == (state.get('jira') or {}).get('ticket_key'))
     return idea == (state.get('idea') or '')
 
+def archive_done():
+    """True when a fresh --team or --rework run finds a finished run's state (phase done).
+
+    Micro under bf:team skips cleanup, so each finished team run leaves a done state. Any other
+    state, a corrupt file included, is not archived. The mode is not checked: micro states have
+    mode 'micro'.
+    """
+    if not (team or rework):
+        return False
+    state = load_state()
+    return state is not None and state.get('phase') == 'done'
+
 print(json.dumps({
     'quick':          quick,
     'team':           team,
+    'rework':         rework,
+    'archive_done':   archive_done(),
     'gh_issue':       gh_issue,
     'jira_url':       jira_url,
     'jira_key':       jira_key,

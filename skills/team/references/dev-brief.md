@@ -51,8 +51,8 @@ this one:
 > checkout there with `target-worktree.sh` and works in it. Right after it does, run
 > `git -C <your checkout> rebase <repo feature branch>`, because the checkout starts from the
 > remote's default branch, not from the team's branch. Commit only in your checkout. Never push.
-> Before every report, rebase on `<repo feature branch>` again. Put your checkout path and branch in
-> the report's `Worktree` and `Branch` lines.
+> Before every report, rebase on `<repo feature branch>` again, and re-run the tests after the
+> rebase. Put your checkout path and branch in the report's `Worktree` and `Branch` lines.
 
 ## Branch
 
@@ -61,8 +61,10 @@ You run in your own git worktree, and every agent you spawn inherits it. Before 
 `<main checkout path>`, the lead's checkout. When it does not, stop and tell the lead.
 
 - Edit and commit only in your worktree. Never push, never open a PR, never merge.
-- Before every report, run `git rebase <feature branch>`. When that conflicts, resolve it and keep
-  both sides' intent. When you cannot tell which intent is right, ask the lead.
+- Before every report, run `git rebase <feature branch>`, then re-run the tests. When the rebase
+  conflicts, resolve it and keep both sides' intent. When you cannot tell which intent is right, ask
+  the lead. Other developers may change other parts of the same file in parallel, so the rebase and
+  the test re-run catch a clash before the lead merges.
 
 ## Run the skill
 
@@ -74,7 +76,8 @@ Read `<plugin root>/skills/<skill>/SKILL.md` and follow it in full, with this as
 
 `--team` makes micro and quick run the consistency gate and skip the complexity gate, because the
 lead runs complexity once per repo after every task there merges. The skill records this in its
-session log under `## Decisions`. That is the skill's own team mode, not a skipped phase.
+session log under `## Decisions`: a `Team mode:` line under `--team`, and a `Rework mode:` line under
+`--team --rework`. These are the skill's own modes. Neither is a skipped phase.
 
 The skill's phases, agents and gates all run. Only the person changes: the lead stands in for the
 user. **Hard rule: no phase skipping.** Never collapse, merge or skip a phase because the change
@@ -118,7 +121,7 @@ When your change causes a regression outside your scope, do not fix it. Report i
 The skill's own gates check quality. You check the task. Read your diff
 (`git diff <feature branch>...HEAD`) against this brief:
 1. Every acceptance criterion is met, and you can point at the line or the test that proves it.
-2. The tests pass, and you ran them after your last edit.
+2. The tests pass, and you ran them after your last edit and after the rebase.
 3. Nothing outside the task's scope changed, and no debug output or stray files are left.
 4. Everything is committed, and `git status` shows a clean tree apart from `.bf/`. In mode `poc`,
    instead check that every file you wrote is inside your subfolder.
@@ -153,5 +156,8 @@ Stay available after that. The lead may send `WHY <id>` with numbered concerns. 
 with your motivation and the evidence for it (file:line, test output, the convention or the brief
 line you relied on). Change no code while you answer. When the lead's point is right, say so rather
 than defend the choice. Then wait for the verdict. The lead may also send you numbered rework
-findings. When it does, read `<plugin root>/skills/micro/SKILL.md` and run it on the findings, with
-`--team` and the same gate answers. Then redo the self-review, and send `DONE` with the new report.
+findings. When it does, rebase on `<feature branch>` first, so micro records the rework base after
+the rebase. Then read `<plugin root>/skills/micro/SKILL.md` and run the command the lead's message
+names on the findings, with the same gate answers. When the message names no command, run
+`/bf:micro --team`. Put any concern that is left after the skill's last fix pass under Notes in the `DONE`
+report. Then redo the self-review, and send `DONE` with the new report.
