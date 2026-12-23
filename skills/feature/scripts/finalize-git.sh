@@ -220,8 +220,7 @@ if [[ "$PR_STATE" == CLOSED ]]; then
     exit 4
 fi
 
-# --push-only skips everything from here to the commit: no untracked check, no staging, no commit.
-if [[ "$PUSH_ONLY" -eq 0 ]]; then
+# in_list <path> <entry>...: succeeds when path is an entry or lies under a directory entry.
 in_list() {
     local f="$1" a; shift
     for a in "$@"; do
@@ -229,48 +228,55 @@ in_list() {
     done
     return 1
 }
-if [[ -n "$BASELINE" && ! -f "$BASELINE" ]]; then
-    echo "Note: baseline $BASELINE not found; every untracked file needs --add." >&2
-    BASELINE=""
-fi
-NEW=()
-if [[ -n "$BASELINE" ]]; then
-    while IFS= read -r -d '' F; do NEW+=("$F"); done < <(bash "$SESSION_UNTRACKED" --baseline "$BASELINE" 2>/dev/null)
-fi
 
-# .bf/ holds workflow artifacts, never part of the change, except .bf/conventions/ (the project
-# convention tier, which is shared through the repo). An exclude pathspec cannot be re-included,
-# so that tier is staged on its own.
-STAGE=(${NAMED[@]+"${NAMED[@]}"})
-STRAY=()
-while IFS= read -r -d '' F; do
-    in_list "$F" ${NAMED[@]+"${NAMED[@]}"} && continue
-    if in_list "$F" ${NEW[@]+"${NEW[@]}"}; then
-        STAGE+=("$F")
-    else
-        STRAY+=("$F")
+# stage_and_commit: the untracked check, staging and the commit. It exits 3 on a stray untracked
+# file and 1 when a named file cannot be staged. --push-only skips it.
+stage_and_commit() {
+    if [[ -n "$BASELINE" && ! -f "$BASELINE" ]]; then
+        echo "Note: baseline $BASELINE not found; every untracked file needs --add." >&2
+        BASELINE=""
     fi
-done < <(bash "$SESSION_UNTRACKED")
-if [[ ${#STRAY[@]} -gt 0 && "$LEAVE_UNTRACKED" -eq 0 ]]; then
-    {
-        echo "Error: untracked files that are not part of the change:"
-        printf '  %s\n' "${STRAY[@]}"
-        echo "Pass --add <path> for each file that belongs to the change, or --leave-untracked to commit without them."
-    } >&2
-    exit 3
-fi
+    NEW=()
+    if [[ -n "$BASELINE" ]]; then
+        while IFS= read -r -d '' F; do NEW+=("$F"); done < <(bash "$SESSION_UNTRACKED" --baseline "$BASELINE" 2>/dev/null)
+    fi
 
-if [[ ${#STAGE[@]} -gt 0 ]] && ! git add --dry-run -- "${STAGE[@]}" >/dev/null; then
-    echo "Error: cannot stage the files above; nothing was staged." >&2
-    exit 1
+    # .bf/ holds workflow artifacts, never part of the change, except .bf/conventions/ (the project
+    # convention tier, which is shared through the repo). An exclude pathspec cannot be re-included,
+    # so that tier is staged on its own.
+    STAGE=(${NAMED[@]+"${NAMED[@]}"})
+    STRAY=()
+    while IFS= read -r -d '' F; do
+        in_list "$F" ${NAMED[@]+"${NAMED[@]}"} && continue
+        if in_list "$F" ${NEW[@]+"${NEW[@]}"}; then
+            STAGE+=("$F")
+        else
+            STRAY+=("$F")
+        fi
+    done < <(bash "$SESSION_UNTRACKED")
+    if [[ ${#STRAY[@]} -gt 0 && "$LEAVE_UNTRACKED" -eq 0 ]]; then
+        {
+            echo "Error: untracked files that are not part of the change:"
+            printf '  %s\n' "${STRAY[@]}"
+            echo "Pass --add <path> for each file that belongs to the change, or --leave-untracked to commit without them."
+        } >&2
+        exit 3
+    fi
+
+    if [[ ${#STAGE[@]} -gt 0 ]] && ! git add --dry-run -- "${STAGE[@]}" >/dev/null; then
+        echo "Error: cannot stage the files above; nothing was staged." >&2
+        exit 1
+    fi
+    git add -u -- . ':!.bf'
+    [[ ${#STAGE[@]} -eq 0 ]] || git add -- "${STAGE[@]}"
+    [[ -z "$(git status --porcelain -- .bf/conventions)" ]] || git add -A -- .bf/conventions
+    if [[ -n "$(git diff --cached --name-only)" ]]; then
+        git commit -m "$COMMIT_MSG"
+    fi
+}
+if [[ "$PUSH_ONLY" -eq 0 ]]; then
+    stage_and_commit
 fi
-git add -u -- . ':!.bf'
-[[ ${#STAGE[@]} -eq 0 ]] || git add -- "${STAGE[@]}"
-[[ -z "$(git status --porcelain -- .bf/conventions)" ]] || git add -A -- .bf/conventions
-if [[ -n "$(git diff --cached --name-only)" ]]; then
-    git commit -m "$COMMIT_MSG"
-fi
-fi # end of the non-push-only block
 [[ "$COMMIT_ONLY" -eq 0 ]] || exit 0
 
 git push -u origin HEAD

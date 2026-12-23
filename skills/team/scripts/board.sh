@@ -187,7 +187,6 @@ ROOT = os.path.dirname(r.stdout.strip()) if IN_GIT else os.path.expanduser('~')
 r = subprocess.run(['git', 'rev-parse', '--show-toplevel'], capture_output=True, text=True) if IN_GIT else None
 TOP = r.stdout.strip() if r is not None and r.returncode == 0 else ROOT
 LEAD = TOP if IN_GIT else ROOT
-LEAD_RECORDED = False  # True once a loaded board has named its lead checkout
 TEAM_DIR = os.path.join(ROOT, '.bf', 'team')
 CURRENT = os.path.join(TEAM_DIR, 'current')
 
@@ -203,9 +202,15 @@ def paths(slug):
             'reports_dir': os.path.join(run, 'reports')}
 
 
+def set_lead(path):
+    """The one place that assigns LEAD. Call it with the lead checkout of the run the command works on."""
+    global LEAD
+    LEAD = path
+
+
 def find_run():
-    """(paths, board) of the current run, or None when no run exists. It sets LEAD to the run's lead checkout."""
-    global LEAD, LEAD_RECORDED
+    """(paths, board) of the current run, or None when no run exists. It changes nothing. For a feature
+    run, paths['root'] is the run's lead checkout."""
     if not os.path.exists(CURRENT):
         return None
     p = paths(open(CURRENT).read().strip())
@@ -213,8 +218,7 @@ def find_run():
         return None
     board = json.load(open(p['board']))
     if board.get('kind', 'feature') == 'feature':
-        LEAD, LEAD_RECORDED = lead_of(board), True
-        p['root'] = LEAD
+        p['root'] = lead_of(board)
     return p, board
 
 
@@ -222,8 +226,10 @@ def load():
     run = find_run()
     if run is None:
         fail('no_run', 'run board.sh init first')
-    if LEAD_RECORDED and not os.path.isdir(LEAD):
-        fail('lead_checkout_missing', '%s is gone. Run board.sh init --slug %s from the checkout you work in to adopt it.' % (LEAD, run[1]['slug']))
+    if run[1].get('kind', 'feature') == 'feature':
+        set_lead(run[0]['root'])
+        if not os.path.isdir(LEAD):
+            fail('lead_checkout_missing', '%s is gone. Run board.sh init --slug %s from the checkout you work in to adopt it.' % (LEAD, run[1]['slug']))
     return run
 
 
@@ -342,8 +348,7 @@ def cmd_init(args):
         fail('not_a_git_repo', 'a feature run needs a git repo')
     # The lead's checkout is the one this call runs in. A resume must run in the checkout the board
     # recorded, unless that directory is gone: then the run adopts this one.
-    global LEAD
-    LEAD = TOP
+    set_lead(TOP)
     p['root'] = LEAD
     if resumed:
         board = json.load(open(p['board']))
@@ -507,7 +512,7 @@ def cmd_repo(args):
 
 
 def merge_home(board, t):
-    """Where a task merges: the main checkout, or the lead worktree of the task's repo."""
+    """Where a task merges: the lead's checkout, or the lead worktree of the task's repo."""
     if t.get('repo'):
         r = board['repos'][t['repo']]
         return r['worktree'], r['feature_branch']
@@ -574,11 +579,6 @@ def _main_checkout(real_repo):
 def harness_dir(repo):
     """Real path of <main checkout>/.claude/worktrees, where the harness puts its worktrees."""
     return os.path.realpath(os.path.join(main_checkout(repo), '.claude', 'worktrees'))
-
-
-def is_main_checkout(path, repo):
-    """True when path is the main checkout of the repo that holds the directory repo."""
-    return os.path.realpath(path) == main_checkout(repo)
 
 
 HARNESS_BRANCH_PREFIX = 'worktree-agent-'
@@ -753,15 +753,19 @@ def cmd_recover(args):
     # The files to save: tracked edits and untracked, non-ignored files outside .bf/. A nested git repo
     # shows as one directory entry. git add would stage it as a gitlink, so it is left out and listed.
     st = git('status', '--porcelain', '-z', '--untracked-files=all', cwd=old, check=False)
-    entries = [path for code, path in status_paths(st.stdout) if not is_leftover_path(path)]
-    files = sorted(path for path in entries if not path.endswith('/'))
-    out['left_out'] = sorted(path for path in entries if path.endswith('/'))
+    found = [(code, path) for code, path in status_paths(st.stdout) if not is_leftover_path(path)]
+    files = sorted({path for code, path in found if not path.endswith('/')})
+    out['left_out'] = sorted({path for code, path in found if path.endswith('/')})
+    # A path staged as deleted (git rm) and absent from the worktree is already in the index. git add
+    # would fail on it with a pathspec error, so it stays out of the add call. The commit still takes it.
+    staged_gone = {path for code, path in found if code == 'D ' and not os.path.lexists(os.path.join(old, path))}
+    to_add = [path for path in files if path not in staged_gone]
     if files:
         git('reset', '-q', '--', '.bf', cwd=old, check=False)  # a staged session file stays out of the commit
-        added = git('add', '-A', '--', *files, cwd=old, check=False)
+        added = git('add', '-A', '--', *to_add, cwd=old, check=False) if to_add else None
         # --no-verify: a hook must not block the rescue.
         done = git('commit', '--no-verify', '-q', '-m', 'WIP: unsaved work of task %s (saved by board.sh recover)' % t['id'],
-                   cwd=old, check=False) if added.returncode == 0 else added
+                   cwd=old, check=False) if added is None or added.returncode == 0 else added
         if done.returncode != 0:
             fail('recover_failed', 'could not save the work in %s: %s' % (old, (done.stderr + done.stdout).strip()[-400:]))
         out['wip_commit'] = git('rev-parse', 'HEAD', cwd=old).stdout.strip()
@@ -841,13 +845,10 @@ def cmd_cleanup(args):
     emit(out)
 
 
-def board_worktrees():
-    """Real paths of the worktrees the current board records, empty when no run exists.
-    Not load(): it fails without a run, and prune-harness works without one."""
-    run = find_run()
-    if run is None:
+def board_worktrees(board):
+    """Real paths of the worktrees a board records, empty when board is None (no run exists)."""
+    if board is None:
         return set()
-    board = run[1]
     recorded = [t.get('worktree', '') for t in board['tasks']]
     recorded += [r.get('worktree', '') for r in board.get('repos', {}).values()]
     return {os.path.realpath(w) for w in recorded if w}
@@ -979,9 +980,13 @@ def cmd_prune_harness(args):
     if not IN_GIT:
         fail('not_a_git_repo', 'prune-harness needs a git repo')
     here = os.path.realpath(os.getcwd())
-    on_board = board_worktrees()
+    run = find_run()  # not load(): it fails without a run, and prune-harness works without one
+    on_board = board_worktrees(run[1] if run else None)
     main = main_checkout(ROOT)
-    lead = os.path.realpath(LEAD) if LEAD_RECORDED else main
+    lead = main
+    if run and run[1].get('kind', 'feature') == 'feature':
+        set_lead(run[0]['root'])
+        lead = os.path.realpath(LEAD)
     scanned, removable, kept = set(), [], []
     for entry in list_worktrees(ROOT):
         wt = entry['path']
@@ -1006,7 +1011,6 @@ def cmd_prune_harness(args):
     out = {'applied': apply, 'older_than_days': int(days) if days == int(days) else days,
            'removable': removable, 'removed': removed, 'kept': kept,
            'harness_deleted': harness_deleted, 'harness_kept': harness_kept}
-    run = find_run()
     if apply and run:
         log_event(run[0], 'prune-harness', result=out)
     emit(out)

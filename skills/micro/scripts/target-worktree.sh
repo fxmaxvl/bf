@@ -32,14 +32,21 @@ while [[ $# -gt 0 ]]; do
 done
 fail() { echo "target-worktree: $*" >&2; exit 1; }
 
+# check_line_fields <owner/repo> <path>...: the fields go on one space-separated `## Target Repos`
+# line, so the repo must be <owner/repo> and no path may hold whitespace.
+check_line_fields() {
+  local repo=$1 p ws=$'[ \t\n]'
+  shift
+  [[ "$repo" == */* && "$repo" != */*/* ]] || fail "repo must be <owner/repo>: $repo"
+  for p in "$@"; do
+    [[ ! "$p" =~ $ws ]] || fail "path holds whitespace, so the Target Repos line cannot be split: $p"
+  done
+}
+
 if [[ -n "$reuse" ]]; then
   [[ -z "$scratch" && $# -ge 1 && $# -le 2 ]] || fail "usage: target-worktree.sh --reuse <checkout> <owner/repo> [<source>]"
   repo=$1 source=${2:-}
-  [[ "$repo" == */* && "$repo" != */*/* ]] || fail "repo must be <owner/repo>: $repo"
-  ws=$'[ \t\n]'
-  for p in "$reuse" "$source"; do
-    [[ ! "$p" =~ $ws ]] || fail "path holds whitespace, so the Target Repos line cannot be split: $p"
-  done
+  check_line_fields "$repo" "$reuse" "$source"
   top=$(cd "$reuse" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || top=""
   [[ -n "$top" && "$(cd "$reuse" && pwd -P)" == "$(cd "$top" && pwd -P)" ]] || fail "not the top of a git checkout: $reuse"
   branch=$(git -C "$reuse" branch --show-current)
@@ -61,12 +68,8 @@ taken() {
   case $rc in 0) return 0 ;; 2) return 1 ;; *) return 2 ;; esac
 }
 
-[[ "$repo" == */* && "$repo" != */*/* ]] || fail "repo must be <owner/repo>: $repo"
 checkout=$scratch/${repo##*/}
-ws=$'[ \t\n]'
-for p in "$checkout" "$source"; do
-  [[ ! "$p" =~ $ws ]] || fail "path holds whitespace, so the Target Repos line cannot be split: $p"
-done
+check_line_fields "$repo" "$checkout" "$source"
 [[ -d "$scratch" ]] || fail "scratch dir does not exist: $scratch"
 [[ ! -e "$checkout" ]] || fail "checkout path exists: $checkout"
 
