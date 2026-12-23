@@ -6,7 +6,7 @@
 #     --commit-msg "<message>" \
 #     --pr-title "<title>" \
 #     --pr-body-file <path> \
-#     [--commit-only] \
+#     [--commit-only | --push-only] \
 #     [--baseline <file>] \
 #     [--add <path>]... \
 #     [--leave-untracked] \
@@ -33,9 +33,15 @@
 # --commit-only skips the PR check, stages and commits as usual, then exits 0 before the push.
 # --pr-title and the body are optional with it, and no PR URL is printed.
 #
+# --push-only stages nothing and commits nothing. It skips the untracked-file check (exit 3), so the
+# user's uncommitted files stay out of the push. It still runs the PR check, the push and the PR step.
+# --commit-msg is not required with it. It cannot be combined with --commit-only, --add, --baseline or
+# --leave-untracked (exit 1). Commit any files the caller owns first, by explicit path
+# (git add -- <paths>, then git commit -m <msg> -- <paths>).
+#
 # Exit codes and recovery. This header is the one place that defines them. Show the stderr to the
 # user, follow the recovery, then rerun.
-# Exit 1: an argument is invalid, the --pr-body-file is missing or empty, or an --add path is missing, ignored, or outside the repo.
+# Exit 1: an argument is invalid (including a --push-only mix named above), the --pr-body-file is missing or empty, or an --add path is missing, ignored, or outside the repo.
 #   These exit 1 cases come before staging: nothing is staged. Drop the bad path and rerun.
 #   Any other exit 1 is git's own error after staging (a failing pre-commit hook) or after the
 #   commit (a rejected push). Read the stderr.
@@ -72,6 +78,7 @@ ADD=()
 BASELINE=""
 LEAVE_UNTRACKED=0
 COMMIT_ONLY=0
+PUSH_ONLY=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -85,9 +92,17 @@ while [[ $# -gt 0 ]]; do
         --baseline)     BASELINE="$2";     shift 2 ;;
         --leave-untracked) LEAVE_UNTRACKED=1; shift ;;
         --commit-only)  COMMIT_ONLY=1;     shift ;;
+        --push-only)    PUSH_ONLY=1;       shift ;;
         *) echo "Unknown argument: $1" >&2; exit 1 ;;
     esac
 done
+
+if [[ "$PUSH_ONLY" -eq 1 ]]; then
+    if [[ "$COMMIT_ONLY" -eq 1 || ${#ADD[@]} -gt 0 || -n "$BASELINE" || "$LEAVE_UNTRACKED" -eq 1 ]]; then
+        echo "Error: --push-only cannot be combined with --commit-only, --add, --baseline or --leave-untracked" >&2
+        exit 1
+    fi
+fi
 
 if [[ -n "$PR_BODY_FILE" ]]; then
     if [[ -n "$PR_BODY" ]]; then
@@ -101,9 +116,10 @@ if [[ -n "$PR_BODY_FILE" ]]; then
     PR_BODY=$(cat "$PR_BODY_FILE")
 fi
 
-REQUIRED=(COMMIT_MSG)
+REQUIRED=()
+[[ "$PUSH_ONLY" -eq 1 ]] || REQUIRED+=(COMMIT_MSG)
 [[ "$COMMIT_ONLY" -eq 1 ]] || REQUIRED+=(PR_TITLE PR_BODY)
-for VAR in "${REQUIRED[@]}"; do
+for VAR in ${REQUIRED[@]+"${REQUIRED[@]}"}; do
     if [[ -z "${!VAR}" ]]; then
         FLAG=$(echo "$VAR" | tr '[:upper:]_' '[:lower:]-')
         [[ "$FLAG" != pr-body ]] || FLAG="pr-body-file (or --pr-body)"
@@ -204,6 +220,8 @@ if [[ "$PR_STATE" == CLOSED ]]; then
     exit 4
 fi
 
+# --push-only skips everything from here to the commit: no untracked check, no staging, no commit.
+if [[ "$PUSH_ONLY" -eq 0 ]]; then
 in_list() {
     local f="$1" a; shift
     for a in "$@"; do
@@ -252,6 +270,7 @@ git add -u -- . ':!.bf'
 if [[ -n "$(git diff --cached --name-only)" ]]; then
     git commit -m "$COMMIT_MSG"
 fi
+fi # end of the non-push-only block
 [[ "$COMMIT_ONLY" -eq 0 ]] || exit 0
 
 git push -u origin HEAD

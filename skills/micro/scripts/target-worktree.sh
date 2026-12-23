@@ -1,34 +1,56 @@
 #!/usr/bin/env bash
 # target-worktree.sh: Create the worktree or clone that bf:micro uses for a change in another repo.
 # Usage: bash target-worktree.sh --scratch <dir> <owner/repo> <slug> [<source>]
+#        bash target-worktree.sh --reuse <checkout> <owner/repo> [<source>]
 #   --scratch  Existing directory that holds the checkout. The checkout is <dir>/<repo name>.
 #   <source>   Local checkout of the repo. With it the script adds a worktree to that checkout,
 #              without it the script clones the repo with `gh repo clone`.
+#   --reuse    Continue in an existing checkout, for a rework or a re-spawn. The script creates nothing,
+#              deletes nothing and fetches nothing. It checks that <checkout> is a git checkout with a
+#              branch checked out, then prints the same line as a new checkout, with that branch.
 # Output: one line on stdout, the `## Target Repos` format that later phases read split on spaces:
 #   `<owner/repo> <checkout> <branch> <source>`, or `<owner/repo> <checkout> <branch>` with no <source>.
 #   The branch is feat/<slug>, or the first free feat/<slug>-<n> (n=2,3,...) when feat/<slug> is
 #   checked out in a worktree, holds a commit that no remote has, or exists on origin. A feat/<slug>
 #   with none of these is stale and the script deletes and reuses it, so no unpushed work is lost.
 # Errors: exit 1 with one line on stderr when an argument is missing, a path holds whitespace (the
-#   output line could not be split), the checkout path exists, a fetch, clone or worktree step fails,
+#   output line could not be split), the checkout path exists, with --reuse the path is not a git
+#   checkout or has a detached HEAD, a fetch, clone or worktree step fails,
 #   or, on the clone path, the branches of origin cannot be read.
 #   Git and gh output goes to stderr.
 set -euo pipefail
 
-scratch=""
+scratch="" reuse=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --scratch) scratch="${2:?--scratch needs a directory}"; shift 2 ;;
+    --reuse)   reuse="${2:?--reuse needs a checkout}"; shift 2 ;;
     --) shift; break ;;
     -*) echo "target-worktree: unknown option $1" >&2; exit 1 ;;
     *) break ;;
   esac
 done
+fail() { echo "target-worktree: $*" >&2; exit 1; }
+
+if [[ -n "$reuse" ]]; then
+  [[ -z "$scratch" && $# -ge 1 && $# -le 2 ]] || fail "usage: target-worktree.sh --reuse <checkout> <owner/repo> [<source>]"
+  repo=$1 source=${2:-}
+  [[ "$repo" == */* && "$repo" != */*/* ]] || fail "repo must be <owner/repo>: $repo"
+  ws=$'[ \t\n]'
+  for p in "$reuse" "$source"; do
+    [[ ! "$p" =~ $ws ]] || fail "path holds whitespace, so the Target Repos line cannot be split: $p"
+  done
+  top=$(cd "$reuse" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || top=""
+  [[ -n "$top" && "$(cd "$reuse" && pwd -P)" == "$(cd "$top" && pwd -P)" ]] || fail "not the top of a git checkout: $reuse"
+  branch=$(git -C "$reuse" branch --show-current)
+  [[ -n "$branch" ]] || fail "no branch is checked out in $reuse (detached HEAD)"
+  echo "$repo $reuse $branch${source:+ $source}"
+  exit 0
+fi
+
 [[ -n "$scratch" && $# -ge 2 && $# -le 3 ]] || {
   echo "usage: target-worktree.sh --scratch <dir> <owner/repo> <slug> [<source>]" >&2; exit 1; }
 repo=$1 slug=$2 source=${3:-}
-
-fail() { echo "target-worktree: $*" >&2; exit 1; }
 
 # taken <git dir> <branch>: ask origin about a branch. ls-remote exit 2 means no such branch.
 # Exit 0: origin holds it. Exit 1: origin answered that it is free. Exit 2: the probe failed, so the

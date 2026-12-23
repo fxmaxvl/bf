@@ -562,4 +562,196 @@ git -C "$pa" rev-parse --verify --quiet refs/heads/worktree-agent-miss-n >/dev/n
 case "$listed" in *agent-cap*|*agent-ra*|*agent-c3a*) echo "FAIL: a removed worktree is still registered"; exit 1;; esac
 pass=$((pass + 1))
 
+# A merge that git refuses is blocked, not a conflict. Only unmerged files make a conflict, and a path with a space stays whole.
+mkrepo() {  # mkrepo <dir>: a repo with a.txt and b.txt on main
+  mkdir -p "$1" && ( cd "$1" && git init -q -b main && printf 'a\n' > a.txt && printf 'b\n' > b.txt && git add . && git commit -qm init )
+}
+bl="$tmp/blocked"
+mkrepo "$bl"
+(cd "$bl" && bash "$BOARD" init --slug blk < /dev/null >/dev/null && bash "$BOARD" add t1 --title "T1" --mode micro >/dev/null \
+  && bash "$BOARD" branch t1 >/dev/null && bash "$BOARD" add t2 --title "T2" --mode micro >/dev/null && bash "$BOARD" branch t2 >/dev/null)
+git -C "$bl" worktree add -q "$tmp/blk-wt1" team/blk/t1
+printf 'new\n' > "$tmp/blk-wt1/added.txt" && git -C "$tmp/blk-wt1" add added.txt && git -C "$tmp/blk-wt1" commit -qm "t1 adds a file"
+(cd "$bl" && bash "$BOARD" set t1 status=review "worktree=$tmp/blk-wt1" >/dev/null)
+printf 'mine\n' > "$bl/added.txt"
+head_before=$(git -C "$bl" rev-parse HEAD)
+out=$(cd "$bl" && bash "$BOARD" merge t1)
+check "a blocked merge is not a conflict" "d['merged'] is False and d['conflict'] is False and d['blocked'] is True and 'added.txt' in d['detail']" "$out"
+[ "$(git -C "$bl" rev-parse HEAD)" = "$head_before" ] && [ "$(cat "$bl/added.txt")" = "mine" ] || { echo "FAIL: a blocked merge changed the lead checkout"; exit 1; }
+out=$(cd "$bl" && bash "$BOARD" status)
+check "a blocked merge leaves the task in review" "[t['status'] for t in d['tasks'] if t['id']=='t1']==['review']" "$out"
+[ -d "$tmp/blk-wt1" ] || { echo "FAIL: a blocked merge removed the task worktree"; exit 1; }
+rm "$bl/added.txt"
+out=$(cd "$bl" && bash "$BOARD" merge t1)
+check "the same merge succeeds once the cause is gone" "d['merged'] is True" "$out"
+git -C "$bl" worktree add -q "$tmp/blk-wt2" team/blk/t2
+printf 'two\n' > "$tmp/blk-wt2/sp ace.txt" && git -C "$tmp/blk-wt2" add "sp ace.txt" && git -C "$tmp/blk-wt2" commit -qm "t2 adds sp ace"
+printf 'one\n' > "$bl/sp ace.txt" && git -C "$bl" add "sp ace.txt" && git -C "$bl" commit -qm "lead adds sp ace"
+(cd "$bl" && bash "$BOARD" set t2 status=review "worktree=$tmp/blk-wt2" >/dev/null)
+out=$(cd "$bl" && bash "$BOARD" merge t2)
+check "a conflict on a path with a space lists it whole" "d['merged'] is False and d['conflict'] is True and d['files']==['sp ace.txt']" "$out"
+[ ! -e "$bl/.git/MERGE_HEAD" ] && [ -z "$(git -C "$bl" status --porcelain --untracked-files=no)" ] || { echo "FAIL: the conflicting merge was not aborted"; exit 1; }
+pass=$((pass + 1))
+
+# A run started in a linked worktree: the run state stays in the main checkout, and the lead's checkout is the
+# worktree it started in. Branch checks, checkouts and merges never touch the main checkout.
+lr="$tmp/lead-repo"
+mkrepo "$lr"
+git -C "$lr" worktree add -q -b side-a "$tmp/lead wt" main
+lw="$tmp/lead wt"
+lw_real=$(cd "$lw" && pwd -P)
+out=$(cd "$lw" && bash "$BOARD" init --slug lw --branch current < /dev/null)
+check "init from a linked worktree adopts its branch and names it as root" "d['feature_branch']=='side-a' and os.path.realpath(d['root'])=='$lw_real' and not d['created_branch']" "$out"
+[ "$(git -C "$lr" branch --show-current)" = "main" ] || { echo "FAIL: init switched the main checkout"; exit 1; }
+[ -f "$lr/.bf/team/lw/board.json" ] || { echo "FAIL: the run state is not in the main checkout"; exit 1; }
+out=$(cd "$lw" && bash "$BOARD" paths)
+check "paths from the lead worktree names it as root" "os.path.realpath(d['root'])=='$lw_real' and d['feature_branch']=='side-a'" "$out"
+(cd "$lw" && bash "$BOARD" add t1 --title "T1" --mode micro >/dev/null && bash "$BOARD" branch t1 >/dev/null)
+git -C "$lr" worktree add -q "$tmp/lead-task1" team/lw/t1
+out=$(cd "$tmp/lead-task1" && bash "$BOARD" paths)
+check "paths from a task worktree finds the run and still names the lead worktree" "d['slug']=='lw' and os.path.realpath(d['root'])=='$lw_real'" "$out"
+out=$(cd "$tmp/lead-task1" && bash "$BOARD" status)
+check "status from a task worktree finds the run" "d['slug']=='lw'" "$out"
+out=$(cd "$lr" && bash "$BOARD" init --slug lw < /dev/null || true)
+check "resume from another checkout is refused and names the recorded one" "d['error']=='wrong_checkout' and '$lw_real' in os.path.realpath(d['detail']).replace('$lw','$lw_real')" "$out"
+out=$(cd "$lw" && bash "$BOARD" init --slug lw < /dev/null)
+check "resume from the recorded checkout works" "d['resumed'] and os.path.realpath(d['root'])=='$lw_real'" "$out"
+pass=$((pass + 1))
+
+# The lead's checkout is never removed, and a merge lands in it, not in the main checkout.
+printf 'lead work\n' > "$tmp/lead-task1/t1.txt" && git -C "$tmp/lead-task1" add t1.txt && git -C "$tmp/lead-task1" commit -qm t1
+out=$(cd "$lw" && bash "$BOARD" repo selfwt --path "$lw" || true)
+check "the lead worktree is the session repo, not another repo" "d['error']=='session_repo'" "$out"
+(cd "$lw" && bash "$BOARD" set t1 "worktree=$lw" status=done >/dev/null)
+out=$(cd "$lw" && bash "$BOARD" cleanup)
+check "cleanup skips the lead checkout" "d['removed']==[] and d['kept']==[]" "$out"
+[ -e "$lw/.git" ] || { echo "FAIL: cleanup removed the lead checkout"; exit 1; }
+(cd "$lw" && bash "$BOARD" set t1 "worktree=$tmp/lead-task1" status=review >/dev/null)
+out=$(cd "$lw" && bash "$BOARD" merge t1)
+check "merge lands in the lead checkout" "d['merged'] is True and d['worktree_kept']==''" "$out"
+[ -f "$lw/t1.txt" ] && [ ! -e "$lr/t1.txt" ] && [ "$(git -C "$lr" branch --show-current)" = "main" ] || { echo "FAIL: the merge did not stay in the lead checkout"; exit 1; }
+(cd "$lw" && bash "$BOARD" add t2 --title "T2" --mode micro >/dev/null && bash "$BOARD" branch t2 >/dev/null)
+git -C "$lw" checkout -q team/lw/t2
+(cd "$lw" && bash "$BOARD" set t2 "worktree=$lw" status=done >/dev/null)
+out=$(cd "$lw" && bash "$BOARD" merge t2 || true)
+check "merge with the lead checkout recorded as the task worktree keeps it" "d.get('error')=='wrong_branch' or d.get('worktree_kept','')==''" "$out"
+[ -e "$lw/.git" ] || { echo "FAIL: merge removed the lead checkout"; exit 1; }
+git -C "$lw" checkout -q side-a
+(cd "$lw" && bash "$BOARD" set t2 status=dropped worktree= >/dev/null)
+
+# A lead that sits under .claude/worktrees/agent-* is never a prune-harness candidate.
+printf '.claude/\n' >> "$lr/.git/info/exclude"
+mkrepo "$tmp/lead-harness"
+hl="$tmp/lead-harness/.claude/worktrees/agent-lead"
+printf '.claude/\n' >> "$tmp/lead-harness/.git/info/exclude"
+git -C "$tmp/lead-harness" worktree add -q -b worktree-agent-lead "$hl" main
+out=$(cd "$hl" && bash "$BOARD" init --slug hl --branch current < /dev/null)
+check "a run can start in a harness worktree" "d['feature_branch']=='worktree-agent-lead'" "$out"
+backdate "$hl" "$tmp/lead-harness/.git/worktrees/agent-lead"
+out=$(cd "$tmp/lead-harness" && bash "$BOARD" prune-harness)
+check "prune-harness never lists the lead checkout" "all(not r['path'].endswith('agent-lead') for r in d['removable']) and all(not k['path'].endswith('agent-lead') for k in d['kept'])" "$out"
+
+# A board from before lead_checkout falls back to the main checkout.
+python3 - "$lr/.bf/team/lw/board.json" <<'PY'
+import json, sys
+b = json.load(open(sys.argv[1]))
+del b['lead_checkout']
+json.dump(b, open(sys.argv[1], 'w'))
+PY
+out=$(cd "$lw" && bash "$BOARD" init --slug lw < /dev/null || true)
+check "an old board names the main checkout as recorded" "d['error']=='wrong_checkout' and os.path.realpath(d['detail'].split(' ')[6].rstrip('.'))==os.path.realpath('$lr')" "$out"
+out=$(cd "$lr" && bash "$BOARD" paths)
+check "an old board has the main checkout as lead" "os.path.realpath(d['root'])==os.path.realpath('$lr')" "$out"
+
+# The recorded checkout is gone: status says so, and init from another checkout adopts it.
+python3 - "$lr/.bf/team/lw/board.json" "$lw" <<'PY'
+import json, sys
+b = json.load(open(sys.argv[1]))
+b['lead_checkout'] = sys.argv[2]
+json.dump(b, open(sys.argv[1], 'w'))
+PY
+git -C "$lr" worktree remove --force "$lw"
+out=$(cd "$lr" && bash "$BOARD" status || true)
+check "a gone lead checkout is named" "d['error']=='lead_checkout_missing'" "$out"
+out=$(cd "$lr" && bash "$BOARD" init --slug lw < /dev/null)
+check "resume adopts the current checkout when the recorded one is gone" "d['resumed'] and os.path.realpath(d['root'])==os.path.realpath('$lr') and d['feature_branch']=='side-a'" "$out"
+[ "$(git -C "$lr" branch --show-current)" = "side-a" ] || { echo "FAIL: adopting did not check out the feature branch"; exit 1; }
+git -C "$lr" checkout -q main
+pass=$((pass + 1))
+
+# recover: a re-spawned developer cannot check out a branch that the old worktree still holds. recover saves the
+# old worktree's work in one WIP commit, detaches its HEAD and keeps the directory.
+rc_repo="$tmp/recover"
+mkrepo "$rc_repo"
+printf '__pycache__/\n' >> "$rc_repo/.git/info/exclude"
+(cd "$rc_repo" && bash "$BOARD" init --slug rec < /dev/null >/dev/null)
+for n in 1 2 3 4; do (cd "$rc_repo" && bash "$BOARD" add "t$n" --title "T$n" --mode micro >/dev/null && bash "$BOARD" branch "t$n" >/dev/null); done
+old="$tmp/old wt"
+git -C "$rc_repo" worktree add -q --lock "$old" team/rec/t1
+printf 'done\n' > "$old/c.txt" && git -C "$old" add c.txt && git -C "$old" commit -qm "t1 committed work"
+printf 'edit\n' >> "$old/a.txt"
+printf 'new\n' > "$old/new file.txt"
+mkdir -p "$old/pkg/__pycache__" "$old/.bf/sessions" && printf 'pyc\n' > "$old/pkg/__pycache__/m.pyc" && printf 'log\n' > "$old/.bf/sessions/log.md"
+(cd "$rc_repo" && bash "$BOARD" set t1 status=in_progress "worktree=$old" >/dev/null)
+if git -C "$rc_repo" worktree add -q "$tmp/new wt" team/rec/t1 2>/dev/null; then echo "FAIL: the old worktree does not hold the branch"; exit 1; fi
+out=$(cd "$rc_repo" && bash "$BOARD" recover t1 || true)
+check "recover commits the uncommitted work and detaches the old worktree" "d['recovered'] is True and os.path.realpath(d['old_worktree'])==os.path.realpath('$old') and len(d['wip_commit'])==40 and sorted(d['files'])==['a.txt','new file.txt']" "$out"
+wip=$(python3 -c "import json,sys;print(json.load(sys.stdin)['wip_commit'])" <<<"$out")
+[ "$(git -C "$rc_repo" rev-parse team/rec/t1)" = "$wip" ] || { echo "FAIL: the WIP commit is not the tip of the task branch"; exit 1; }
+[ "$(git -C "$rc_repo" show --name-only --format= "$wip" | sort | paste -sd, -)" = "a.txt,new file.txt" ] || { echo "FAIL: the WIP commit holds the wrong files"; exit 1; }
+[ -z "$(git -C "$old" branch --show-current)" ] && [ -d "$old" ] && [ -f "$old/pkg/__pycache__/m.pyc" ] && [ -f "$old/.bf/sessions/log.md" ] || { echo "FAIL: the old worktree is not detached and intact"; exit 1; }
+git -C "$rc_repo" worktree add -q "$tmp/new wt" team/rec/t1 || { echo "FAIL: the branch is still held"; exit 1; }
+[ -f "$tmp/new wt/c.txt" ] && [ "$(tail -n1 "$tmp/new wt/a.txt")" = "edit" ] || { echo "FAIL: the new worktree lacks the saved work"; exit 1; }
+out=$(python3 -c "import json;print(json.dumps([t for t in json.load(open('$rc_repo/.bf/team/rec/board.json'))['tasks'] if t['id']=='t1'][0]))")
+check "the board no longer points at the old worktree" "d['worktree']=='' and d['status']=='in_progress'" "$out"
+rlog="$rc_repo/.bf/team/rec/events.jsonl"
+out=$(tail -n 1 "$rlog" | python3 -c "import json,sys;print(json.dumps(json.load(sys.stdin)))")
+check "recover logs one event" "d['cmd']=='recover' and d['id']=='t1' and d['result']['recovered'] is True" "$out"
+git -C "$old" checkout -q --detach 2>/dev/null || true
+git -C "$rc_repo" worktree remove --force "$tmp/new wt"
+lines_before=$(wc -l < "$rlog")
+out=$(cd "$rc_repo" && bash "$BOARD" recover t1 || true)
+check "recover with no old worktree succeeds and changes nothing" "d['recovered'] is False and d['blocked'] is False and d['old_worktree']=='' and d['wip_commit']==''" "$out"
+[ "$(wc -l < "$rlog")" = "$lines_before" ] || { echo "FAIL: a recover that changed nothing wrote an event"; exit 1; }
+
+# A clean old worktree gives no WIP commit, and its branch is still freed.
+clean="$tmp/clean wt"
+git -C "$rc_repo" worktree add -q "$clean" team/rec/t2
+tip=$(git -C "$rc_repo" rev-parse team/rec/t2)
+out=$(cd "$rc_repo" && bash "$BOARD" recover t2 || true)
+check "a clean old worktree gives an empty WIP commit" "d['recovered'] is True and d['wip_commit']=='' and d['files']==[]" "$out"
+[ "$(git -C "$rc_repo" rev-parse team/rec/t2)" = "$tip" ] && [ -z "$(git -C "$clean" branch --show-current)" ] || { echo "FAIL: a clean recover moved the branch or left it checked out"; exit 1; }
+
+# A rebase that stopped on a conflict leaves a detached HEAD, which git worktree list does not show as the branch.
+printf 'lead\n' > "$rc_repo/a.txt" && git -C "$rc_repo" commit -qam "lead edits a"
+reb="$tmp/rebase wt"
+git -C "$rc_repo" worktree add -q "$reb" team/rec/t3
+printf 'dev\n' > "$reb/a.txt" && git -C "$reb" commit -qam "t3 edits a"
+git -C "$reb" rebase feat/rec >/dev/null 2>&1 || true
+out=$(cd "$rc_repo" && bash "$BOARD" recover t3 || true)
+check "a worktree in the middle of a rebase is left alone with a reason" "d['recovered'] is False and d['blocked'] is True and d['reason']=='rebase_in_progress' and os.path.realpath(d['old_worktree'])==os.path.realpath('$reb')" "$out"
+[ -n "$(git -C "$reb" status --porcelain | grep '^UU')" ] || { echo "FAIL: recover touched the rebase"; exit 1; }
+git -C "$reb" rebase --abort >/dev/null 2>&1 || true
+
+# The branch checked out in the main checkout is never touched.
+git -C "$rc_repo" checkout -q team/rec/t4
+printf 'dirty\n' >> "$rc_repo/b.txt"
+out=$(cd "$rc_repo" && bash "$BOARD" recover t4 || true)
+check "a branch held by the lead checkout is left alone with a reason" "d['recovered'] is False and d['blocked'] is True and d['reason']=='held_by_lead_checkout'" "$out"
+[ "$(git -C "$rc_repo" branch --show-current)" = "team/rec/t4" ] && [ "$(tail -n1 "$rc_repo/b.txt")" = "dirty" ] || { echo "FAIL: recover touched the lead checkout"; exit 1; }
+git -C "$rc_repo" checkout -q -- b.txt && git -C "$rc_repo" checkout -q feat/rec
+
+# An other-repo task changes nothing: recover returns the recorded checkout and branch.
+rc_other="$tmp/recover-other"
+mkrepo "$rc_other"
+(cd "$rc_repo" && bash "$BOARD" repo api --path "$rc_other" >/dev/null && bash "$BOARD" add x1 --title "X1" --mode micro --repo api >/dev/null \
+  && bash "$BOARD" set x1 branch=feat/x1 "worktree=$tmp/x1 checkout" status=in_progress >/dev/null)
+lines_before=$(wc -l < "$rlog")
+out=$(cd "$rc_repo" && bash "$BOARD" recover x1 || true)
+check "an other-repo task gets its recorded checkout and branch back" "d['recovered'] is False and d['blocked'] is False and d['reason']=='other_repo' and d['checkout']=='$tmp/x1 checkout' and d['branch']=='feat/x1' and d['repo']=='api'" "$out"
+[ "$(wc -l < "$rlog")" = "$lines_before" ] || { echo "FAIL: an other-repo recover wrote an event"; exit 1; }
+out=$(cd "$rc_repo" && bash "$BOARD" recover nope || true)
+check "recover of an unknown task fails" "d['error']=='unknown_task'" "$out"
+pass=$((pass + 1))
+
 echo "board-smoke: $pass passed"

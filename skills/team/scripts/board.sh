@@ -8,6 +8,16 @@
 #                                              # current branch, or cut feat/<slug> from the default branch.
 #                                              # A poc run uses no git: no branches, and outside a repo the
 #                                              # state goes under ~/.bf/team/.
+#                                              # The run state is in the main checkout's .bf/team/, so every worktree
+#                                              # finds the run. The board records the lead's checkout, the toplevel of
+#                                              # the directory init ran in, which may be a linked worktree. root in the
+#                                              # output is that checkout. Branch checks, checkouts, merges and dirty
+#                                              # checks of the session repo run there. A board with no such field falls
+#                                              # back to the main checkout. A resume from another checkout fails with
+#                                              # wrong_checkout and names the recorded one, unless that directory is gone:
+#                                              # then init adopts the current checkout. Any other command fails with
+#                                              # lead_checkout_missing when it is gone. No command removes, detaches or
+#                                              # recovers the main checkout or the lead's checkout.
 #   board.sh paths
 #   board.sh repo <name> --path <local checkout>   # another target repo: a lead worktree on feat/<slug> in the run folder,
 #                                              # cut from that repo's default branch. Error no_default_branch: the repo
@@ -28,6 +38,27 @@
 #                                               # branch worktree-agent-<x> with branch -d. A worktree it keeps is
 #                                               # recorded for cleanup and loses its harness lock. The worktree is the
 #                                               # recorded one (set worktree=), else the one that has the branch.
+#                                               # merge output when git does not merge: {merged: false, conflict: true, files, detail}
+#                                               # when unmerged files exist (the merge is aborted), otherwise
+#                                               # {merged: false, conflict: false, blocked: true, detail}, for example local
+#                                               # files the merge would overwrite. detail holds the tail of git's output.
+#                                               # A blocked merge is not a conflict and not rework: nothing changed, and the task
+#                                               # keeps its status.
+#   board.sh recover <id>                       # frees a task branch that an old worktree still holds, so a new developer can
+#                                               # check it out. For a code task in the session repo it finds the worktree that
+#                                               # holds the branch, also one stopped in a rebase. It commits the tracked and
+#                                               # untracked, non-ignored files outside .bf/ as one WIP commit on the task branch
+#                                               # (--no-verify, so a hook cannot block the rescue), then detaches that worktree's
+#                                               # HEAD. It keeps the directory, so ignored files and the session log stay. It
+#                                               # clears a board worktree that named it. A nested git repo is not committed (it
+#                                               # would become a gitlink) and is listed in left_out.
+#                                               # Output: {recovered, blocked, reason, id, branch, repo, checkout, old_worktree,
+#                                               # wip_commit (empty when nothing was saved), files, left_out}.
+#                                               # It changes nothing, and logs nothing, in these cases: no worktree holds the
+#                                               # branch (reason no_old_worktree), an other-repo task (reason other_repo, with
+#                                               # the recorded checkout and branch to continue in), and blocked: true with
+#                                               # reason rebase_in_progress, merge_in_progress, unmerged_files or
+#                                               # held_by_lead_checkout (the main or lead checkout holds the branch).
 #   board.sh status                             # read-only, writes no event. A task in_progress, review or rework also
 #                                               # gets live_worktree (the worktree that has its branch checked out, ''
 #                                               # when none) and phase, phase_status, updated_at from
@@ -81,16 +112,18 @@
 # succeeded and saved. Read-only commands and failed commands write nothing. A command that
 # succeeds always logs, including a set or branch that leaves a value as it was. Only the cases that
 # return before changing anything log nothing: init asking for a branch choice, repo with created false,
-# a merge conflict. Every line has these keys, null where unused:
+# a merge conflict, a blocked merge, a recover that changes nothing. Every line has these keys, null where unused:
 #   ts       UTC time, ISO 8601 with a Z suffix
-#   cmd      init, add, set, branch, merge, repo, cleanup or prune-harness
+#   cmd      init, add, set, branch, merge, recover, repo, cleanup or prune-harness
 #   id       the task id, or null
 #   changes  init: {resumed, kind}. add: the new task. set: {field: [old, new]}, and rework gives [n, n+k] for k repeats of rework=+1.
+#            recover: {worktree: [old, '']} when it cleared the recorded worktree, else {}.
 #            branch: {branch: [old, new]}. merge: {status: [old, "done"]}. repo: {repo: name}.
-#   result   the object the command printed, for merge, repo, cleanup and prune-harness. For merge, cleanup
+#   result   the object the command printed, for merge, recover, repo, cleanup and prune-harness. For merge, cleanup
 #            and prune-harness it carries harness_deleted (branch names) and harness_kept (branch and
 #            git's refusal). prune-harness logs only with --apply, and only when a run exists.
-# Output: one JSON object on stdout. Errors: {"error":...} and exit 1. A merge conflict is not an error.
+# Output: one JSON object on stdout. Errors: {"error":...} and exit 1. A merge conflict is not an error,
+# and neither is a blocked merge.
 set -euo pipefail
 
 idea=""
@@ -141,13 +174,26 @@ def git(*args, cwd=None, check=True):
     return r
 
 
-# The main checkout, even when called from inside a task worktree.
+# ROOT is the main checkout, even when called from inside a task worktree. It holds the run state
+# (.bf/team/), so every worktree finds the run. It is also the repo that git queries about worktrees
+# and refs run in. The lead's checkout is another thing: the checkout the run was started in, which
+# can be a linked worktree. LEAD is that checkout. Every branch check, checkout, merge and dirty check
+# of the session repo runs there, never in ROOT. A board records it as lead_checkout. A board from
+# before that field has none, and its lead is ROOT. TOP is the checkout the call itself runs in.
 r = subprocess.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'],
                    capture_output=True, text=True)
 IN_GIT = r.returncode == 0
 ROOT = os.path.dirname(r.stdout.strip()) if IN_GIT else os.path.expanduser('~')
+r = subprocess.run(['git', 'rev-parse', '--show-toplevel'], capture_output=True, text=True) if IN_GIT else None
+TOP = r.stdout.strip() if r is not None and r.returncode == 0 else ROOT
+LEAD = TOP if IN_GIT else ROOT
+LEAD_RECORDED = False  # True once a loaded board has named its lead checkout
 TEAM_DIR = os.path.join(ROOT, '.bf', 'team')
 CURRENT = os.path.join(TEAM_DIR, 'current')
+
+
+def lead_of(board):
+    return board.get('lead_checkout') or ROOT
 
 
 def paths(slug):
@@ -158,19 +204,26 @@ def paths(slug):
 
 
 def find_run():
-    """(paths, board) of the current run, or None when no run exists."""
+    """(paths, board) of the current run, or None when no run exists. It sets LEAD to the run's lead checkout."""
+    global LEAD, LEAD_RECORDED
     if not os.path.exists(CURRENT):
         return None
     p = paths(open(CURRENT).read().strip())
     if not os.path.exists(p['board']):
         return None
-    return p, json.load(open(p['board']))
+    board = json.load(open(p['board']))
+    if board.get('kind', 'feature') == 'feature':
+        LEAD, LEAD_RECORDED = lead_of(board), True
+        p['root'] = LEAD
+    return p, board
 
 
 def load():
     run = find_run()
     if run is None:
         fail('no_run', 'run board.sh init first')
+    if LEAD_RECORDED and not os.path.isdir(LEAD):
+        fail('lead_checkout_missing', '%s is gone. Run board.sh init --slug %s from the checkout you work in to adopt it.' % (LEAD, run[1]['slug']))
     return run
 
 
@@ -222,11 +275,14 @@ def feature_branch_name(slug):
     return 'feat/' + slug
 
 
-def new_board(slug, kind, feature_branch, base, has_github):
-    return {'slug': slug, 'kind': kind, 'idea': os.environ.get('BOARD_IDEA', ''),
-            'created': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-            'feature_branch': feature_branch, 'default_branch': base,
-            'has_github': has_github, 'tasks': []}
+def new_board(slug, kind, feature_branch, base, has_github, lead=''):
+    board = {'slug': slug, 'kind': kind, 'idea': os.environ.get('BOARD_IDEA', ''),
+             'created': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+             'feature_branch': feature_branch, 'default_branch': base,
+             'has_github': has_github, 'tasks': []}
+    if lead:
+        board['lead_checkout'] = lead
+    return board
 
 
 def start_point(branch, cwd=ROOT):
@@ -284,13 +340,22 @@ def cmd_init(args):
         return
     if not IN_GIT:
         fail('not_a_git_repo', 'a feature run needs a git repo')
-    current = git('branch', '--show-current', cwd=ROOT).stdout.strip()
-    if not current:
-        fail('detached_head', 'check out a branch first')
+    # The lead's checkout is the one this call runs in. A resume must run in the checkout the board
+    # recorded, unless that directory is gone: then the run adopts this one.
+    global LEAD
+    LEAD = TOP
+    p['root'] = LEAD
     if resumed:
         board = json.load(open(p['board']))
-    else:
-        base = default_branch(ROOT)
+        recorded = lead_of(board)
+        if os.path.realpath(recorded) != os.path.realpath(LEAD) and os.path.isdir(recorded):
+            fail('wrong_checkout', 'run %s belongs to the checkout %s. Run init there.' % (slug, recorded))
+        board['lead_checkout'] = LEAD
+    current = git('branch', '--show-current', cwd=LEAD).stdout.strip()
+    if not current:
+        fail('detached_head', 'check out a branch first')
+    if not resumed:
+        base = default_branch(LEAD)
         choice = f.get('branch', '')
         if choice not in ('', 'current', 'new'):
             fail('bad_args', '--branch takes current or new')
@@ -298,18 +363,18 @@ def cmd_init(args):
             emit({'needs_branch_choice': True, 'current_branch': current, 'default_branch': base})
             return
         feature = current if choice == 'current' else feature_branch_name(slug)
-        board = new_board(slug, 'feature', feature, base, github_remote(ROOT))
+        board = new_board(slug, 'feature', feature, base, github_remote(LEAD), LEAD)
     feature = board['feature_branch']
     created_branch = False
-    changed = git('status', '--porcelain', '--untracked-files=no', cwd=ROOT).stdout.splitlines()
+    changed = git('status', '--porcelain', '--untracked-files=no', cwd=LEAD).stdout.splitlines()
     if current != feature:
         if changed:
             fail('dirty_tree', 'switching to %s needs a clean tree: %s' % (feature, ', '.join(l[3:] for l in changed)))
-        exists = git('rev-parse', '--verify', '--quiet', 'refs/heads/' + feature, cwd=ROOT, check=False).returncode == 0
+        exists = git('rev-parse', '--verify', '--quiet', 'refs/heads/' + feature, cwd=LEAD, check=False).returncode == 0
         if exists:
-            git('checkout', feature, cwd=ROOT)
+            git('checkout', feature, cwd=LEAD)
         else:
-            git('checkout', '--no-track', '-b', feature, start_point(board['default_branch'] or current), cwd=ROOT)
+            git('checkout', '--no-track', '-b', feature, start_point(board['default_branch'] or current, LEAD), cwd=LEAD)
         created_branch = not exists
     write_run(p, slug, board)
     dirty = bool(changed)
@@ -422,7 +487,7 @@ def cmd_repo(args):
     if not r or r.returncode != 0:
         fail('not_a_git_repo', f.get('path', ''))
     src = r.stdout.strip()
-    if is_main_checkout(src, ROOT):
+    if main_checkout(src) == main_checkout(ROOT):
         fail('session_repo', 'tasks in the session repo need no --repo')
     feature = feature_branch_name(board['slug'])
     wt = os.path.join(p['run_dir'], 'repos', name)
@@ -446,7 +511,7 @@ def merge_home(board, t):
     if t.get('repo'):
         r = board['repos'][t['repo']]
         return r['worktree'], r['feature_branch']
-    return ROOT, board['feature_branch']
+    return LEAD, board['feature_branch']
 
 
 def cmd_branch(args):
@@ -460,8 +525,8 @@ def cmd_branch(args):
     if t.get('repo'):
         fail('other_repo_task', 'micro makes the checkout with target-worktree.sh; record it with set branch= worktree=')
     branch = 'team/%s/%s' % (board['slug'], t['id'])
-    if git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, cwd=ROOT, check=False).returncode != 0:
-        git('branch', branch, board['feature_branch'], cwd=ROOT)
+    if git('rev-parse', '--verify', '--quiet', 'refs/heads/' + branch, cwd=LEAD, check=False).returncode != 0:
+        git('branch', branch, board['feature_branch'], cwd=LEAD)
     old_branch, t['branch'] = t['branch'], branch
     save(p, board)
     log_event(p, 'branch', t['id'], {'branch': [old_branch, branch]})
@@ -549,17 +614,25 @@ def delete_harness_branch(path, home, deleted, kept):
         kept.append({'branch': branch, 'detail': r.stderr.strip()[-300:]})
 
 
+def is_protected(path, repo):
+    """True for the main checkout of the repo that holds the directory repo, and for the lead's checkout.
+    No command removes, detaches or recovers either one."""
+    real = os.path.realpath(path)
+    return real == main_checkout(repo) or real == os.path.realpath(LEAD)
+
+
 def worktree_of(branch, cwd):
-    """The worktree that has the branch checked out, or '' when none has."""
+    """The worktree that has the branch checked out, or '' when none has. The main checkout and the lead's
+    checkout never count."""
     for entry in list_worktrees(cwd):
-        if entry['branch'] == 'refs/heads/' + branch and not is_main_checkout(entry['path'], cwd):
+        if entry['branch'] == 'refs/heads/' + branch and not is_protected(entry['path'], cwd):
             return entry['path']
     return ''
 
 
 def nothing_to_remove(path, cwd):
-    """True for a path with no worktree to remove: unset, gone, or the main checkout."""
-    return not path or not os.path.isdir(path) or is_main_checkout(path, cwd)
+    """True for a path with no worktree to remove: unset, gone, the main checkout or the lead's checkout."""
+    return not path or not os.path.isdir(path) or is_protected(path, cwd)
 
 
 def retire_worktree(path, home, deleted, kept):
@@ -596,9 +669,16 @@ def cmd_merge(args):
         fail('wrong_branch', '%s is on %s, not %s' % (home, current, feature))
     r = git('merge', '--no-ff', '-m', 'Merge task %s: %s' % (t['id'], t['title']), t['branch'], cwd=home, check=False)
     if r.returncode != 0:
-        conflicts = git('diff', '--name-only', '--diff-filter=U', cwd=home, check=False).stdout.split()
-        git('merge', '--abort', cwd=home, check=False)
-        emit({'merged': False, 'conflict': True, 'files': conflicts, 'detail': r.stdout.strip()[-400:]})
+        # -z keeps a path with spaces whole. Only unmerged files make a conflict: git also refuses a merge
+        # that would overwrite local files, and then no merge is under way and nothing needs an abort.
+        unmerged = [f for f in git('diff', '--name-only', '-z', '--diff-filter=U', cwd=home, check=False).stdout.split('\0') if f]
+        if git('rev-parse', '-q', '--verify', 'MERGE_HEAD', cwd=home, check=False).returncode == 0:
+            git('merge', '--abort', cwd=home, check=False)
+        detail = (r.stderr + r.stdout).strip()[-600:]
+        if unmerged:
+            emit({'merged': False, 'conflict': True, 'files': unmerged, 'detail': detail})
+        else:
+            emit({'merged': False, 'conflict': False, 'blocked': True, 'detail': detail})
         return
     head = git('rev-parse', 'HEAD', cwd=home).stdout.strip()
     wt = t['worktree'] or worktree_of(t['branch'], home)
@@ -612,6 +692,88 @@ def cmd_merge(args):
     out = {'merged': True, 'repo': t.get('repo', ''), 'commit': head, 'worktree_kept': kept,
            'harness_deleted': harness_deleted, 'harness_kept': harness_kept, 'counts': summary(board)}
     log_event(p, 'merge', t['id'], {'status': [old_status, 'done']}, out)
+    emit(out)
+
+
+def git_path(wt, name):
+    """Absolute path of the git-private file or directory name of the worktree wt."""
+    return git('rev-parse', '--path-format=absolute', '--git-path', name, cwd=wt, check=False).stdout.strip()
+
+
+def holder_of(branch, repo):
+    """The worktree that holds the branch, or ''. Unlike worktree_of it also finds the main checkout and the
+    lead's checkout, and a worktree whose rebase of the branch stopped: its HEAD is detached, so
+    git worktree list shows no branch for it, but git still refuses to check the branch out elsewhere."""
+    ref = 'refs/heads/' + branch
+    for entry in list_worktrees(repo):
+        if entry['branch'] == ref:
+            return entry['path']
+        if not entry['branch'] and os.path.isdir(entry['path']):
+            for d in ('rebase-merge', 'rebase-apply'):
+                head_name = os.path.join(git_path(entry['path'], d), 'head-name')
+                if os.path.isfile(head_name) and open(head_name).read().strip() == ref:
+                    return entry['path']
+    return ''
+
+
+def unfinished_operation(wt):
+    """'rebase_in_progress', 'merge_in_progress', 'unmerged_files', or '' for a worktree that is safe to commit in."""
+    if any(os.path.exists(git_path(wt, d)) for d in ('rebase-merge', 'rebase-apply')):
+        return 'rebase_in_progress'
+    if any(os.path.exists(git_path(wt, n)) for n in ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD')):
+        return 'merge_in_progress'
+    if git('diff', '--name-only', '-z', '--diff-filter=U', cwd=wt, check=False).stdout.strip('\0'):
+        return 'unmerged_files'
+    return ''
+
+
+def cmd_recover(args):
+    if not args:
+        fail('bad_args', 'recover <id>')
+    p, board = load()
+    no_git_for_poc(board)
+    t = task(board, args[0])
+    out = {'id': t['id'], 'recovered': False, 'blocked': False, 'reason': '', 'repo': t.get('repo', ''),
+           'branch': t['branch'], 'checkout': '', 'old_worktree': '', 'wip_commit': '', 'files': [], 'left_out': []}
+    if t.get('repo'):
+        emit(dict(out, reason='other_repo', checkout=t['worktree']))  # its checkout is not in the session repo
+        return
+    old = holder_of(t['branch'], LEAD) if t['branch'] else ''
+    if not old:
+        emit(dict(out, reason='no_old_worktree'))
+        return
+    out['old_worktree'] = old
+    if is_protected(old, LEAD):
+        emit(dict(out, blocked=True, reason='held_by_lead_checkout'))
+        return
+    why = unfinished_operation(old)
+    if why:
+        emit(dict(out, blocked=True, reason=why))
+        return
+    # The files to save: tracked edits and untracked, non-ignored files outside .bf/. A nested git repo
+    # shows as one directory entry. git add would stage it as a gitlink, so it is left out and listed.
+    st = git('status', '--porcelain', '-z', '--untracked-files=all', cwd=old, check=False)
+    entries = [path for code, path in status_paths(st.stdout) if not is_leftover_path(path)]
+    files = sorted(path for path in entries if not path.endswith('/'))
+    out['left_out'] = sorted(path for path in entries if path.endswith('/'))
+    if files:
+        git('reset', '-q', '--', '.bf', cwd=old, check=False)  # a staged session file stays out of the commit
+        added = git('add', '-A', '--', *files, cwd=old, check=False)
+        # --no-verify: a hook must not block the rescue.
+        done = git('commit', '--no-verify', '-q', '-m', 'WIP: unsaved work of task %s (saved by board.sh recover)' % t['id'],
+                   cwd=old, check=False) if added.returncode == 0 else added
+        if done.returncode != 0:
+            fail('recover_failed', 'could not save the work in %s: %s' % (old, (done.stderr + done.stdout).strip()[-400:]))
+        out['wip_commit'] = git('rev-parse', 'HEAD', cwd=old).stdout.strip()
+        out['files'] = files
+    git('checkout', '-q', '--detach', cwd=old)  # frees the branch. The directory, ignored files and session log stay.
+    changes = {}
+    if t['worktree'] and os.path.realpath(t['worktree']) == os.path.realpath(old):
+        changes['worktree'] = [t['worktree'], '']
+        t['worktree'] = ''
+        save(p, board)
+    out['recovered'] = True
+    log_event(p, 'recover', t['id'], changes, out)
     emit(out)
 
 
@@ -819,12 +981,13 @@ def cmd_prune_harness(args):
     here = os.path.realpath(os.getcwd())
     on_board = board_worktrees()
     main = main_checkout(ROOT)
+    lead = os.path.realpath(LEAD) if LEAD_RECORDED else main
     scanned, removable, kept = set(), [], []
     for entry in list_worktrees(ROOT):
         wt = entry['path']
         branch = harness_branch(wt, ROOT)
         real = os.path.realpath(wt)
-        if not branch or real == main or here == real or here.startswith(real + os.sep):
+        if not branch or real in (main, lead) or here == real or here.startswith(real + os.sep):
             continue
         scanned.add(real)
         reason, ignored = prune_verdict(entry, days, on_board)
@@ -850,7 +1013,7 @@ def cmd_prune_harness(args):
 
 
 COMMANDS = {'init': cmd_init, 'paths': cmd_paths, 'add': cmd_add, 'set': cmd_set, 'ready': cmd_ready,
-            'branch': cmd_branch, 'repo': cmd_repo, 'merge': cmd_merge, 'status': cmd_status, 'cleanup': cmd_cleanup,
+            'branch': cmd_branch, 'repo': cmd_repo, 'merge': cmd_merge, 'recover': cmd_recover, 'status': cmd_status, 'cleanup': cmd_cleanup,
             'prune-harness': cmd_prune_harness}
 argv = sys.argv[1:]
 if not argv or argv[0] not in COMMANDS:

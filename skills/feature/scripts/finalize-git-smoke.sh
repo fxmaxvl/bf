@@ -286,6 +286,31 @@ eq "empty --pr-body-file -> exit 1, no commit" "$rc $(head_sha) $(grep -c 'missi
 rc=0; bash "$script" --commit-msg "feat: x" --pr-title t --pr-body-file "$tmp/nope.md" >/dev/null 2>"$tmp/err" || rc=$?
 eq "missing --pr-body-file -> exit 1" "$rc" 1
 
+# --push-only: the user's dirty files stay out of the commit, and the push and PR step still run.
+git checkout -q -- top.txt
+git commit -q --allow-empty -m "unpushed work"
+echo dirty >> top.txt
+echo user-file > po-untracked.txt
+before=$(head_sha) before_remote=$(remote_sha)
+: > "$tmp/gh.log"
+rc=0; GH_LOG="$tmp/gh.log" bash "$script" --push-only --pr-title t --pr-body b >"$tmp/out" 2>"$tmp/err" || rc=$?
+eq "push-only, no --commit-msg -> exit 0 (untracked file does not give exit 3)" "$rc" 0
+eq "push-only -> no new commit, nothing staged" "$(head_sha) $(git diff --cached --name-only)" "$before "
+eq "push-only -> HEAD pushed" "$(remote_sha)" "$(head_sha)"
+eq "push-only -> dirty tracked file and untracked file left alone" "$(git status --porcelain | grep -v ' .bf/' | paste -sd, -)" " M top.txt,?? po-untracked.txt"
+eq "push-only -> PR step ran" "$(grep -c '^pr create' "$tmp/gh.log" || true)" 1
+git commit -q --allow-empty -m "unpushed again"
+before_remote=$(remote_sha)
+rc=0; GH_PR_STATE=MERGED GH_PR_HEAD=$(git rev-parse HEAD~1) bash "$script" --push-only --pr-title t --pr-body b >/dev/null 2>"$tmp/err" || rc=$?
+eq "push-only, merged PR -> exit 4, nothing pushed" "$rc $(remote_sha)" "4 $before_remote"
+for bad in --commit-only "--add top.txt" "--baseline $tmp/baseline" --leave-untracked; do
+    rc=0; bash "$script" --push-only --pr-title t --pr-body b $bad >/dev/null 2>"$tmp/err" || rc=$?
+    eq "push-only with ${bad%% *} -> exit 1" "$rc $(grep -c 'push-only' "$tmp/err")" "1 1"
+done
+rm po-untracked.txt
+git checkout -q -- top.txt
+git push -q origin HEAD
+
 echo mc >> top.txt
 git checkout -q -b old-pr
 echo old > old.txt && git add old.txt && git commit -qm old

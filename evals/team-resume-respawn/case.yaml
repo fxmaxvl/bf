@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: team-resume-respawn
+description: "Resuming a bf:team run with an in_progress task whose old worktree holds the task branch and uncommitted work: the lead runs board.sh recover before it spawns a new developer, and the brief names the WIP commit"
+tags: [team, resume, recover]
+context:
+  scaffold_script: scaffold.sh

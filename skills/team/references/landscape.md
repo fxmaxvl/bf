@@ -83,7 +83,15 @@ source path. Planning and briefs draw from these two sections.
   repo's lead worktree. Once it is merged, archive the task's micro state, so the next other-repo task
   and any later bf run start clean:
   `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" --archive`.
-- **Phase 5:** run the checks in each repo's lead worktree. Open one PR per target repo
-  with this command, and make each PR body link the others:
-  `bash -c 'cd "<lead worktree>" && bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/finalize-git.sh" <args>'`.
+- **Rework, conflict rework and re-spawn:** the task keeps its checkout and branch from the first
+  round. Name the recorded `worktree` and `branch` in the message or the brief, and tell the developer
+  to continue in them. Micro must not start a second checkout, because that one starts from the
+  remote's default branch and loses the first round. `board.sh recover <id>` changes nothing for an
+  other-repo task. It returns the recorded `checkout` and `branch`. Check
+  `git -C <checkout> status` before a re-spawn: uncommitted work there is the old developer's.
+- **Phase 5:** run the checks in each repo's lead worktree. Commit the files the lead owns there
+  by explicit path first (`git add -- <paths>`, then `git commit -m <msg> -- <paths>`). Open one PR
+  per target repo with this command, and make each PR body link the others:
+  `bash -c 'cd "<lead worktree>" && bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/finalize-git.sh" --push-only --pr-title <title> --pr-body-file <file>'`.
+  `--push-only` stages nothing and commits nothing, so no uncommitted file of the user goes along.
   A DoD item that holds for one repo must hold for each.

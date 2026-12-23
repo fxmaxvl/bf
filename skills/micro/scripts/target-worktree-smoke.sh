@@ -178,4 +178,34 @@ PATH=$path_saved
 eq "rev-list fails: falls back to -2" "$out" "o/r $sc/r feat/s-2 $src"
 eq "rev-list fails: local branch kept" "$(git -C "$src" show-ref --verify -q refs/heads/feat/s && echo yes)" "yes"
 
+# --reuse: continue in an existing checkout. Nothing is created, and the output line has the same format.
+env_new
+run --scratch "$sc" o/r s "$src"
+first=$out
+echo round1 >> "$sc/r/f" && git -C "$sc/r" commit -qam round1
+before=$(git -C "$sc/r" rev-parse HEAD)
+run --reuse "$sc/r" o/r "$src"
+eq "reuse: line names the recorded checkout and branch" "$out" "o/r $sc/r feat/s $src"
+eq "reuse: same line as the first call" "$out" "$first"
+eq "reuse: no second checkout, no new branch" "$(ls "$sc") $(git -C "$src" branch --list 'feat/s*' | tr -d ' *+' | paste -sd, -)" "r feat/s"
+eq "reuse: commits of the first round stay" "$(git -C "$sc/r" rev-parse HEAD)" "$before"
+run --reuse "$sc/r" o/r
+eq "reuse without a source: three-field line" "$out" "o/r $sc/r feat/s"
+run --reuse "$sc/missing" o/r "$src"
+eq "reuse: missing path -> exit 1, empty stdout" "$rc $out" "1 "
+mkdir "$sc/plain"
+run --reuse "$sc/plain" o/r "$src"
+eq "reuse: not a git checkout -> exit 1" "$rc $out" "1 "
+git -C "$sc/r" checkout -q --detach
+run --reuse "$sc/r" o/r "$src"
+eq "reuse: detached HEAD -> exit 1" "$rc $out" "1 "
+git -C "$sc/r" checkout -q feat/s
+mkdir -p "$sc/r/sub"
+run --reuse "$sc/r/sub" o/r "$src"
+eq "reuse: a subdirectory is not the checkout -> exit 1" "$rc $out" "1 "
+mkdir "$tmp/re use"
+git -C "$src" worktree add -q "$tmp/re use/r" -b feat/ws origin/main
+run --reuse "$tmp/re use/r" o/r "$src"
+eq "reuse: whitespace in the path -> exit 1" "$rc $out" "1 "
+
 [ "$fails" -eq 0 ] || { echo "$fails case(s) failed"; exit 1; }

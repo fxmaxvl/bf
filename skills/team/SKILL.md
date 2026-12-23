@@ -42,6 +42,9 @@ Print banner (plain text):
    for a resumed run. This step runs on a resumed run too, because it comes before the resume step.
 5. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's stored slug and kind.
    `board.sh paths` prints the kind. Call init with that `--kind`, so it never hits `kind_mismatch`.
+   When `board.sh paths` fails with `lead_checkout_missing`, the checkout that started the run is gone.
+   Take the slug from `detail` and run `board.sh init --slug <slug>` from the current checkout. A
+   resumed init needs no `--kind` and adopts the current checkout as the lead's.
    When the kind is `poc`, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now.
    Otherwise strip `--review-plan` from `$ARGUMENTS`, pick a short kebab-case slug from the rest,
    and pick the run kind:
@@ -69,13 +72,42 @@ Print banner (plain text):
    them, commit them, or build on the current branch. Then run init again.
    Init prints the run paths (`brief`, `plan`, `board`, `reports_dir`), `feature_branch`, `has_github`,
    `dirty` and `resumed`. Say in one line which branch the team merges into, and whether init created it.
+   The run state lives in the main checkout's `.bf/team/`. `root` is the lead's checkout, the one you
+   started in, which may be a linked worktree. Every branch check, checkout and merge runs there. A
+   resume from another checkout returns `wrong_checkout` and names the recorded one. Tell the user to
+   run the command there. When that directory is gone, init adopts the current checkout.
 6. When `dirty` is true, ask one question: commit or stash the local changes first, or continue
    without them. Developer worktrees start from the last commit, so they never see uncommitted work.
+   When the user continues without them, those files are the user's. Phase 5 pushes with `--push-only`,
+   which never stages or commits them.
 7. When `resumed` is true, read `brief`, `plan` and `board.sh status`, then go to the phase
-   the board shows. Re-spawn a developer for every `in_progress` or `rework` task. Its task branch
-   keeps the committed work, so add to the brief: "Continue from the commits on your task branch."
+   the board shows. Re-spawn a developer for every `in_progress` or `rework` task, as in **Re-spawn**
+   below. A `review` task keeps its status. Review it as in Phase 4: from the saved report
+   (`<reports_dir>/<id>.md`) and the diff. When the report was never saved, review from the diff and
+   the skill's session log in the task's worktree. Only when the review needs a `WHY` answer or a
+   rework, run **Re-spawn** for that task.
    When the plan-gate line in `brief` is on, `plan` is written and `board.sh status` lists no tasks,
    ask the plan question of Phase 3 (Plan) again.
+
+**Re-spawn.** Use it on resume, for a silent developer, and for a `review` task that needs a developer.
+The old worktree still holds the task branch, so a plain `git checkout` in a new worktree exits 128,
+and the old work is uncommitted there. For a code task in the session repo:
+1. Stop the old agent when it may still be alive (`TaskStop` with its `assignee` name).
+2. Run `board.sh recover <id>`. It commits the tracked and untracked files outside `.bf/` as one WIP
+   commit on the task branch, detaches the old worktree's HEAD, and clears the board's `worktree`
+   when it named that one. It keeps the old directory, so its ignored files and session log stay.
+   The output has `old_worktree`, `wip_commit` (empty when there was nothing to save) and `files`.
+   `left_out` lists nested git repos it did not commit. A `blocked` result (`rebase_in_progress`,
+   `merge_in_progress`, `unmerged_files`, `held_by_lead_checkout`) changed nothing. Look at that
+   worktree yourself and fix the cause before you spawn.
+3. Spawn the new developer with the brief. A `wip_commit` goes into the brief: "Your task branch ends
+   in a WIP commit that holds your predecessor's unfinished work. Review it and fold it into your
+   work." Add "Continue from the commits on your task branch."
+   For a `review` task, the brief says the new developer did not write the code. It answers `WHY`
+   from the code, the tests and the session log at `<old_worktree>`.
+
+For an other-repo task, `board.sh recover` changes nothing. It returns the recorded `checkout` and
+`branch`. The new developer continues in them (see `dev-brief.md`).
 
 ## Phase 0: Prepare
 
@@ -238,7 +270,11 @@ Then give one verdict:
 - **Accept:** `board.sh merge <id>`. When `merged` is true, stop the agent with `TaskStop`. A research
   task has nothing to merge: `board.sh set <id> status=done`, then stop the agent. When `conflict`
   is true, send the developer the conflicting files, tell it to rebase on `<feature_branch>` and run
-  `/bf:micro --team`, and treat this as rework.
+  `/bf:micro --team`, and treat this as rework. When `blocked` is true, git refused the merge and
+  `conflict` is false. This is not rework and does not raise the rework counter. The merge belongs to
+  the lead. Read `detail`, which holds git's message, and fix the cause in the lead's checkout. Ask
+  the user one question before you touch the user's own files there. The task stays in `review`.
+  Run the merge again once the cause is gone.
 - **Rework:** send numbered findings, each with the file, the problem and the expected result. Label
   each finding light or full. A finding is full when it changes a contract, data handling or an
   approval boundary. When every finding is light, name `/bf:micro --team --rework` as the command in
@@ -290,8 +326,12 @@ Check every DoD item in order, with evidence. A failed item turns into new tasks
 3. Run the test and lint commands from `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/detect-stack.sh"` on `<feature_branch>`.
 4. Review the whole diff against `<default_branch>` yourself, checking it against the brainstorm and the DoD.
 5. PR (when in the DoD): write the PR body with the Write tool to `.bf/tmp/team-pr-body.md`. It
-   names each task and the DoD. Print one line, "this pushes `<feature_branch>` and opens a PR",
-   then run `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/finalize-git.sh" --commit-msg "<msg>" --pr-title "<title>" --pr-body-file .bf/tmp/team-pr-body.md`.
+   names each task and the DoD. First commit the files the lead owns in the repo (OpenSpec
+   documents, ADRs) by explicit path: `git add -- <paths>`, then `git commit -m "<msg>" -- <paths>`.
+   Never use `git add -u` or `git add -A`, because the user's uncommitted files stay uncommitted.
+   Print one line, "this pushes `<feature_branch>` and opens a PR", then run
+   `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/finalize-git.sh" --push-only --pr-title "<title>" --pr-body-file .bf/tmp/team-pr-body.md`.
+   `--push-only` stages nothing and commits nothing. It still checks the PR, pushes and opens the PR.
 6. `/bf:review` (when in the DoD): run `/bf:review --skip complexity` on the PR, because Phase 4.5
    already ran the complexity gate. At its fix selection, select nothing, because
    developers make the fixes. Decline its offer to post. Turn each finding you agree with into a task,
@@ -343,9 +383,12 @@ When the user approved a change to a DoD item later, its line reads `changed at 
 | The user stops to switch the model | Stop before init. The same command, or `/bf:team` with no arguments for a resumed run, starts again after `/model`. |
 | `board.sh init` returns `detached_head` | Ask the user to check out a branch, then run init again. |
 | Spawn fails with "no space for new pane" | Not an agent failure: lower the parallel cap and spawn the rest in smaller batches. |
-| Developer goes silent | Use the silent-agent watch from `plugin-main.md`. Re-spawn once with the same brief and "Continue from the commits on your task branch", or re-plan the task. |
+| Developer goes silent | Use the silent-agent watch from `plugin-main.md`. Re-spawn once as in **Re-spawn** (stop the old agent, `board.sh recover <id>`, then spawn with the same brief), or re-plan the task. |
 | Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
 | `board.sh prune-harness` lists worktrees under `.claude/worktrees/` from earlier runs or sessions | Show the removable list with each entry's ignored paths and ask which to remove. Write the approved paths, one per line, with the Write tool to `.bf/tmp/prune-approved.txt` and run `board.sh prune-harness --apply < <that file>`. An entry with `missing: true` has no directory left. `--apply` drops its registration and deletes its branch with `branch -d`. Leave every entry in `kept` alone. Its reason says why: `not_harness` (an approved path that is not a harness worktree this command may touch: gone from git's list, the main checkout, or the worktree it runs in), `recent` (newer than the age limit), `dirty` (changes outside `.bf/`), `unique_commits` (no other branch holds its HEAD), `on_board` (the board records it), `remove_failed` (git could not remove it) or `not_approved` (removable, but not on your list). A `remove_failed` entry needs a look before anything else is removed. |
+| `board.sh merge` reports `blocked` | Git refused the merge, for example because a local file would be overwritten. It is not a conflict and not rework. Read `detail`, fix the cause in the lead's checkout, ask the user one question before you touch the user's own files, then merge again. |
+| `board.sh paths` or another command returns `lead_checkout_missing` | The checkout that started the run is gone. Run `board.sh init --slug <slug from detail>` from the checkout you work in. It adopts that checkout. |
+| `board.sh init` returns `wrong_checkout` | The run was started in another checkout. Tell the user the recorded path from `detail`, and run the command there. |
 | `board.sh merge` reports `worktree_kept` | The worktree still has uncommitted files. Look at them before anything is discarded. `board.sh cleanup` retries the removal later. |
 | A question needs the user mid-run | When an answer would change the DoD or the agreed scope, pause the tasks it affects and ask one question. The other developers keep working. |
 | The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Run the Retrospective, then report which DoD items hold and which do not, and why. Ask one question on how to go on. When the run later meets the DoD, run the Retrospective again (`retro.md` step 1). |

@@ -53,6 +53,12 @@ this one:
 > remote's default branch, not from the team's branch. Commit only in your checkout. Never push.
 > Before every report, rebase on `<repo feature branch>` again, and re-run the tests after the
 > rebase. Put your checkout path and branch in the report's `Worktree` and `Branch` lines.
+>
+> **First round only.** Micro makes your checkout. **Rework, conflict rework and re-spawn:** the
+> task already has a checkout, `<recorded checkout>` on branch `<recorded branch>`. Continue in them.
+> Micro must not make a second checkout, because the commits of the first round are there. Give
+> micro the checkout with its `--reuse` mode. In a re-spawn, check `git -C <recorded checkout> status`
+> first: uncommitted work there is your predecessor's.
 
 ## Branch
 
@@ -151,6 +157,11 @@ Tests: <command run>: <pass/fail summary>
 Decisions: <small calls you made, one per line, or "none">
 Notes: <risks, follow-ups the lead should know, or "none">
 ```
+
+**Re-spawn with a WIP commit.** When the lead's brief says your task branch ends in a WIP commit, it
+holds your predecessor's unfinished work. Review it, fix it and fold it into your work. When the brief
+says you did not write the code, answer `WHY` from the code, the tests and the session log at the old
+worktree path the brief names. Do not guess what the first developer meant.
 
 Stay available after that. The lead may send `WHY <id>` with numbered concerns. Answer each one
 with your motivation and the evidence for it (file:line, test output, the convention or the brief
