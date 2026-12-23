@@ -209,16 +209,15 @@ def set_lead(path):
 
 
 def find_run():
-    """(paths, board) of the current run, or None when no run exists. It changes nothing. For a feature
-    run, paths['root'] is the run's lead checkout."""
+    """(paths, board) of the current run, or None when no run exists. It changes nothing.
+    paths['root'] is the run's lead checkout."""
     if not os.path.exists(CURRENT):
         return None
     p = paths(open(CURRENT).read().strip())
     if not os.path.exists(p['board']):
         return None
     board = json.load(open(p['board']))
-    if board.get('kind', 'feature') == 'feature':
-        p['root'] = lead_of(board)
+    p['root'] = lead_of(board)
     return p, board
 
 
@@ -226,10 +225,9 @@ def load():
     run = find_run()
     if run is None:
         fail('no_run', 'run board.sh init first')
-    if run[1].get('kind', 'feature') == 'feature':
-        set_lead(run[0]['root'])
-        if not os.path.isdir(LEAD):
-            fail('lead_checkout_missing', '%s is gone. Run board.sh init --slug %s from the checkout you work in to adopt it.' % (LEAD, run[1]['slug']))
+    set_lead(run[0]['root'])
+    if not os.path.isdir(LEAD):
+        fail('lead_checkout_missing', '%s is gone. Run board.sh init --slug %s from the checkout you work in to adopt it.' % (LEAD, run[1]['slug']))
     return run
 
 
@@ -756,20 +754,23 @@ def cmd_recover(args):
     found = [(code, path) for code, path in status_paths(st.stdout) if not is_leftover_path(path)]
     files = sorted({path for code, path in found if not path.endswith('/')})
     out['left_out'] = sorted({path for code, path in found if path.endswith('/')})
-    # A path staged as deleted (git rm) and absent from the worktree is already in the index. git add
-    # would fail on it with a pathspec error, so it stays out of the add call. The commit still takes it.
-    staged_gone = {path for code, path in found if code == 'D ' and not os.path.lexists(os.path.join(old, path))}
-    to_add = [path for path in files if path not in staged_gone]
+    # A staged deletion is already in the index, and git add can fail on its path. A file created again has
+    # its own untracked entry.
+    to_add = sorted({path for code, path in found if code != 'D ' and not path.endswith('/')})
     if files:
         git('reset', '-q', '--', '.bf', cwd=old, check=False)  # a staged session file stays out of the commit
-        added = git('add', '-A', '--', *to_add, cwd=old, check=False) if to_add else None
-        # --no-verify: a hook must not block the rescue.
-        done = git('commit', '--no-verify', '-q', '-m', 'WIP: unsaved work of task %s (saved by board.sh recover)' % t['id'],
-                   cwd=old, check=False) if added is None or added.returncode == 0 else added
-        if done.returncode != 0:
-            fail('recover_failed', 'could not save the work in %s: %s' % (old, (done.stderr + done.stdout).strip()[-400:]))
-        out['wip_commit'] = git('rev-parse', 'HEAD', cwd=old).stdout.strip()
-        out['files'] = files
+        saved = git('add', '-A', '--', *to_add, cwd=old, check=False) if to_add else None
+        # Changes can cancel out, such as a file added and then deleted. Then there is nothing to commit.
+        staged = git('diff', '--cached', '--quiet', cwd=old, check=False).returncode != 0
+        if staged and (saved is None or saved.returncode == 0):
+            # --no-verify: a hook must not block the rescue.
+            saved = git('commit', '--no-verify', '-q', '-m', 'WIP: unsaved work of task %s (saved by board.sh recover)' % t['id'],
+                        cwd=old, check=False)
+        if saved is not None and saved.returncode != 0:
+            fail('recover_failed', 'could not save the work in %s: %s' % (old, (saved.stderr + saved.stdout).strip()[-400:]))
+        if staged:
+            out['wip_commit'] = git('rev-parse', 'HEAD', cwd=old).stdout.strip()
+            out['files'] = files
     git('checkout', '-q', '--detach', cwd=old)  # frees the branch. The directory, ignored files and session log stay.
     changes = {}
     if t['worktree'] and os.path.realpath(t['worktree']) == os.path.realpath(old):
@@ -982,17 +983,13 @@ def cmd_prune_harness(args):
     here = os.path.realpath(os.getcwd())
     run = find_run()  # not load(): it fails without a run, and prune-harness works without one
     on_board = board_worktrees(run[1] if run else None)
-    main = main_checkout(ROOT)
-    lead = main
-    if run and run[1].get('kind', 'feature') == 'feature':
-        set_lead(run[0]['root'])
-        lead = os.path.realpath(LEAD)
+    set_lead(run[0]['root'] if run else ROOT)
     scanned, removable, kept = set(), [], []
     for entry in list_worktrees(ROOT):
         wt = entry['path']
         branch = harness_branch(wt, ROOT)
         real = os.path.realpath(wt)
-        if not branch or real in (main, lead) or here == real or here.startswith(real + os.sep):
+        if not branch or is_protected(wt, ROOT) or here == real or here.startswith(real + os.sep):
             continue
         scanned.add(real)
         reason, ignored = prune_verdict(entry, days, on_board)

@@ -685,7 +685,7 @@ rc_repo="$tmp/recover"
 mkrepo "$rc_repo"
 printf '__pycache__/\n' >> "$rc_repo/.git/info/exclude"
 (cd "$rc_repo" && bash "$BOARD" init --slug rec < /dev/null >/dev/null)
-for n in 1 2 3 4 5 6 7; do (cd "$rc_repo" && bash "$BOARD" add "t$n" --title "T$n" --mode micro >/dev/null && bash "$BOARD" branch "t$n" >/dev/null); done
+for n in 1 2 3 4 5 6 7 8 9 10; do (cd "$rc_repo" && bash "$BOARD" add "t$n" --title "T$n" --mode micro >/dev/null && bash "$BOARD" branch "t$n" >/dev/null); done
 old="$tmp/old wt"
 git -C "$rc_repo" worktree add -q --lock "$old" team/rec/t1
 printf 'done\n' > "$old/c.txt" && git -C "$old" add c.txt && git -C "$old" commit -qm "t1 committed work"
@@ -722,8 +722,8 @@ out=$(cd "$rc_repo" && bash "$BOARD" recover t2 || true)
 check "a clean old worktree gives an empty WIP commit" "d['recovered'] is True and d['wip_commit']=='' and d['files']==[]" "$out"
 [ "$(git -C "$rc_repo" rev-parse team/rec/t2)" = "$tip" ] && [ -z "$(git -C "$clean" branch --show-current)" ] || { echo "FAIL: a clean recover moved the branch or left it checked out"; exit 1; }
 
-# A file removed with git rm is staged as deleted and absent from the worktree. git add on its path fails,
-# so recover leaves it out of the add call, and the commit still takes the deletion.
+# A staged deletion is already in the index, and git add can fail on its path. recover leaves it out of the
+# add call, and the commit still takes the deletion.
 sd="$tmp/staged del wt"
 git -C "$rc_repo" worktree add -q "$sd" team/rec/t5
 git -C "$sd" rm -q b.txt && printf 'edit\n' >> "$sd/a.txt"
@@ -744,6 +744,26 @@ git -C "$sd" rm -q b.txt && printf 'again\n' > "$sd/b.txt"
 out=$(cd "$rc_repo" && bash "$BOARD" recover t7 || true)
 check "a file removed with git rm and created again is saved once" "d['recovered'] is True and d['files']==['b.txt']" "$out"
 [ "$(git -C "$rc_repo" show team/rec/t7:b.txt)" = "again" ] || { echo "FAIL: the WIP commit lacks the new content"; exit 1; }
+
+sd="$tmp/untracked ignored wt"
+git -C "$rc_repo" worktree add -q "$sd" team/rec/t8
+git -C "$sd" rm -q --cached b.txt && printf 'b.txt\n' > "$sd/.gitignore"
+out=$(cd "$rc_repo" && bash "$BOARD" recover t8 || true)
+check "a file taken out of git and now ignored is saved as a deletion" "d['recovered'] is True and d['files']==['.gitignore','b.txt']" "$out"
+[ "$(git -C "$rc_repo" show --name-status --format= team/rec/t8 | sort | paste -sd, -)" = "A	.gitignore,D	b.txt" ] && [ -f "$sd/b.txt" ] || { echo "FAIL: the WIP commit lacks the deletion, or the ignored file is gone"; exit 1; }
+
+# Changes that cancel out leave nothing to commit. The branch is still freed.
+sd="$tmp/untracked same wt"
+git -C "$rc_repo" worktree add -q "$sd" team/rec/t9
+git -C "$sd" rm -q --cached b.txt
+out=$(cd "$rc_repo" && bash "$BOARD" recover t9 || true)
+check "a file taken out of the index but unchanged gives no WIP commit" "d['recovered'] is True and d['wip_commit']=='' and d['files']==[]" "$out"
+sd="$tmp/added deleted wt"
+git -C "$rc_repo" worktree add -q "$sd" team/rec/t10
+printf 'n\n' > "$sd/n.txt" && git -C "$sd" add n.txt && rm "$sd/n.txt"
+out=$(cd "$rc_repo" && bash "$BOARD" recover t10 || true)
+check "a file added and then deleted gives no WIP commit" "d['recovered'] is True and d['wip_commit']=='' and d['files']==[]" "$out"
+[ -z "$(git -C "$sd" branch --show-current)" ] || { echo "FAIL: the branch is still held"; exit 1; }
 
 # A rebase that stopped on a conflict leaves a detached HEAD, which git worktree list does not show as the branch.
 printf 'lead\n' > "$rc_repo/a.txt" && git -C "$rc_repo" commit -qam "lead edits a"
