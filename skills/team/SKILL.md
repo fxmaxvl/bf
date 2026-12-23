@@ -79,7 +79,8 @@ Print banner (plain text):
    The run state lives in the main checkout's `.bf/team/`. `root` is the lead's checkout, the one you
    started in, which may be a linked worktree. Every branch check, checkout and merge runs there. A
    resume from another checkout returns `wrong_checkout` and names the recorded one. Tell the user to
-   run the command there. When that directory is gone, init adopts the current checkout.
+   run the command there. When that directory is gone, init adopts the current checkout, so ask the
+   user the question at the top of this step before you run it.
 6. When `dirty` is true, ask one question: commit or stash the local changes first, or continue
    without them. Developer worktrees start from the last commit, so they never see uncommitted work.
    When the user continues without them, those files are the user's. Phase 5 pushes with `--push-only`,

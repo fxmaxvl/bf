@@ -8,14 +8,15 @@ them. Never paste the whole brief, plan or session history.
 
 **Re-spawn with a rescue commit.** When `board.sh recover` returns `rescue_commits`, add this block
 at the end of the brief. Fill `<undo_to>` with the `undo_to` value. For a `review` task, also add the
-last two sentences, with `<old_worktree>` from the result, and delete them for any other task.
+last three sentences, with `<old_worktree>` from the result, and delete them for any other task.
 
 > Your task branch holds one or more rescue commits with your predecessor's unfinished work. They were
 > saved with every hook off, so no hook checked them, and they must not reach the feature branch as
-> they are. A rescue commit is not always the tip of the branch, so do not count back from HEAD. As
-> your first step, before any rebase or new commit, run `git reset --soft <undo_to>`. The reset also
-> folds any real commit made after the oldest rescue commit into the staged changes. Review all the
-> staged changes, fix them, and commit them again with hooks on. The lead's merge refuses a branch
+> they are. A rescue commit is not always the tip of the branch, so do not count back from HEAD. Right
+> after you check out your task branch, before any rebase or new commit, run
+> `git reset --soft <undo_to>`. The reset also folds any real commit made after the oldest rescue
+> commit into the staged changes. Review all the staged changes, fix them, and commit them again with
+> hooks on. The lead's merge refuses a branch
 > that still holds a rescue commit. You did not write the code. Answer `WHY` from the code, the tests
 > and the session log at `<old_worktree>`. Do not guess what the first developer meant.
 
