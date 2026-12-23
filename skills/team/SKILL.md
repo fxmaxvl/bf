@@ -1,10 +1,10 @@
 ---
 name: team
-description: "Use when work is big enough to split across several developers — 'run this as a team', 'team lead with developers', 'split this across agents', 'swarm this feature', 'continue this branch as a team', 'build a POC with a team'. The work can be a new feature, a fix, continuing an existing branch or PR, a change across several repos, or a POC with no git. It first maps the repos, any knowledge repo, and any spec framework such as OpenSpec, and follows them. A lead brainstorms when needed, agrees a definition of done with you, plans small tasks, and runs developer agents in parallel, each running a real bf skill (micro, quick, bug-fix, research, or the poc build) in its own worktree or POC subfolder. It answers their questions, reviews and accepts every task itself, runs the complexity review once per repo when that repo's tasks are merged, adds tasks for gaps, and reports only when the definition of done is met. The lead writes no code."
+description: "Use when work is big enough to split across several developers — 'run this as a team', 'team lead with developers', 'split this across agents', 'swarm this feature', 'continue this branch as a team', 'build a POC with a team'. The work can be a new feature, a fix, continuing an existing branch or PR, a change across several repos, or a POC with no git. It first maps the repos, any knowledge repo, and any spec framework such as OpenSpec, and follows them. A lead interviews you as the product owner, plays back the goal and the definition of done for one approval, plans the tasks itself, and runs developer agents in parallel, each running a real bf skill (micro, quick, bug-fix, research, or the poc build) in its own worktree or POC subfolder. It answers their questions, reviews and accepts every task itself, runs the complexity review once per repo when that repo's tasks are merged, adds tasks for gaps, and reports only when the definition of done is met. The lead writes no code."
 inherit-model: true
 disable-model-invocation: false
 suggest: true
-argument-hint: "<idea, issue, branch, PR or spec path> [POC] [definition of done]"
+argument-hint: "<idea, issue, branch, PR or spec path> [POC] [definition of done] [--review-plan]"
 allowed-tools: Read, Write, Edit, Grep, Glob, Agent, SendMessage, TaskStop, ToolSearch, Skill, Bash(bash *), Bash(git *), Bash(gh *), Bash(sleep *)
 ---
 
@@ -43,14 +43,21 @@ Print banner (plain text):
 5. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's stored slug and kind.
    `board.sh paths` prints the kind. Call init with that `--kind`, so it never hits `kind_mismatch`.
    When the kind is `poc`, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now.
-   Otherwise pick a short kebab-case slug from `$ARGUMENTS`, and the run kind:
+   Otherwise strip `--review-plan` from `$ARGUMENTS`, pick a short kebab-case slug from the rest,
+   and pick the run kind:
    - `poc`: the input asks for a POC, a prototype or a spike, or for work with no commit and no PR.
      Read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now. It changes every phase below.
    - `feature`: everything else, including continuing earlier work.
    When the input fits both, ask one question. Write `$ARGUMENTS` with the Write tool to
    `<working directory>/.bf/tmp/team-args.txt`, then run:
    `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/board.sh" init --slug <slug> --kind <kind> < "<working directory>/.bf/tmp/team-args.txt"`
-   A `poc` init uses no git and prints no branch fields. Skip the rest of this step and the `dirty` step.
+   A `poc` init uses no git and prints no branch fields. Write the plan-gate line (below), then skip
+   the branch and dirty-tree handling and the `dirty` step.
+   **Plan-gate line.** On a fresh run, write one line into `brief` once init succeeds, after any branch or dirty-tree answer: "Plan gate: on"
+   when `$ARGUMENTS` held `--review-plan`, or when the request asks in its own words to see the plan
+   for approval. Otherwise write "Plan gate: off". When the user asks to see the plan at any point
+   before Phase 3 registers tasks, change the line to on. A resumed run reads the line from `brief`.
+   Everything below that says "the plan-gate line" means this line.
    When it returns `needs_branch_choice`, you are on `<current_branch>`, not the default branch. Ask
    one question: build on `<current_branch>`, or cut `feat/<slug>` from `<default_branch>`. Then run
    init again with `--branch current` or `--branch new`. `new` cuts from `origin/<default_branch>`
@@ -67,6 +74,8 @@ Print banner (plain text):
 7. When `resumed` is true, read `brief`, `plan` and `board.sh status`, then go to the phase
    the board shows. Re-spawn a developer for every `in_progress` or `rework` task. Its task branch
    keeps the committed work, so add to the brief: "Continue from the commits on your task branch."
+   When the plan-gate line in `brief` is on, `plan` is written and `board.sh status` lists no tasks,
+   ask the plan question of Phase 3 (Plan) again.
 
 ## Phase 0: Prepare
 
@@ -76,7 +85,7 @@ work touches and their roles (target, brain, reference), their rule files, and a
 `brief`. For a single repo with no framework and no brain, this takes one survey call and two short
 sections.
 
-## Phase 1: Understand
+## Phase 1: Interview
 
 Read the input. When it names an issue, a spec or a doc, read it.
 
@@ -91,39 +100,41 @@ Build on that branch (`--branch current` at init, after checking it out). The pl
 gap between the starting point and the DoD. Each developer brief carries the starting-point lines its
 task touches.
 
-Then decide whether the idea is clear enough to plan: the goal, the users, the boundaries and the
-success signal are all known.
+Then interview the user as the product owner. Ask one question per turn, and keep asking until
+nothing is unclear about the goal, the scope, the constraints and the acceptance evidence. Technical
+choices belong to the lead. Do not ask the user about them. Save each question and answer, and then a
+summary, under `## Brainstorm` in `brief`. The heading keeps its name, because Phase 5 (step 4,
+review the whole diff) and `poc-run.md` read it. Its content is the interview record.
 
-- **Clear:** write a short summary of your understanding into `brief` under `## Brainstorm`, and go on.
-- **Not clear:** read `${CLAUDE_PLUGIN_ROOT}/skills/feature/brainstorm/SKILL.md` and use its
-  questioning method and its stop rule. Skip its Input and Output sections, because this run has no
-  feature state. Ask one question per turn. Save each question and answer, and then a summary, under
-  `## Brainstorm` in `brief`.
-
-## Phase 2: Definition of done
+## Phase 2: Playback and definition of done
 
 The definition of done (DoD) is the contract for the run. Nothing is reported as done until every
-item holds.
+item holds. One playback gate covers the goal, the boundaries and the DoD.
 
-- When the input already gives a DoD, restate it as a numbered checklist and ask one question to
-  confirm it.
-- Otherwise propose one and ask one question to accept or edit it. When `has_github` is true, the
-  default is:
+Play back the main goal, the boundaries (what is in and out of scope), and the numbered DoD. The DoD
+names observable product outcomes first. The process items come after them. When the input already
+gives a DoD, restate it as the outcome items. When `has_github` is true, the default process items
+are these six:
   1. All planned tasks are accepted and merged into `<feature_branch>`.
   2. The complexity pass (Phase 4.5) has run on each repo, and every accepted finding is fixed or listed as open.
   3. The full test suite and lint pass on `<feature_branch>`.
   4. A PR is open from `<feature_branch>`.
   5. `/bf:review` has run on the PR, and every finding is fixed or answered.
   6. Bot reviewers have had their bounded wait, and every PR comment is resolved through bf:pr-comments.
-  Without GitHub, drop items 4 to 6 and add: "The final diff passes the lead's review."
 
-Save the agreed list under `## Definition of Done` in `brief`, numbered `DoD-1`, `DoD-2` and so on.
-Agreeing to a DoD that includes a PR is the user's approval to push and open it in Phase 5.
+Phase 4.5 and Phase 5 depend on the process items, so a correction at the playback keeps them.
+Without GitHub, drop items 4 to 6 and add: "The final diff passes the lead's review." That leaves
+four process items.
+
+Ask one question: approve, or correct. A correction gets a revised playback and the same question.
+Save the goal and the boundaries in `brief`, and the DoD under `## Definition of Done`, numbered
+`DoD-1`, `DoD-2` and so on. Agreeing to a DoD that includes a PR is the user's approval to push and
+open it in Phase 5.
 
 ## Phase 3: Plan
 
 Write `plan`: the approach in a few lines, then one entry per task. Each entry has the id, title,
-repo, mode, model, dependencies, acceptance criteria, files, and whether it is `light`. When a
+repo, mode, model, dependencies, acceptance criteria, files and the functions it changes, and whether it is `light`. When a
 framework from Phase 0 applies, its documents are the plan, and `plan` maps their items to task ids.
 
 - **Small tasks.** One task is one reviewable change, one commit-sized idea, that you can review in
@@ -141,13 +152,18 @@ framework from Phase 0 applies, its documents are the plan, and `plan` maps thei
 - **Model, per task:** the developer's own model. The skill's nested agents keep their declared
   models. Use `sonnet` by default, the best value for coding. Use `opus` for `bug-fix` and for a task
   with tricky logic, concurrency or a wide blast radius.
-- **Order and parallel work.** Tasks that touch the same files go in sequence, through `--deps`.
-  Tasks with disjoint files can run in parallel. Run at most 4 developers at a time.
+- **Order and parallel work.** Code tasks may touch the same file when they change different
+  functions or hunks. Those run in parallel. Chain tasks through `--deps` only when their hunks or
+  functions overlap, or when one task defines a contract that another consumes. Each plan entry names
+  the files and the functions it changes, so the overlap check is visible. Each developer rebases on
+  `<feature_branch>` and re-runs its tests before `DONE`. The `board.sh merge` conflict path stays the
+  backstop. Run at most 4 developers at a time.
 - **Coverage.** Every DoD item maps to tasks or to a lead step in Phase 5. Write the mapping at the
   end of `plan`.
 
-Show the task list, the order and the developer count, and ask one question: approve the plan, or
-change it. Then register each task: `board.sh add <id> --title "<title>" --mode <mode> --model <model> [--deps a,b] [--repo <name>]`.
+The plan belongs to the lead. After `plan` is written, print the task list, the order and the
+developer count in a few lines, then register the tasks with no question. When the plan-gate line in
+`brief` is on, ask one question first: approve the plan, or change it. Register each task: `board.sh add <id> --title "<title>" --mode <mode> --model <model> [--deps a,b] [--repo <name>]`.
 A task outside the session repo follows the other-repo rules in `landscape.md`.
 
 ## Phase 4: Run the team
@@ -181,8 +197,8 @@ other gate of the developer's skill comes to you as a `QUESTION`, including its 
 plan, check it against the task's criteria and the scope before you approve it, because a wrong plan
 costs a whole skill run. Answer each question yourself from the brief, the plan and the code.
 For a hard call, run `/bf:decide`, or `/bf:consilium` for an architectural one. Ask the user only
-when the answer would change the DoD or the agreed scope. That is one question, and it waits for
-their answer. Reply to the developer with the answer and the reason. When the answer matters to other
+when the answer would change the DoD or the agreed scope. Pause the tasks it affects, and ask one
+question. The other developers keep working. The question waits for the user's answer. Reply to the developer with the answer and the reason. When the answer matters to other
 tasks, add it under `## Decisions` in `brief` and to the briefs you have not sent yet.
 
 **Review.** `DONE <id>` arrives by `SendMessage` or as the agent's hand-back when it ends its turn,
@@ -194,7 +210,10 @@ and both are normal. Isolated developers sometimes cannot load `SendMessage`. Ei
    `git diff <feature_branch>...<branch>`. Open the skill's session log in that worktree and check
    that every phase of the skill ran. A skipped phase is a rework finding, however small the change.
    In micro and quick, the complexity gate does not run under `--team`. A `Team mode:` line under
-   `## Decisions` records this, and micro runs the consistency gate in its place. That is expected.
+   `## Decisions` records this, and micro runs the consistency gate in its place. Under
+   `--team --rework`, a `Rework mode:` line records one review cycle on the rework diff, and the log
+   has no `Team mode:` line. When micro drops the rework path, a `Rework mode dropped` line follows
+   the `Rework mode:` line, and Phase 4 of micro then writes a `Team mode:` line. All of these are expected.
 2. Check every requirement of the task, one by one, against the code and the tests, not against the
    report's claim. That covers the acceptance criteria, the goal, and the decisions and spec lines
    the brief passed on. Run the tests in the worktree when the report's evidence is thin. For a new
@@ -208,8 +227,9 @@ and both are normal. Isolated developers sometimes cannot load `SendMessage`. Ei
    numbered, and ask for the motivation and the evidence behind each. Then test each answer
    against the requirement, the code and the conventions:
    - **Holds:** the requirement is still met in substance, or the requirement itself was wrong. Record
-     the reason under `## Decisions` in `brief`. When the requirement was wrong and other tasks or a
-     DoD item depend on it, update them too.
+     the reason under `## Decisions` in `brief`. When the requirement was wrong, you may change task
+     criteria and briefs, and update the tasks that depend on it. When the change touches the approved
+     goal or a DoD item, ask the user one question. Never rewrite the goal or the DoD alone.
    - **Does not hold:** the answer is a preference, a shortcut, or a misread of the brief. It becomes
      a rework finding: redo it as the requirement says.
    When an answer raises a new question, ask one follow-up `WHY`. Then decide.
@@ -217,10 +237,13 @@ and both are normal. Isolated developers sometimes cannot load `SendMessage`. Ei
 Then give one verdict:
 - **Accept:** `board.sh merge <id>`. When `merged` is true, stop the agent with `TaskStop`. A research
   task has nothing to merge: `board.sh set <id> status=done`, then stop the agent. When `conflict`
-  is true, send the developer the conflicting files, tell it to rebase on `<feature_branch>`, and
-  treat this as rework.
-- **Rework:** send numbered findings, each with the file, the problem and the expected result. The
-  developer runs `/bf:micro --team` on them.
+  is true, send the developer the conflicting files, tell it to rebase on `<feature_branch>` and run
+  `/bf:micro --team`, and treat this as rework.
+- **Rework:** send numbered findings, each with the file, the problem and the expected result. Label
+  each finding light or full. A finding is full when it changes a contract, data handling or an
+  approval boundary. When every finding is light, name `/bf:micro --team --rework` as the command in
+  the message. Otherwise name `/bf:micro --team`. A rework with only light findings is a light rework, which is
+  not a `light` task from Phase 3 (Plan). Your acceptance review stays the backstop.
   Then `board.sh set <id> status=rework rework=+1`. After the third rework, stop sending it back.
   Re-plan instead: split the task, sharpen the criteria, or re-assign it on `opus`.
 
@@ -302,12 +325,14 @@ to the user:
 
 <one line: what was built>
 Definition of done:
-- DoD-1 <item>: met, <evidence>
+- DoD-1 <item as approved at the playback>: met, <evidence>
 PR: <url or "none">
 Issue: <new issue url, commented issue numbers, or "none (<reason>)">
 Tasks: <n> accepted, <n> added during the run, <n> dropped, <n> rework rounds
 Open: <decisions or risks the user should know, or "none">
 ```
+
+When the user approved a change to a DoD item later, its line reads `changed at <step>: <new text>`.
 
 ## Edge Cases & Errors
 
@@ -322,7 +347,7 @@ Open: <decisions or risks the user should know, or "none">
 | Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
 | `board.sh prune-harness` lists worktrees under `.claude/worktrees/` from earlier runs or sessions | Show the removable list with each entry's ignored paths and ask which to remove. Write the approved paths, one per line, with the Write tool to `.bf/tmp/prune-approved.txt` and run `board.sh prune-harness --apply < <that file>`. An entry with `missing: true` has no directory left. `--apply` drops its registration and deletes its branch with `branch -d`. Leave every entry in `kept` alone. Its reason says why: `not_harness` (an approved path that is not a harness worktree this command may touch: gone from git's list, the main checkout, or the worktree it runs in), `recent` (newer than the age limit), `dirty` (changes outside `.bf/`), `unique_commits` (no other branch holds its HEAD), `on_board` (the board records it), `remove_failed` (git could not remove it) or `not_approved` (removable, but not on your list). A `remove_failed` entry needs a look before anything else is removed. |
 | `board.sh merge` reports `worktree_kept` | The worktree still has uncommitted files. Look at them before anything is discarded. `board.sh cleanup` retries the removal later. |
-| A question needs the user mid-run | Ask one question and keep the other developers working. Only the asking developer waits. |
+| A question needs the user mid-run | When an answer would change the DoD or the agreed scope, pause the tasks it affects and ask one question. The other developers keep working. |
 | The DoD cannot be met (missing access, an external blocker) | Stop dispatching. Run the Retrospective, then report which DoD items hold and which do not, and why. Ask one question on how to go on. When the run later meets the DoD, run the Retrospective again (`retro.md` step 1). |
 | `gh` fails or is not signed in when the retro files | Follow `retro.md` step 7. |
 | The user declines the retro issue, or the retro finds nothing new | Follow `retro.md` steps 5 and 6. |

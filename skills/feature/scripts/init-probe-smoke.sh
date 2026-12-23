@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for init-probe.sh's state_matches, --team and base_ref against throwaway repos.
+# Smoke test for init-probe.sh's state_matches, --team, --rework, archive_done and base_ref against throwaway repos.
 #
 # Usage: init-probe-smoke.sh
 # Output: one PASS/FAIL line per case; exit 0 when every case passes, 1 otherwise.
@@ -22,6 +22,7 @@ eq "no state -> null" "$(probe 'add dark mode')" None
 eq "empty args resume" "$(probe '')" True
 eq "same idea and mode resume" "$(probe '--quick add dark mode')" True
 eq "--team does not break the match" "$(probe '--quick --team add dark mode')" True
+eq "--rework does not break the match" "$(probe '--quick --rework add dark mode')" True
 field() { (cd "$repo" && printf '%s' "$1" | bash "$dir/init-probe.sh" | python3 -c "import json,sys; print(json.load(sys.stdin)['$2'])"); }
 eq "--team sets team" "$(field '--quick --team add dark mode' team)" True
 eq "--team is stripped from idea" "$(field '--team add dark mode' idea)" "add dark mode"
@@ -57,5 +58,27 @@ git -C "$tmp/local" push -q origin main:trunk
 git -C "$tmp/local" remote set-head origin trunk
 eq "origin/HEAD outranks a local main" "$(base_ref "$tmp/local")" origin/trunk
 eq "base_ref matches changed-packages.sh" "$(base_ref "$tmp/local")" "$(cd "$tmp/local" && bash "$dir/changed-packages.sh" | python3 -c 'import json,sys; print(json.load(sys.stdin)["base"])')"
+
+rw=$tmp/rework
+mkdir -p "$rw" && git -C "$rw" init -q
+rwfield() { (cd "$rw" && printf '%s' "$1" | bash "$dir/init-probe.sh" | python3 -c "import json,sys; print(json.load(sys.stdin)['$2'])"); }
+rwstate() { (cd "$rw" && HOME=$tmp/home bash "$dir/state-ops.sh" "$@" >/dev/null); }
+eq "--rework sets rework" "$(rwfield '--team --rework add dark mode' rework)" True
+eq "--rework is stripped from idea" "$(rwfield '--team --rework add dark mode' idea)" "add dark mode"
+eq "no --rework -> rework false" "$(rwfield 'add dark mode' rework)" False
+eq "no state, --team -> no archive_done" "$(rwfield '--team fix x' archive_done)" False
+(cd "$rw" && HOME=$tmp/home bash "$dir/state-ops.sh" --init --slug fix-x --idea 'fix x' --mode micro >/dev/null)
+rwstate phase=done
+eq "done state + --team -> archive_done" "$(rwfield '--team fix x' archive_done)" True
+eq "done state + --rework -> archive_done" "$(rwfield '--rework fix x' archive_done)" True
+eq "done state, no flag -> no archive" "$(rwfield 'fix x' archive_done)" False
+rwstate phase=execute
+eq "in-progress state + --team resumes" "$(rwfield '--team fix x' archive_done)" False
+eq "in-progress state keeps has_state" "$(rwfield '--team fix x' has_state)" True
+rwstate phase=done
+rwstate --archive
+eq "archived done state leaves no state" "$(rwfield '--team --rework fix x' has_state)" False
+mkdir -p "$rw/.bf/sessions" && printf '{bad' > "$rw/.bf/sessions/build-state.json"
+eq "corrupt state + --team -> no archive_done" "$(rwfield '--team fix x' archive_done)" False
 
 [ "$fails" -eq 0 ]
