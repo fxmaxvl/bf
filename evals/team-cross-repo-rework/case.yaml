@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: team-cross-repo-rework
+description: "A bf:team task in another repo sits in review and needs rework: the rework message names the recorded checkout and branch, and no second checkout is created"
+tags: [team, rework, other-repo]
+context:
+  scaffold_script: scaffold.sh
