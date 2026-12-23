@@ -8,7 +8,7 @@ This is the opt-out branch of Phase 4.75. The orchestrator in `feature/SKILL.md`
 bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" audit_started_at=$(date -u +%s)
 ```
 
-Run up to 3 scan → fix cycles (complexity & consistency):
+Run up to 3 scan → fix cycles (complexity & consistency). In **Team mode** (see `feature/SKILL.md`), only consistency runs: drop `complexity-gate` and every `## Complexity Report` step below.
 
 1. Empty both report blocks first, so a block from review-design or an earlier cycle cannot pass for this cycle's report: `: | bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/write-block.sh" <paths.temp> --block "<header>"` for `## Complexity Report` and `## Consistency Report`. Then run both gates in parallel per the **Parallel Fan-Out** convention in `plugin-main.md` — named so they show on the fleet board (phase is `verify` — both skills auto-detect scan mode):
    - `complexity-gate`: dispatch `feature/complexity-gate/SKILL.md` as an Agent (model: opus)

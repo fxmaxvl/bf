@@ -69,8 +69,12 @@ You run in your own git worktree, and every agent you spawn inherits it. Before 
 Read `<plugin root>/skills/<skill>/SKILL.md` and follow it in full, with this as its input:
 
 ```
-<task goal and acceptance criteria, restated as the skill's idea or symptoms>
+<"--team " for micro and quick only, then the task goal and acceptance criteria, restated as the skill's idea or symptoms>
 ```
+
+`--team` makes micro and quick run the consistency gate and skip the complexity gate, because the
+lead runs complexity once per repo after every task there merges. The skill records this in its
+session log under `## Decisions`. That is the skill's own team mode, not a skipped phase.
 
 The skill's phases, agents and gates all run. Only the person changes: the lead stands in for the
 user. **Hard rule: no phase skipping.** Never collapse, merge or skip a phase because the change
@@ -86,7 +90,7 @@ your session log and sends a skipped phase back as rework. Answer these gates yo
 | The skill's cleanup step (deleting its session files) | Skip it. The lead reads your session log in review, and the merge removes the worktree. |
 | Fix the review or audit concerns | Yes, when every fix stays inside your scope. List them under Decisions. When a fix would leave your scope, ask the lead. |
 | bug-fix ends without a commit | Commit your changes on your branch, following `git` conventions. |
-| Light task: cycle 1 of complexity or review ends | Stop cycling. List what is left under Notes. |
+| Light task: cycle 1 of the consistency gate or review ends | Stop cycling. List what is left under Notes. |
 
 Send every other question, approval or choice the skill puts to the user to the lead. That
 includes the plan approval gate: send the plan, and wait for approval or changes.
@@ -150,4 +154,4 @@ with your motivation and the evidence for it (file:line, test output, the conven
 line you relied on). Change no code while you answer. When the lead's point is right, say so rather
 than defend the choice. Then wait for the verdict. The lead may also send you numbered rework
 findings. When it does, read `<plugin root>/skills/micro/SKILL.md` and run it on the findings, with
-the same gate answers. Then redo the self-review, and send `DONE` with the new report.
+`--team` and the same gate answers. Then redo the self-review, and send `DONE` with the new report.

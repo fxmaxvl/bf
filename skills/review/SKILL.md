@@ -1,9 +1,9 @@
 ---
 name: review
-description: Review code against feature conventions and the complexity gate. Pass a free-form description of what to review (e.g. a PR number, file paths, a commit range, or a natural-language description) or omit to review the current branch. Narrow it to one angle with --focus quality|complexity|consistency|security|tests|conventions (comma-separated), or by asking for an angle in the free text (e.g. "can we make this look nicer").
+description: Review code against feature conventions and the complexity gate. Pass a free-form description of what to review (e.g. a PR number, file paths, a commit range, or a natural-language description) or omit to review the current branch. Narrow it to one angle with --focus quality|complexity|consistency|security|tests|conventions (comma-separated), or by asking for an angle in the free text (e.g. "can we make this look nicer"). Drop one gate from any review with --skip complexity|consistency.
 model: opus
 disable-model-invocation: false
-argument-hint: "[--dry-run] [--focus <lens>[,<lens>]] [free-form: 'PR 42', 'https://github.com/org/repo/pull/42', 'src/auth/', 'last 3 commits', or empty for current branch]"
+argument-hint: "[--dry-run] [--focus <lens>[,<lens>]] [--skip <gate>[,<gate>]] [--root <checkout>] [free-form: 'PR 42', 'https://github.com/org/repo/pull/42', 'src/auth/', 'last 3 commits', or empty for current branch]"
 allowed-tools: Read, Write, Grep, Glob, Agent, Bash(git *), Bash(gh *), Bash(mktemp *), Bash(mkdir *), Bash(ln *), Bash(date *), Bash(rm *), Bash(sed *), Bash(basename *), Bash(bash *), Bash(cd *)
 ---
 
@@ -18,6 +18,8 @@ Run: `git rev-parse --show-toplevel`
 If this fails and `$ARGUMENTS` has no GitHub PR URL, print: "Not a git repository. Exiting." and stop. With a PR URL, continue with an empty `project_root`; Phase 1 clones the PR's repository.
 
 Set `project_root` to the output.
+
+**Other checkout.** When `$ARGUMENTS` has a `--root` token, its value is the next token: the path of another git checkout to review, for example a bf:team lead worktree of another repo. Strip both tokens. Run `git -C <path> rev-parse --show-toplevel` and keep the output as `root_override`. On failure, print "Not a git repository: <path>. Exiting." and stop.
 
 ### Detect --dry-run
 
@@ -45,6 +47,8 @@ A focus narrows the review to one or more angles. It is exclusive: only the chec
 
 **Explicit flag.** Parse `$ARGUMENTS` for a `--focus` token (a standalone word, as with `--dry-run`). Its value is the next token, split on commas, e.g. `--focus quality,security`. Strip both tokens from `$ARGUMENTS`. It composes with `--dry-run` in either order. When `--focus` is present it wins: the remaining text is scope only and is never read for focus.
 
+**Skip flag.** Parse `$ARGUMENTS` for a `--skip` token the same way. Its value is the next token, split on commas, and each value is a gate: `complexity` or `consistency`. Strip both tokens. It composes with `--focus` and `--dry-run` in any order. Resolve the focus first, then turn off each named gate, whatever lens enabled it. The review Agent's categories stay as they were. bf:team uses `--skip complexity` on its PR review, because its lead already ran the complexity gate per repo. A value that is not a gate is handled like an unknown lens.
+
 **Free text.** Without `--focus`, read the remaining text for an angle. When it clearly asks *how* to look at the code rather than *what* to review, map it to lenses and treat the rest as scope. For example, "can we make this look nicer" → `quality`, "any security holes?" → `security`, and "PR 42, are the tests good enough" → `tests` with scope `PR 42`. Text that only names a scope, or empty text, means a full review.
 
 **Unknown lens.** If a `--focus` value is not in the lens table, ask one question that lists the valid lenses and asks which was meant, then re-parse the answer.
@@ -58,9 +62,10 @@ A focus narrows the review to one or more angles. It is exclusive: only the chec
 - `focus_lenses`: the resolved lenses in lens-table order; empty for a full review.
 - `focus_categories`: the union of their review-agent categories; for a full review, all five.
 - `run_review`: true when `focus_categories` is non-empty.
-- `run_complexity` / `run_consistency`: true when any chosen lens lists that gate; both true for a full review.
-- `focus_label`: `full` for a full review, otherwise the comma-joined `focus_lenses`. When an unattended run fell back, use `full (assumed: <short reason>)`.
-- `status_suffix`: empty for a full review, otherwise ` (focus: <focus_lenses>)`. Every STATUS line this skill writes for the review report ends with it, e.g. `STATUS: PASS (focus: quality)`. A focused pass is never a full pre-PR check.
+- `skip_gates`: the gates `--skip` named, comma-joined, or empty.
+- `run_complexity` / `run_consistency`: true when any chosen lens lists that gate, both true for a full review, and false for a gate in `skip_gates`.
+- `focus_label`: `full` for a full review, otherwise the comma-joined `focus_lenses`. When an unattended run fell back, use `full (assumed: <short reason>)`. When `skip_gates` is set, append ` (skip: <skip_gates>)`.
+- `status_suffix`: empty for a full review, otherwise ` (focus: <focus_lenses>)`. When `skip_gates` is set, append ` (skip: <skip_gates>)`, also on a full review. Every STATUS line this skill writes for the review report ends with it, e.g. `STATUS: PASS (focus: quality)`. A focused pass is never a full pre-PR check.
 
 ### Compute report paths
 
@@ -77,7 +82,7 @@ report_path="$reports_dir/${timestamp}-review.md"
 
 Create the reports directory: `mkdir -p "$reports_dir"`
 
-Compute these once, here. A cross-repo review later moves `project_root` into a clone; the report stays in the invoking repo's `.bf/` (or `~/.bf/`).
+Compute these once, here. A cross-repo review later moves `project_root` into a clone; the report stays in the invoking repo's `.bf/` (or `~/.bf/`). When `root_override` is set, set `project_root` to it now, after `reports_dir`. The review then runs against that checkout, and the report stays in the invoking repo. Every later Bash block that runs a script or `git` then starts with `cd "<project_root>" &&`, as in the cross-repo case, because `project_root` is not the cwd.
 
 ### Print banner
 
@@ -133,7 +138,7 @@ A local scan cannot answer an org-wide convention question. When the user, a PR 
 
 ### Resolve scope and changed_files
 
-Before spawning any Agent, compute the review scope from `$ARGUMENTS` (after `--dry-run`, `--focus` and any free-text focus have been stripped):
+Before spawning any Agent, compute the review scope from `$ARGUMENTS` (after `--dry-run`, `--focus`, `--skip`, `--root` and any free-text focus have been stripped):
 
 1. **Detect PR URL**: if `$ARGUMENTS` contains a GitHub PR URL (e.g. `https://github.com/org/repo/pull/123`), extract `pr_number`:
    ```bash
@@ -580,6 +585,7 @@ When the user selects fixes in Phase 3, read `${CLAUDE_PLUGIN_ROOT}/skills/revie
 | Convention file missing (`resolve-conventions.sh` returns `null` for it) | Print "Convention file not found: <name>. This may be a plugin install issue." and stop. |
 | `host-rules.sh` prints an `error` object (`not_a_git_repo`, `jq_missing`) | Print `detail`, continue with `host_rules = none`. Do not stop the review. |
 | `--focus` names a lens not in the lens table | Ask which valid lens was meant. When unattended, run the full review with `focus_label` = `full (assumed: unknown lens <name>)`. |
+| `--skip` leaves nothing to run (e.g. `--focus complexity --skip complexity`) | Say which flags cancel out and stop. Spawn no Agent. |
 | Unclear whether text is scope or focus | Ask, with the full review recommended. When unattended, run the full review with `focus_label` = `full (assumed: <reason>)`. |
 
 ### Phase 1 — Parallel batch

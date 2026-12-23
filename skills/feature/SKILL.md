@@ -3,7 +3,7 @@ name: feature
 description: Orchestrate the full brainstorm → plan → execute workflow with review gates between phases.
 model: opus
 disable-model-invocation: false
-argument-hint: [--quick] [idea description, Jira ticket URL, or GH-ISSUE:<number>]
+argument-hint: [--quick] [--team] [idea description, Jira ticket URL, or GH-ISSUE:<number>]
 allowed-tools: Read, Write, Grep, Glob, Agent, Bash(git *), Bash(gh *), Bash(bash *), mcp__*__jira__*
 ---
 
@@ -112,6 +112,7 @@ Quick mode skips **only** brainstorm and review-design. Every other phase — re
    ```
    The script outputs JSON with:
    - `quick` — whether `--quick` was present
+   - `team` — whether `--team` was present (a bf:team developer runs this skill; see **Team mode**)
    - `gh_issue` — GitHub issue number or `null`
    - `jira_key` / `jira_url` — Jira ticket key and URL or `null`
    - `idea` — the clean idea text (all flags and markers stripped)
@@ -164,6 +165,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" --init \
   [--gh-issue 42]                          # only if GitHub issue detected
 ```
 
+   When `team` is true, run `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" team=true` right after. A resume has no arguments, so later phases read `team` from state.
+
    The script creates `.bf/sessions/build-state.json`, computes `build_timestamp` in `YYYYMMDDTHH` format, and outputs JSON with `slug`, `build_timestamp`, `mode`, `paths.*`, `jira`, and `github_issue` — use these values for the rest of the session instead of re-reading state. The output also includes `parallel_audit` (boolean, sourced from `~/.bf/config.json`, defaults to `true`). Remember this value — phases 4.75 and 5 use it to decide whether to fan out the audit stack concurrently. It also includes `auto_fix_style` (same source, defaults to `false`), which Phases 4.75 and 5 use, and `skip_plan_gates` (same source, defaults to `false`), which Phase 3 uses.
 
 6. **Stub the session log.** Immediately after `state-ops.sh --init`, create `paths.session_log` with empty block headers so the file is visible from the start of the session:
@@ -195,6 +198,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" --init \
 Use `paths.*` from `state-ops.sh` instead of constructing paths manually.
 
 **Feature flags:** `parallel_audit` — when `true`, Phases 4.75 and 5 collapse into a single 3-way concurrent fan-out (complexity-gate + consistency-gate + review-impl). See Phase 4.75 for details. `auto_fix_style` — when `true`, Phases 4.75 and 5 fix style-only findings without asking. `skip_plan_gates` — when `true`, Phase 3 skips its two advisory plan gates; the code-stage gates and review-impl always run.
+
+**Team mode.** When `team` (from the `state-ops.sh` read) is true, a bf:team developer runs this skill, and the lead runs the complexity gate once per repo after all of that repo's tasks merge. Never spawn `complexity-gate` in this run: drop it from every fan-out (Phase 2 step 5, Phase 3 step 2, Phase 4.75 and `references/sequential-audit.md`), and do not empty, check or read `## Complexity Report`. The Phase 4.75 fan-out becomes two-way (consistency ‖ review-impl). Every other gate runs as written. Before the first fan-out that drops it, append `- Team mode: complexity-gate skipped; the bf:team lead runs it per repo.` to the `## Decisions` block of `paths.session_log` (Block Writing Pattern, accumulate). The lead's phase check reads it.
 
 ## Phase 1 — Brainstorm (full mode only)
 
@@ -361,7 +366,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/sequential-audit.md` and f
 
 ### If `parallel_audit` is `true` (default — concurrent fan-out)
 
-Run up to 3 scan → fix cycles, where each scan is a 3-way concurrent fan-out:
+Run up to 3 scan → fix cycles, where each scan is a 3-way concurrent fan-out (2-way in **Team mode**, without `complexity-gate`):
 
 1. **Record start timestamp:** `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" audit_started_at=$(date -u +%s)` — state survives across orchestrator turns.
 2. **Empty the three report blocks** so a block from review-design or an earlier cycle cannot pass for this cycle's report, and a gate that dies reads as `NOT_FOUND`: `: | bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/write-block.sh" <paths.temp> --block "<header>"` for `## Complexity Report`, `## Consistency Report` and `## Implementation Review`.

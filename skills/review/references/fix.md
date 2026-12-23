@@ -94,7 +94,7 @@ If `test_commands` is empty: skip this step and proceed directly to the re-revie
 ```
 Original report: <report_path>
 Applied: <N> fix(es)
-Re-run `/bf:review --focus <focus_lenses>` to re-check the gates.
+Re-run `/bf:review --focus <focus_lenses>` (plus `--skip <skip_gates>` when set) to re-check the gates.
 ```
 
 Otherwise the re-review keeps the original focus, so a focused first pass never widens into a full review. The one exception is the check on lines the fix itself touched (step 3 of the prompt below), because a fix can break a rule outside the focus it was made for.
