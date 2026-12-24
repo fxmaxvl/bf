@@ -5,7 +5,7 @@ Run this once every DoD item holds, or when the run is blocked and cannot meet t
 matching open issues. Then return to the Report.
 
 1. Find the run folder: the `run_dir` field of `board.sh paths`. Read `board.sh status` and the
-   developer reports in `<reports_dir>`. `board.sh cleanup` runs after the retro.
+   reports in `<reports_dir>`. `board.sh cleanup` runs after the retro.
    Then read `<run_dir>/retro.md` if it exists. Its `Posted:` and `Outcome:` lines record an
    earlier pass (steps 7 and 8). A new issue URL or "declined" is final. Then skip steps 3 to 7,
    reuse that outcome for step 8, and update the local numbers only. Any other outcome
@@ -13,12 +13,20 @@ matching open issues. Then return to the Report.
    comment on it again, and plan no new issue when `Posted:` holds one.
 2. Write `<run_dir>/retro.md` with the Write tool. Keep any `Posted:` line from an earlier pass.
    - Numbers: tasks accepted, added and dropped, rework rounds (the board's `rework` counter),
-     questions answered, and time and tokens per task when a report gives them. Write "unknown"
-     for a missing value. The board stores no time or token fields.
+     questions answered, and tokens per task when a report gives them, never per role. Write
+     "unknown" for a missing value.
+   - Roles: run `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/role-numbers.sh" <run_dir>`. Write one
+     table row per entry of `roles`: tasks, dropped, rework rounds, task time and review wait.
+     Task times are sums of parallel work, so a sum can be larger than the run time. Put the
+     `missing` tasks of a time and `includes_pause` beside its number. On an `error`, write
+     "unknown".
+   - The review wait of QA also holds the time to turn its report into tasks, and any wait for the
+     user there. Say so beside the QA row. Count the bugs found after acceptance from the
+     `Bug after acceptance:` lines in `brief`. When no QA check ran, write "not measured", not 0.
    - What worked, what broke, and fixes for bf:team.
    - Each finding as `### <title>`, then its text, then one `retro-id: <kebab-slug>` line. The slug
      names the problem and not this run, so two runs with the same problem pick the same slug.
-3. Filter the findings. Keep only those that generalize to bf:team, `board.sh`, the dev brief, or
+3. Filter the findings. Keep only those that generalize to bf:team, `board.sh`, the briefs, or
    the bf skills the run drove. Strip every target-repo name, path, code snippet and project
    detail, because fxmaxvl/bf is public. This covers every posted text: the issue title, the
    preamble, each finding section and each comment body. Never post the run slug. Numbers from the

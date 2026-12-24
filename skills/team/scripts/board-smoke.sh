@@ -1011,4 +1011,82 @@ out=$(cd "$mr" && bash "$BOARD" recover t1 --drop-missing || true)
 check "a missing directory with a stopped rebase is dropped with --drop-missing" "d['recovered'] is True and d['directory_missing'] is True and d['blocked'] is False" "$out"
 git -C "$mr" worktree add -q "$tmp/mr-new" team/mr/t1 || { echo "FAIL: the branch is still held"; exit 1; }
 
+# Role tasks (product, qa) in their own repo and run, so no list that an earlier case asserts changes.
+rl="$tmp/roles"
+mkrepo "$rl"
+mkrepo "$tmp/roles-api"
+rb() { (cd "$rl" && bash "$BOARD" "$@"); }
+rb init --slug roles < /dev/null >/dev/null
+out=$(rb add pm1 --title "Rules" --mode product --model opus)
+check "a product task gets the product- prefix" "d['agent']=='product-roles-pm1'" "$out"
+out=$(rb add qa-cases --title "Cases" --mode qa)
+check "a qa task gets the qa- prefix" "d['agent']=='qa-roles-qa-cases'" "$out"
+out=$(rb add rs9 --title "Look" --mode research)
+check "research keeps its prefix" "d['agent']=='research-roles-rs9'" "$out"
+out=$(rb add dev0 --title "Edit" --mode micro)
+check "micro keeps the dev- prefix" "d['agent']=='dev-roles-dev0'" "$out"
+
+long_slug=$(printf 'a%.0s' $(seq 48))
+long_id=$(printf 'i%.0s' $(seq 31))
+rlong="$tmp/roles-long"
+mkrepo "$rlong"
+(cd "$rlong" && bash "$BOARD" init --slug "$long_slug" < /dev/null >/dev/null)
+out=$(cd "$rlong" && bash "$BOARD" add "$long_id" --title "Long" --mode product)
+check "a product name at the limit is 64 characters and ends with the id" "len(d['agent'])==64 and d['agent'].startswith('product-') and d['agent'].endswith('-$long_id')" "$out"
+out=$(cd "$rlong" && bash "$BOARD" add "j${long_id#i}" --title "Long" --mode qa)
+check "a qa name at the limit is 64 characters and ends with the id" "len(d['agent'])==64 and d['agent'].startswith('qa-') and d['agent'].endswith('-j${long_id#i}')" "$out"
+
+out=$(rb branch pm1 || true)
+check "a product task has no branch" "d['error']=='mode_has_no_branch'" "$out"
+out=$(rb branch qa-cases || true)
+check "a qa task has no branch" "d['error']=='mode_has_no_branch'" "$out"
+
+rb repo api --path "$tmp/roles-api" >/dev/null
+out=$(rb add pa --title "Rules in api" --mode product --repo api)
+check "a product task may name another repo" "d['agent']=='product-roles-pa'" "$out"
+out=$(rb add qa2 --title "Cases in api" --mode qa --repo api)
+check "a qa task may name another repo" "d['agent']=='qa-roles-qa2'" "$out"
+out=$(rb add q1 --title "Quick in api" --mode quick --repo api || true)
+check "quick still stays in the session repo" "d['error']=='mode_not_for_other_repo'" "$out"
+rb add mi1 --title "Micro in api" --mode micro --repo api >/dev/null
+rb set mi1 status=in_progress >/dev/null
+rb add mi2 --title "Second micro in api" --mode micro --repo api >/dev/null
+out=$(rb ready)
+check "role tasks in another repo are not held while a micro task runs there" "{'pa','qa2'} <= {t['id'] for t in d['ready']} and d['held']==['mi2']" "$out"
+
+rb add dev1 --title "After the cases" --mode micro --deps qa-cases >/dev/null
+out=$(rb ready)
+check "a task that depends on a role is not ready before it" "'dev1' not in [t['id'] for t in d['ready']]" "$out"
+rb set qa-cases status=done >/dev/null
+out=$(rb ready)
+check "it is ready once the role task is done" "'dev1' in [t['id'] for t in d['ready']]" "$out"
+
+rb add qa-check1 --title "QA check: DoD-1" --mode qa --deps dev1 >/dev/null
+rb set dev1 status=done >/dev/null
+out=$(rb ready)
+check "a QA check is ready once its dependency is done" "'qa-check1' in [t['id'] for t in d['ready']]" "$out"
+rb add dv9 --title "Late task" --mode micro >/dev/null
+rb set qa-check1 deps=dev1,dv9 >/dev/null
+out=$(rb ready)
+check "set deps= with a new task takes the QA check out of ready" "'qa-check1' not in [t['id'] for t in d['ready']]" "$out"
+rb set dv9 status=done >/dev/null
+out=$(rb ready)
+check "the QA check is back when the new task is done" "'qa-check1' in [t['id'] for t in d['ready']]" "$out"
+
+nog="$tmp/roles-nogit"
+mkdir -p "$nog/work"
+(cd "$nog/work" && HOME="$nog" bash "$BOARD" init --slug proof --kind poc < /dev/null >/dev/null)
+out=$(cd "$nog/work" && HOME="$nog" bash "$BOARD" add pc1 --title "Rules" --mode product)
+check "a poc run takes a product task" "d['agent']=='product-proof-pc1'" "$out"
+out=$(cd "$nog/work" && HOME="$nog" bash "$BOARD" add qc1 --title "Cases" --mode qa)
+check "a poc run takes a qa task" "d['agent']=='qa-proof-qc1'" "$out"
+
+rb add qa-check2 --title "QA check: DoD-2" --mode qa >/dev/null
+rb set qa-check2 status=in_progress >/dev/null
+rb set qa-check2 status=review >/dev/null
+rb set qa-check2 status=done >/dev/null
+rdir=$(rb paths | python3 -c "import json,sys; print(json.load(sys.stdin)['run_dir'])")
+out=$(bash "$(dirname "$BOARD")/role-numbers.sh" "$rdir")
+check "role-numbers reads the log that board.sh wrote" "d['bad_lines']==0 and (lambda q: 'qa-check2' in q['task_time']['counted'] and 'qa-check2' in q['review_wait']['counted'] and 'qa-check2' not in q['task_time']['missing'] + q['review_wait']['missing'])([r for r in d['roles'] if r['role']=='QA'][0])" "$out"
+
 echo "board-smoke: $pass passed"

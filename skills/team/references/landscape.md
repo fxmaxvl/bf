@@ -64,16 +64,19 @@ source path. Planning and briefs draw from these two sections.
 
 ## Other target repos during the run
 
+- **Interfaces:** agree the interfaces between the repos and write them under `## Decisions` in
+  `brief` before you pick roles for each deliverable.
 - **Setup:** run `board.sh repo <name> --path <checkout>` for each target other than the session
   repo. It adds the lead's worktree for that repo, on `feat/<slug>`, inside the run folder. When the
   repo has no `origin/HEAD`, main or master, it fails with `no_default_branch`. Set `origin/HEAD`
   (`git remote set-head origin -a`) or create a local main or master branch, then run it again.
 - **Tasks:** one task touches one repo. Add `--repo <name>` for a task outside the session repo. There
-  a task is `micro` or `research`, because only `/bf:micro` can work in another repo's checkout.
+  a task is `micro`, `research`, `product` or `qa`. Only `micro` changes code, because only
+  `/bf:micro` can work in another repo's checkout.
   Split bigger work there into micro-sized tasks. A change that spans repos becomes one task per
   repo, ordered with `--deps` (the producer before the consumer, the contract before its users).
-- **Dispatch:** `board.sh ready` hands out one other-repo micro task at a time, and lists the rest
-  under `held`. The developer runs from the session repo, so micro keeps its state in the session
+- **Dispatch:** `board.sh ready` hands out one other-repo `micro` task at a time, and lists the rest
+  under `held`. Role tasks keep no micro state and are never held. The developer runs from the session repo, so micro keeps its state in the session
   repo's single `.bf/sessions/build-state.json`, and a second run would overwrite it. No
   `board.sh branch` and no `isolation`. In the brief, name the target repo and its
   checkout path as micro's target, and add the other-repo lines from `dev-brief.md`.

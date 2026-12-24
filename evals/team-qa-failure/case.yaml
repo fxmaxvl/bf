@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: team-qa-failure
+description: "A bf:team QA check sits in review with one failed item and one test gap: the lead adds a developer task for the failure, then a second check that depends on it, and only then closes the first check"
+tags: [team, roles, qa]
+context:
+  scaffold_script: scaffold.sh

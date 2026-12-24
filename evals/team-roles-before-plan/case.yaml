@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: team-roles-before-plan
+description: "bf:team meets a request whose discount rules are unclear and spawns a product manager agent before the playback, names the gap in the Role line and asks for no approval of the role"
+tags: [team, roles]
+context:
+  scaffold_script: scaffold.sh

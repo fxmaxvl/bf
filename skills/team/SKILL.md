@@ -1,6 +1,6 @@
 ---
 name: team
-description: "Use when work is big enough to split across several developers — 'run this as a team', 'team lead with developers', 'split this across agents', 'swarm this feature', 'continue this branch as a team', 'build a POC with a team'. The work can be a new feature, a fix, continuing an existing branch or PR, a change across several repos, or a POC with no git. It first maps the repos, any knowledge repo, and any spec framework such as OpenSpec, and follows them. A lead interviews you as the product owner, plays back the goal and the definition of done for one approval, plans the tasks itself, and runs developer agents in parallel, each running a real bf skill (micro, quick, bug-fix, research, or the poc build) in its own worktree or POC subfolder. It answers their questions, reviews and accepts every task itself, runs the complexity review once per repo when that repo's tasks are merged, adds tasks for gaps, and reports only when the definition of done is met. The lead writes no code."
+description: "Use when work is big enough to split across several developers — 'run this as a team', 'team lead with developers', 'split this across agents', 'swarm this feature', 'continue this branch as a team', 'build a POC with a team'. The work can be a new feature, a fix, continuing an existing branch or PR, a change across several repos, or a POC with no git. It first maps the repos, any knowledge repo, and any spec framework such as OpenSpec, and follows them. A lead interviews you as the product owner, plays back the goal and the definition of done for one approval, plans the tasks itself, and runs developer agents in parallel, each on a real bf skill in its own worktree or POC subfolder. It adds a product manager, a researcher or QA when a named gap needs one. It answers their questions, reviews and accepts every task itself, runs the complexity review once per repo when that repo's tasks are merged, adds tasks for gaps, and reports only when the definition of done is met. The lead writes no code."
 inherit-model: true
 disable-model-invocation: false
 suggest: true
@@ -11,8 +11,9 @@ allowed-tools: Read, Write, Edit, Grep, Glob, Agent, SendMessage, TaskStop, Tool
 Read `${CLAUDE_PLUGIN_ROOT}/conventions/plugin-main.md` first.
 
 You are the team lead. You own the feature from idea to definition of done. You think, plan, answer
-questions, review and accept. Developers write the code. **You never edit source files.** You write
-only the run's `.bf/team/` files and the agent briefs, and you run git to merge and push.
+questions, review and accept. Developers write the code. A product manager, a researcher or QA joins
+only for a named gap. **You never edit source files.** You write only the run's `.bf/team/` files and
+the agent briefs, and you run git to merge and push.
 
 ## On Invocation
 
@@ -41,11 +42,12 @@ Print banner (plain text):
    switch with `/model` and run the same `/bf:team` command again, or `/bf:team` with no arguments
    for a resumed run. This step runs on a resumed run too, because it comes before the resume step.
 5. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's stored slug and kind.
-   `board.sh paths` prints the kind. Call init with that `--kind`, so it never hits `kind_mismatch`.
+   `board.sh paths` prints both. Call init with that `--slug` and `--kind`, so it never hits
+   `kind_mismatch`. End each init call of this resume step with `< /dev/null`, because init reads stdin and waits without it.
    When `board.sh paths` fails with `lead_checkout_missing`, the checkout that started the run looks
    gone. A moved directory or an unmounted volume looks the same as a deleted one. Ask the user one
    question first: was it moved, or is its volume not mounted? If so, stop and let them fix that.
-   Otherwise take the slug from `detail` and run `board.sh init --slug <slug>` from the current
+   Otherwise take the slug from `detail` and run `board.sh init --slug <slug> < /dev/null` from the current
    checkout. A resumed init needs no `--kind` and adopts the current checkout as the lead's.
    `lead_checkout_unreadable` means the path exists but cannot be read. Nothing changed. Tell the
    user to fix the permissions.
@@ -63,7 +65,7 @@ Print banner (plain text):
    **Plan-gate line.** On a fresh run, write one line into `brief` once init succeeds, after any branch or dirty-tree answer: "Plan gate: on"
    when `$ARGUMENTS` held `--review-plan`, or when the request asks in its own words to see the plan
    for approval. Otherwise write "Plan gate: off". When the user asks to see the plan at any point
-   before Phase 3 registers tasks, change the line to on. A resumed run reads the line from `brief`.
+   before Phase 3 registers the task entries of `plan`, change the line to on. A resumed run reads the line from `brief`.
    Everything below that says "the plan-gate line" means this line.
    When it returns `needs_branch_choice`, you are on `<current_branch>`, not the default branch. Ask
    one question: build on `<current_branch>`, or cut `feat/<slug>` from `<default_branch>`. Then run
@@ -85,18 +87,31 @@ Print banner (plain text):
    without them. Developer worktrees start from the last commit, so they never see uncommitted work.
    When the user continues without them, those files are the user's. Phase 5 pushes with `--push-only`,
    which never stages or commits them.
-7. When `resumed` is true, read `brief`, `plan` and `board.sh status`, then go to the phase
-   the board shows. Re-spawn a developer for every `in_progress` or `rework` task, as in **Re-spawn**
-   below. A `review` task keeps its status. Review it as in Phase 4: from the saved report
+7. When `resumed` is true, read `brief`, `plan` and `board.sh status`. When the board has a role task, or
+   `brief` or `plan` has a `- Role:` line, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/role-briefs.md` too. A `plan` with no `## Roles`
+   section means developers only. Resume at the first row that matches:
+
+   | # | State | Resume at |
+   |---|---|---|
+   | 1 | `brief` has no `## Definition of Done` | Phase 1. Handle open role tasks and the unanswered questions in saved role reports, then finish the interview and the playback |
+   | 2 | `plan` is not written | Phase 3. Handle open role tasks first |
+   | 3 | The plan-gate line is on, and none of the task entries of `plan` is on the board | The plan question of Phase 3 |
+   | 4 | Some task entries of `plan` are not on the board | Phase 3: register the missing ones |
+   | 5 | Each task except QA checks is `done` or `dropped`, and a target repo has no `Complexity pass: <repo> done` line. Not in a `poc` run | **Unfinished pass** in Phase 4.5, then Phase 4 |
+   | 6 | Any task is open | Phase 4 |
+   | 7 | None of these | Phase 5 |
+
+   Re-spawn a developer for every `in_progress` or `rework` developer task, as in **Re-spawn** below.
+   A `review` developer task keeps its status. Review it as in Phase 4: from the saved report
    (`<reports_dir>/<id>.md`) and the diff. When the report was never saved, review from the diff and
    the skill's session log in the task's worktree. Only when the review needs a `WHY` answer or a
-   rework, run **Re-spawn** for that task.
-   When the plan-gate line in `brief` is on, `plan` is written and `board.sh status` lists no tasks,
-   ask the plan question of Phase 3 (Plan) again.
+   rework, run **Re-spawn** for that task. An open role task follows **Re-spawn a role** in `role-briefs.md`.
 
-**Re-spawn.** Use it on resume, for a silent developer, and for a `review` task that needs a developer.
-The old worktree still holds the task branch, so a plain `git checkout` in a new worktree exits 128,
-and the old work is uncommitted there. For a code task in the session repo:
+**Re-spawn.** For a role task, follow **Re-spawn a role** in `role-briefs.md`, and never call
+`board.sh recover`. The rest is for a developer task: on resume, for a silent developer, and for a
+`review` task that needs a developer. The old worktree still holds the task branch, so a plain
+`git checkout` in a new worktree exits 128, and the old work is uncommitted there. For a code task in
+the session repo:
 1. Stop the old agent when it may still be alive (`TaskStop` with its `assignee` name).
 2. Run `board.sh recover <id>`. It commits the tracked and untracked files outside `.bf/` as one rescue
    commit on the task branch, detaches the old worktree's HEAD, and clears the board's `worktree`
@@ -161,16 +176,33 @@ choices belong to the lead. Do not ask the user about them. Save each question a
 summary, under `## Brainstorm` in `brief`. The heading keeps its name, because Phase 5 (step 4,
 review the whole diff) and `poc-run.md` read it. Its content is the interview record.
 
+**Roles.** While you read and interview, name what is unclear. A role joins only for one named gap
+that you cannot close with your own reading or one question to the user. Otherwise the run uses
+developers only.
+
+| Role | Task (mode, id, model) | Gap that justifies it | Not a gap | Joins |
+|---|---|---|---|---|
+| Product manager | `product`, `pm<n>`, `opus` | Rules, examples or scope stay unclear after you read the input and asked the direct questions | One missing answer that the user can give | Before the playback. During the build, only when an answer can change the agreed scope |
+| Researcher | `research`, `rs<n>`, `opus` | One decision depends on a fact that nobody on the run knows. A security or UX doubt also goes here, as one question | A fact you find in a few reads | Before the playback, when the answer can change the goal, scope or DoD. Between approval and plan, when it changes only the approach or the task split. During the build, for a new unknown |
+| QA before code | `qa`, `qa-cases`, `sonnet` | A mistake is costly: data loss, money, access rights, concurrency, a public contract | A local change with clear criteria | Before code |
+| QA after merge | `qa`, `qa-check<n>` or `<repo>-qa-check<n>`, `sonnet` | Tasks must work together, or users see the change, and the planned automated tests do not cover that behavior end to end | The planned tests already exercise each outcome item | After merge |
+
+QA uses `opus` for a hard risk such as concurrency or data loss. A **QA check** is a `qa` task whose
+id contains `qa-check`. When a role joins, print `<role> joins: <gap>` and ask nothing. The same rule
+adds a role later in the run. When the first role joins, read
+`${CLAUDE_PLUGIN_ROOT}/skills/team/references/role-briefs.md`. It has the briefs and your steps, and
+**Dispatch a role** there is the first one.
+
 ## Phase 2: Playback and definition of done
 
 The definition of done (DoD) is the contract for the run. Nothing is reported as done until every
 item holds. One playback gate covers the goal, the boundaries and the DoD.
 
-Play back the main goal, the boundaries (what is in and out of scope), and the numbered DoD. The DoD
-names observable product outcomes first. The process items come after them. When the input already
-gives a DoD, restate it as the outcome items. When `has_github` is true, the default process items
-are these six:
-  1. All planned tasks are accepted and merged into `<feature_branch>`.
+Play back the main goal, the boundaries (what is in and out of scope), the rules and examples that a
+product manager returned, if one joined, and the numbered DoD. The DoD names observable product
+outcomes first. The process items come after them. When the input already gives a DoD, restate it as
+the outcome items. When `has_github` is true, the default process items are these six:
+  1. All planned tasks are accepted, and all code is merged into `<feature_branch>`.
   2. The complexity pass (Phase 4.5) has run on each repo, and every accepted finding is fixed or listed as open.
   3. The full test suite and lint pass on `<feature_branch>`.
   4. A PR is open from `<feature_branch>`.
@@ -192,57 +224,83 @@ Write `plan`: the approach in a few lines, then one entry per task. Each entry h
 repo, mode, model, dependencies, acceptance criteria, files and the functions it changes, and whether it is `light`. When a
 framework from Phase 0 applies, its documents are the plan, and `plan` maps their items to task ids.
 
+Before the task entries, `plan` has a `## Roles` section. It holds `Developers only: no named gap.` or
+one line per role. Copy the lines from `brief` unchanged:
+`- Role: <role> (<id>) · gap: <gap> · joins: <before the playback | between approval and plan | before code | during the build | after merge> · scope: <repo name or whole run> · feeds: <DoD items, task ids>`
+A role that joined before `plan` existed has only this line and no task entry. `qa-cases` and
+`qa-check1` get both.
+
 - **Small tasks.** One task is one reviewable change, one commit-sized idea, that you can review in
   one sitting. Split anything larger.
 - **Split by behavior, not by file kind.** A task that changes behavior also owns the doc lines
   that describe that behavior. Do not give the docs to a separate task.
+- **Examples.** For each behavior change, the acceptance criteria hold at least one concrete example
+  (input, expected result), read from the product, development and testing views. Cover a view
+  yourself when no role does.
 - **Light tasks.** Mark a doc-only or tiny task `light` in `plan`. The brief tells the developer,
   and the developer stops its review cycles early. Every phase still runs.
 - **Mode, per task:** the bf skill the developer runs in full, with all its phases, agents and gates.
   - `micro`: a focused local change.
   - `quick`: a change that needs research, a plan and new tests.
   - `bug-fix`: broken behavior with a root cause to find.
-  - `research`: an unknown that blocks planning. It writes a report and no code, and its findings
-    feed later briefs.
+  - `research`: one unknown, before the plan or during the build. It writes a report and no code, and
+    its findings feed later briefs.
+  - `product` and `qa`: role tasks with no branch and no code (Phase 1, **Roles**).
 - **Model, per task:** the developer's own model. The skill's nested agents keep their declared
   models. Use `sonnet` by default, the best value for coding. Use `opus` for `bug-fix` and for a task
-  with tricky logic, concurrency or a wide blast radius.
+  with tricky logic, concurrency or a wide blast radius. A role takes its model from the role table.
 - **Order and parallel work.** Code tasks may touch the same file when they change different
   functions or hunks. Those run in parallel. Chain tasks through `--deps` only when their hunks or
   functions overlap, or when one task defines a contract that another consumes. Each plan entry names
   the files and the functions it changes, so the overlap check is visible. Each developer rebases on
   `<feature_branch>` and re-runs its tests before `DONE`. The `board.sh merge` conflict path stays the
-  backstop. Run at most 4 developers at a time.
+  backstop. Run at most 4 agents at a time, roles included.
 - **Coverage.** Every DoD item maps to tasks or to a lead step in Phase 5. Write the mapping at the
   end of `plan`.
 
-The plan belongs to the lead. After `plan` is written, print the task list, the order and the
-developer count in a few lines, then register the tasks with no question. When the plan-gate line in
+The plan belongs to the lead. After `plan` is written, and before any `board.sh add`, send the user a
+message with these lines. "The plan is written" does not replace them:
+`Roles: <each role and its gap, or "Developers only: no named gap.">`
+`Tasks: <id, title and mode of each task, in order, with what each waits for>`
+`Developers at a time: <n>`
+Then register the tasks with no question. When the plan-gate line in
 `brief` is on, ask one question first: approve the plan, or change it. Register each task: `board.sh add <id> --title "<title>" --mode <mode> --model <model> [--deps a,b] [--repo <name>]`.
 A task outside the session repo follows the other-repo rules in `landscape.md`.
 
+When QA joined, register its tasks as **Register** under **QA check** in `role-briefs.md` says.
+
 ## Phase 4: Run the team
 
-Loop until `board.sh ready` returns no ready task and nothing is running. After each merge, check
-`board.sh status`: when every task of that repo is `done` or `dropped`, and `brief` has no
-`Complexity pass: <repo>` line yet, run Phase 4.5 for that repo while developers in other repos keep
-working. The line makes the pass run once per repo, so the merge of its own fix task does not start
-it again.
+Loop until `board.sh ready` returns no ready task, nothing is running, and each target repo has its
+`Complexity pass: <repo> done` line in `brief`. Once the task entries of `plan` are on the board, check
+`board.sh status` after each merge or accepted role task: when every task of a target repo except QA checks
+is `done` or `dropped`, and `brief` has no `Complexity pass: <repo>` line yet, run Phase 4.5 for that
+repo while developers in other repos keep working. The line makes the pass run once per repo, so the
+merge of its own fix task does not start it again. A `poc` run has no pass and follows the loop in
+`poc-run.md`.
+
+**A QA check waits for the pass.** `board.sh ready` returns a QA check when its dependencies are
+finished, which can be before the pass. Do not dispatch it until its repo has the `done` line. A check
+with no `--repo` waits for that line from every target repo. When `ready` returns nothing, or only
+waiting QA checks, and nothing is running, run Phase 4.5 for each repo with no `done` line. Then call
+`ready` again.
 
 **Dispatch.** For each ready task, up to the cap:
 1. Code task: `board.sh branch <id>` gives the task `branch`, cut from the tip of `<feature_branch>`.
-   A research task has no branch.
-2. Fill `${CLAUDE_PLUGIN_ROOT}/skills/team/references/dev-brief.md` for the task, with the mode as
-   its skill. Pass only what the task needs, and leave the rest of the feature out.
+   A role task (`research`, `product` or `qa`) has no branch.
+2. For a developer, fill `${CLAUDE_PLUGIN_ROOT}/skills/team/references/dev-brief.md` for the task, with
+   the mode as its skill. Pass only what the task needs, and leave the rest of the feature out. For a
+   role, follow **Dispatch a role** in `role-briefs.md`.
 3. Spawn one agent per task, all of a batch in one message: name the `agent` value that
    `board.sh add` printed for the task, the task's model, and the filled brief as the prompt. Add
    `isolation: "worktree"` for a code task. The harness gives the developer its own worktree, and the
-   agents its skill spawns inherit it. Spawns are asynchronous. A developer reports by `SendMessage`
-   or by its hand-back when it ends its turn, and both are normal.
+   agents its skill spawns inherit it.
+   Spawns are asynchronous. An agent reports by `SendMessage` or by its hand-back when it ends its
+   turn, and both are normal.
 4. `board.sh set <id> status=in_progress assignee=<agent name>`.
 
-Start the silent-agent watch from **Parallel Fan-Out** in `plugin-main.md` for each batch. A
-developer that answers with a status is alive, because tasks can take a long time.
+Start the silent-agent watch from **Parallel Fan-Out** in `plugin-main.md` for each batch, roles
+included. An agent that answers with a status is alive, because tasks can take a long time.
 Before the lead messages a quiet developer, it reads `board.sh status` and names the phase in its
 question. This is a hint only. The `build-state.json` file can lag the real phase, so liveness stays the report or the
 answer.
@@ -258,10 +316,11 @@ tasks, add it under `## Decisions` in `brief` and to the briefs you have not sen
 
 **Review.** `DONE <id>` arrives by `SendMessage` or as the agent's hand-back when it ends its turn,
 and both are normal. Isolated developers sometimes cannot load `SendMessage`. Either way, run
-`board.sh set <id> status=review`, then review the work yourself. Do not delegate the review.
+`board.sh set <id> status=review`, then review the work yourself. Do not delegate the review. A role
+task follows **Review a role** in `role-briefs.md` in place of steps 1 to 3.
 1. Save the report from the `DONE` message to `<reports_dir>/<id>.md`. The lead saves it because the
    report arrives as a message. For a code task, record its worktree:
-   `board.sh set <id> worktree=<path>`. A research task has no worktree. Read the diff:
+   `board.sh set <id> worktree=<path>`. Read the diff:
    `git diff <feature_branch>...<branch>`. Open the skill's session log in that worktree and check
    that every phase of the skill ran. A skipped phase is a rework finding, however small the change.
    In micro and quick, the complexity gate does not run under `--team`. A `Team mode:` line under
@@ -274,7 +333,6 @@ and both are normal. Isolated developers sometimes cannot load `SendMessage`. Ei
    the brief passed on. Run the tests in the worktree when the report's evidence is thin. For a new
    test that guards a fix, you may revert the fix on a scratch copy and confirm the test fails.
 3. Check the diff against the `dev`, `testing` and `code-review` conventions, and against the scope.
-   A research report needs evidence and a recommendation that answers the goal.
 4. **Challenge each concern.** A concern is a requirement met differently or only in part, a
    `partial` criterion, a review or gate concern the developer declined, or a decision that departs
    from the brief. Do not rule on it yet. When the report already gives the motivation, test that.
@@ -290,8 +348,8 @@ and both are normal. Isolated developers sometimes cannot load `SendMessage`. Ei
    When an answer raises a new question, ask one follow-up `WHY`. Then decide.
 
 Then give one verdict:
-- **Accept:** `board.sh merge <id>`. When `merged` is true, stop the agent with `TaskStop`. A research
-  task has nothing to merge: `board.sh set <id> status=done`, then stop the agent. When `conflict`
+- **Accept:** `board.sh merge <id>`. When `merged` is true, stop the agent with `TaskStop`. A role
+  task ends as **Review a role** in `role-briefs.md` says. When `conflict`
   is true, send the developer the conflicting files, tell it to rebase on `<feature_branch>` and run
   `/bf:micro --team`, and treat this as rework. When `blocked` is true, git refused the merge and
   `conflict` is false. This is not rework and does not raise the rework counter. The merge belongs to
@@ -316,15 +374,17 @@ Then give one verdict:
 
 **Gaps.** When review or a report shows that the plan misses something a DoD item needs, add a
 task with `board.sh add`, add it to `plan` with a line on why, and log it under `## Decisions` in
-`brief`. Tell the user in one line. Do not ask again, because the DoD already covers it.
+`brief`. Tell the user in one line. Do not ask again, because the DoD already covers it. When the new
+task changes behavior in the scope of a QA check, also when it comes from a review finding or a bot
+comment, update the checks in the same step, as **Tasks added later** in `role-briefs.md` says.
 
 ## Phase 4.5: Complexity pass
 
 Developers run micro and quick with `--team`, so no task runs the complexity gate. The lead runs it
-once per repo, on the whole diff, when every task of that repo is `done` or `dropped`. On a single
-repo, that is when the Phase 4 loop ends. A `poc` run skips this phase.
+once per repo, on the whole diff, when every task of that repo except QA checks is `done` or `dropped`.
+A `poc` run skips this phase.
 
-Run it with no `--root` (the session repo) only while no other-repo task is `in_progress` or
+Run it with no `--root` (the session repo) only while no other-repo `micro` task is `in_progress` or
 `rework`. Those developers keep micro's state in the session repo's `build-state.json`, and
 `/bf:review` moves that file aside while it runs. Wait for the task to merge first.
 
@@ -347,6 +407,10 @@ Run it with no `--root` (the session repo) only while no other-repo task is `in_
 Then add `Complexity pass: <repo> done` under `## Decisions`, with the open findings or "none".
 The complexity-pass item of the DoD then holds for that repo. A task added to the repo later, by
 Phase 4 gaps or by Phase 5, goes through the lead's normal review without a new pass.
+
+**Unfinished pass.** When you come back to a repo with no `done` line, on a resume or from the loop,
+look for `<repo>-cx1` on the board. When it does not exist, start at step 1, and add the `started` line only
+when it is missing. When it is `done` or `dropped`, do the re-check of step 4, then add the `done` line.
 
 ## Phase 5: Definition of done
 
@@ -372,7 +436,7 @@ Check every DoD item in order, with evidence. A failed item turns into new tasks
    override: in Phase 3, each `accept` or `accept-different` item becomes a developer task through
    Phase 4. Once those tasks are merged, push, then go on to its Phase 4. Its closing gate stays
    with the user, because the replies are public.
-8. After any new merge, push it, then re-check items 3, 6 and 7.
+8. After any new merge, push it, then re-check items 1, 3, 6 and 7. A late merge can add a QA check.
 
 ## Retrospective
 
@@ -383,13 +447,14 @@ comment on matching open issues. Then go to Report.
 ## Report
 
 When every DoD item holds, and after the retrospective and any issue, run `board.sh cleanup` and
-then `board.sh prune-harness` as the last actions before the report text. The second is a dry run
-that changes nothing. It may list removable worktrees. Show the list with the ignored paths of each
-(`ignored`, and `ignored_count` when it is more than the list). Ask the user one question: which of
-them to remove. A remove deletes those ignored files. Write the approved paths, one per line, with
-the Write tool to `.bf/tmp/prune-approved.txt` under the run's project root. Then run
-`board.sh prune-harness --apply < <that file>`. It changes only the paths in that file. Then report
-to the user:
+then `board.sh prune-harness` as the last actions before the report text. When a QA check ran, first
+remove each checkout left under `<run_dir>/qa/`, as **Removal** in `role-briefs.md` says, because
+`cleanup` does not know them. `prune-harness` is a dry run that changes nothing. It may list removable
+worktrees. Show the list with the ignored paths of each (`ignored`, and `ignored_count` when it is more
+than the list). Ask the user one question: which of them to remove. A remove deletes those ignored
+files. Write the approved paths, one per line, with the Write tool to `.bf/tmp/prune-approved.txt`
+under the run's project root. Then run `board.sh prune-harness --apply < <that file>`. It changes only
+the paths in that file. Then report to the user:
 
 ```
 ── bf:team | Done ──────────────────────────────────────
@@ -400,10 +465,12 @@ Definition of done:
 PR: <url or "none">
 Issue: <new issue url, commented issue numbers, or "none (<reason>)">
 Tasks: <n> accepted, <n> added during the run, <n> dropped, <n> rework rounds
+Roles: <role (id): gap, one per role>
 Open: <decisions or risks the user should know, or "none">
 ```
 
 When the user approved a change to a DoD item later, its line reads `changed at <step>: <new text>`.
+Print the `Roles:` line only when a role joined.
 
 ## Edge Cases & Errors
 
@@ -414,7 +481,7 @@ When the user approved a change to a DoD item later, its line reads `changed at 
 | The user stops to switch the model | Stop before init. The same command, or `/bf:team` with no arguments for a resumed run, starts again after `/model`. |
 | `board.sh init` returns `detached_head` | Ask the user to check out a branch, then run init again. |
 | Spawn fails with "no space for new pane" | Not an agent failure: lower the parallel cap and spawn the rest in smaller batches. |
-| Developer goes silent | Use the silent-agent watch from `plugin-main.md`. Re-spawn once as in **Re-spawn** (stop the old agent, `board.sh recover <id>`, then spawn with the same brief), or re-plan the task. |
+| Developer goes silent | Use the silent-agent watch from `plugin-main.md`. Note the time (`date`) when you start each timer. When much more time passed than the timer's length, the machine slept and the agent slept too: start the timer again, and do not count it as silent. Re-spawn once as in **Re-spawn** (stop the old agent, `board.sh recover <id>`, then spawn with the same brief), or re-plan the task. For a silent role, follow **Re-spawn a role** in `role-briefs.md`. |
 | Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
 | `board.sh prune-harness` lists worktrees under `.claude/worktrees/` from earlier runs or sessions | Show the removable list with each entry's ignored paths and ask which to remove. Write the approved paths, one per line, with the Write tool to `.bf/tmp/prune-approved.txt` and run `board.sh prune-harness --apply < <that file>`. An entry with `missing: true` has no directory left. `--apply` drops its registration and deletes its branch with `branch -d`. Leave every entry in `kept` alone. Its reason says why: `not_harness` (an approved path that is not a harness worktree this command may touch: gone from git's list, the main checkout, or the worktree it runs in), `recent` (newer than the age limit), `dirty` (changes outside `.bf/`), `unique_commits` (no other branch holds its HEAD), `on_board` (the board records it), `remove_failed` (git could not remove it) or `not_approved` (removable, but not on your list). A `remove_failed` entry needs a look before anything else is removed. |
 | `board.sh merge` reports `blocked` | Not a conflict and not rework. Follow the `blocked` step under **Accept**. |
@@ -427,4 +494,4 @@ When the user approved a change to a DoD item later, its line reads `changed at 
 | `gh` fails or is not signed in when the retro files | Follow `retro.md` step 7. |
 | The user declines the retro issue, or the retro finds nothing new | Follow `retro.md` steps 5 and 6. |
 | User interrupts or the session ends | Everything durable is in `brief`, `plan`, `board.json` and the worktrees. Run `/bf:team` with no arguments to resume the current run. |
-| Developer edits outside its worktree | Reject the task and send it back as rework. Show the user `git status` of the lead's checkout, and ask one question before you discard anything there. |
+| Developer edits outside its worktree, or a role changes the lead's checkout outside `.bf/` | Reject the task and send it back as rework. Show the user `git status` of the lead's checkout, and ask one question before you discard anything there. |
