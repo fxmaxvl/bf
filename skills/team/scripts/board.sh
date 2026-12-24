@@ -28,9 +28,9 @@
 #   board.sh repo <name> --path <local checkout>   # another target repo: a lead worktree on feat/<slug> in the run folder,
 #                                              # cut from that repo's default branch. Error no_default_branch: the repo
 #                                              # has no origin/HEAD, main or master.
-#   board.sh add <id> --title <title> --mode micro|quick|bug-fix|research|poc [--deps a,b] [--model <m>] [--repo <name>]
-#                                              # a task in another repo is micro or research, and micro makes its
-#                                              # checkout: record it with set branch=<b> worktree=<path>
+#   board.sh add <id> --title <title> --mode micro|quick|bug-fix|research|product|qa|poc [--deps a,b] [--model <m>] [--repo <name>]
+#                                              # a task in another repo is micro, research, product or qa, and only micro
+#                                              # makes a checkout: record it with set branch=<b> worktree=<path>
 #                                              # agent is the planned name from add. assignee is the recorded holder,
 #                                              # set later, and differs from agent after a re-spawn.
 #   board.sh set <id> key=value...              # keys: status assignee model title deps worktree branch, and rework=+1 counts a rework
@@ -196,13 +196,13 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.environ['TEAM_SCRIPTS'])
 from team_git import default_branch, github_remote
 
-MODES = ('micro', 'quick', 'bug-fix', 'research', 'poc')
+MODES = ('micro', 'quick', 'bug-fix', 'research', 'product', 'qa', 'poc')
 KINDS = ('feature', 'poc')
 STATUSES = ('todo', 'in_progress', 'review', 'rework', 'done', 'dropped')
 ACTIVE_STATUSES = ('in_progress', 'review', 'rework')
 FINISHED_STATUSES = ('done', 'dropped')
 SETTABLE = ('status', 'assignee', 'model', 'title', 'deps', 'worktree', 'branch')
-OTHER_REPO_MODES = ('micro', 'research')
+OTHER_REPO_MODES = ('micro', 'research', 'product', 'qa')
 # Subject of the rescue commit that recover makes. It is the only mark of that commit: merge refuses a task
 # branch that still holds one, and recover writes the subject as this prefix, a space and the task id.
 RESCUE_SUBJECT = 'WIP: unsaved work saved by board.sh recover, task'
@@ -336,7 +336,7 @@ def log_event(p, cmd, tid=None, changes=None, result=None):
 
 def agent_name(slug, tid, mode):
     """Name of the agent that runs a task, at most 64 characters. The slug gives way so the id stays whole."""
-    prefix = 'research-' if mode == 'research' else 'dev-'
+    prefix = {'research': 'research-', 'product': 'product-', 'qa': 'qa-'}.get(mode, 'dev-')
     room = 64 - len(prefix) - len(tid) - 1
     cut = slug[:room].rstrip('-') if room > 0 else ''
     return prefix + (cut + '-' if cut else '') + tid
@@ -598,7 +598,7 @@ def cmd_branch(args):
     p, board = load()
     no_git_for_poc(board)
     t = task(board, args[0])
-    if t['mode'] in ('research', 'poc'):
+    if t['mode'] in ('research', 'product', 'qa', 'poc'):
         fail('mode_has_no_branch', t['mode'])
     if t.get('repo'):
         fail('other_repo_task', 'micro makes the checkout with target-worktree.sh; record it with set branch= worktree=')
