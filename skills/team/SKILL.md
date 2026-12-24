@@ -425,6 +425,18 @@ Then give one verdict:
   Then `board.sh set <id> status=rework rework=+1`. After the third rework, stop sending it back.
   Re-plan instead: split the task, sharpen the criteria, or re-assign it on `opus`.
 
+**Checkpoint review.** A review of only the finished PR finds problems late. Run one per repo when all of
+these hold: the repo has four or more code tasks in `plan`, at least half of them are merged, at least two
+are not dispatched yet, and `brief` has no `Checkpoint review: <repo>` line. A `poc` run has none.
+1. Wait while an other-repo `micro` task is `in_progress` or `rework`, for the reason in Phase 4.5. When
+   fewer than two tasks are left to dispatch after the wait, skip the checkpoint.
+2. Run `/bf:review --skip complexity <base>...<feature_branch>`, with `<base>` and `--root` as in Phase 4.5.
+   Select nothing at its fix selection, and decline its offer to post.
+3. Put each finding you agree with into the criteria of a task that is not dispatched yet and changes
+   the same code. When there is none, add a task as in **Gaps**. Note the reason for each one you reject.
+4. Add `- Checkpoint review: <repo> done` under `## Decisions` in `brief`.
+The other developers keep working. The review in Phase 5 still runs.
+
 **Gaps.** When review or a report shows that the plan misses something a DoD item needs, add a
 task with `board.sh add`, add it to `plan` with a line on why, and log it under `## Decisions` in
 `brief`. Tell the user in one line. Do not ask again, because the DoD already covers it. When the new
