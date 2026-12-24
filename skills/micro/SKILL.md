@@ -82,6 +82,11 @@ Use the `init-probe.sh` output from On Invocation (do **not** re-run it).
      bash "${CLAUDE_PLUGIN_ROOT}/skills/micro/scripts/target-worktree.sh" --scratch "<scratch>" <owner/repo> <slug> [<source>]
      ```
      The script fetches, sets `origin/HEAD`, and picks `feat/<slug>` or the first free `feat/<slug>-<n>` without losing unpushed work. With no `<source>` it clones with `gh`. It prints one `<owner/repo> <checkout> <branch> [<source>]` line. On a non-zero exit, stop and show its message. After step 5, write the printed lines as a `## Target Repos` block to `paths.session_log`. Later phases and resumes read it with `read-block.sh`.
+     **Continuing in an existing checkout.** When the instruction names a target checkout and branch to continue in (a bf:team rework or re-spawn gives them), do not make a new one: a new checkout starts from `origin/HEAD` and loses the commits of the earlier round. Run the script in reuse mode instead, once per such repo:
+     ```bash
+     bash "${CLAUDE_PLUGIN_ROOT}/skills/micro/scripts/target-worktree.sh" --reuse "<checkout>" <owner/repo> [<source>]
+     ```
+     It creates nothing and prints the same line, with the branch the checkout is on. Use that line in `## Target Repos`. After step 5, also add one line per reused checkout to `## Decisions` of `paths.session_log`, the same way as `## Target Repos`: `- Reused checkout: <checkout>`. Phase 1 and Phase 7 never remove a reused checkout, because it may hold the only copy of the commits.
 5. Initialize state:
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" --init \
@@ -113,7 +118,7 @@ Use the `init-probe.sh` output from On Invocation (do **not** re-run it).
 
 A bf:team developer runs `/bf:micro --team --rework` for a light rework: the lead found only small issues in finished work. Micro reviews the rework diff once and skips the consistency guard.
 
-- **Trigger.** The probe's `team` and `rework` are both true, and `## Target Repos` is empty. `--rework` without `--team` runs the normal flow. In a Target Repos run the checkout is new, so HEAD is not a rework base. Micro takes the full flow there.
+- **Trigger.** The probe's `team` and `rework` are both true, and `## Target Repos` is empty. `--rework` without `--team` runs the normal flow. In a Target Repos run, HEAD of the session repo is not a rework base. Micro takes the full flow there, in the recorded checkout that Phase 0 reuses (`target-worktree.sh --reuse`), never in a new one.
 - **State.** Phase 0 (step 6, Override initial phase) saves `rework_base`, the HEAD sha before the rework edits. A non-null `rework_base` in state means rework mode. Later phases read it from state, because a resume has no arguments. Phase 0 also appends one line to `## Decisions` of `paths.session_log` (Block Writing Pattern, accumulate): `- Rework mode: consistency guard skipped, one review-impl cycle on git diff <sha>, one fix pass.` Write it only when `rework_base` is saved. The lead's phase check reads it. It stands in for the `Team mode:` line, which Phase 4 writes.
 - **Phase 3 (Verify).** After green, skip the rest of Phase 4, the non-code change check included, and run only Phase 4 step 5 (Set the review-impl phase). Write no `Team mode:` line.
 - **Phase 5 (Review Implementation).** Run one cycle, with the checks and prompts in Phase 5.
@@ -123,7 +128,7 @@ A bf:team developer runs `/bf:micro --team --rework` for a light rework: the lea
 
 Print banner: `── bf:micro | Clarify ───────────────────────────────`
 
-**Missing targets.** When the instruction targets the same file in several repos, check it exists in each `## Target Repos` checkout. If it is missing in some, list those repos and ask one question: create the file there, skip those repos, or handle them separately in another run. On skip or separate, remove those checkouts (with a `<source>`: `worktree remove` and `branch -D` as in Phase 7; else `rm -rf <checkout>`) and drop their lines from `## Target Repos`. Ask any ambiguity question below only after this one is answered.
+**Missing targets.** When the instruction targets the same file in several repos, check it exists in each `## Target Repos` checkout. If it is missing in some, list those repos and ask one question: create the file there, skip those repos, or handle them separately in another run. On skip or separate, remove those checkouts (with a `<source>`: `worktree remove` and `branch -D` as in Phase 7; else `rm -rf <checkout>`) and drop their lines from `## Target Repos`. A checkout with a `- Reused checkout:` line in `## Decisions` is never removed: it may hold the only copy of the commits. Drop only its line from `## Target Repos`. Ask any ambiguity question below only after this one is answered.
 
 If the instruction is clear and unambiguous → proceed immediately to Phase 2. Do **not** ask anything.
 
@@ -289,6 +294,8 @@ Print banner: `── bf:micro | Finalize ────────────�
 ## Phase 7 — Cleanup
 
 Print banner: `── bf:micro | Cleanup ───────────────────────────────`
+
+A checkout with a `- Reused checkout:` line in `## Decisions` is never removed, whatever `commit_only` holds: skip it in the removal below, and tell the user its path and branch.
 
 When state `commit_only` is `true` and `## Target Repos` is non-empty, nothing was pushed. The checkouts hold the only copy of the commits. Skip the removal below. Keep every checkout, branch and the scratch dir, and tell the user each checkout path and branch. Then run `cleanup.sh`.
 

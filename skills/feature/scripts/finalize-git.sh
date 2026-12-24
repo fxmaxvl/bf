@@ -6,7 +6,7 @@
 #     --commit-msg "<message>" \
 #     --pr-title "<title>" \
 #     --pr-body-file <path> \
-#     [--commit-only] \
+#     [--commit-only | --push-only] \
 #     [--baseline <file>] \
 #     [--add <path>]... \
 #     [--leave-untracked] \
@@ -33,9 +33,15 @@
 # --commit-only skips the PR check, stages and commits as usual, then exits 0 before the push.
 # --pr-title and the body are optional with it, and no PR URL is printed.
 #
+# --push-only stages nothing and commits nothing. It skips the untracked-file check (exit 3), so the
+# user's uncommitted files stay out of the push. It still runs the PR check, the push and the PR step.
+# --commit-msg is not required with it. It cannot be combined with --commit-only, --add, --baseline or
+# --leave-untracked (exit 1). Commit any files the caller owns first, by explicit path
+# (git add -- <paths>, then git commit -m <msg> -- <paths>).
+#
 # Exit codes and recovery. This header is the one place that defines them. Show the stderr to the
 # user, follow the recovery, then rerun.
-# Exit 1: an argument is invalid, the --pr-body-file is missing or empty, or an --add path is missing, ignored, or outside the repo.
+# Exit 1: an argument is invalid (including a --push-only mix named above), the --pr-body-file is missing or empty, or an --add path is missing, ignored, or outside the repo.
 #   These exit 1 cases come before staging: nothing is staged. Drop the bad path and rerun.
 #   Any other exit 1 is git's own error after staging (a failing pre-commit hook) or after the
 #   commit (a rejected push). Read the stderr.
@@ -72,6 +78,7 @@ ADD=()
 BASELINE=""
 LEAVE_UNTRACKED=0
 COMMIT_ONLY=0
+PUSH_ONLY=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -85,9 +92,17 @@ while [[ $# -gt 0 ]]; do
         --baseline)     BASELINE="$2";     shift 2 ;;
         --leave-untracked) LEAVE_UNTRACKED=1; shift ;;
         --commit-only)  COMMIT_ONLY=1;     shift ;;
+        --push-only)    PUSH_ONLY=1;       shift ;;
         *) echo "Unknown argument: $1" >&2; exit 1 ;;
     esac
 done
+
+if [[ "$PUSH_ONLY" -eq 1 ]]; then
+    if [[ "$COMMIT_ONLY" -eq 1 || ${#ADD[@]} -gt 0 || -n "$BASELINE" || "$LEAVE_UNTRACKED" -eq 1 ]]; then
+        echo "Error: --push-only cannot be combined with --commit-only, --add, --baseline or --leave-untracked" >&2
+        exit 1
+    fi
+fi
 
 if [[ -n "$PR_BODY_FILE" ]]; then
     if [[ -n "$PR_BODY" ]]; then
@@ -101,9 +116,10 @@ if [[ -n "$PR_BODY_FILE" ]]; then
     PR_BODY=$(cat "$PR_BODY_FILE")
 fi
 
-REQUIRED=(COMMIT_MSG)
+REQUIRED=()
+[[ "$PUSH_ONLY" -eq 1 ]] || REQUIRED+=(COMMIT_MSG)
 [[ "$COMMIT_ONLY" -eq 1 ]] || REQUIRED+=(PR_TITLE PR_BODY)
-for VAR in "${REQUIRED[@]}"; do
+for VAR in ${REQUIRED[@]+"${REQUIRED[@]}"}; do
     if [[ -z "${!VAR}" ]]; then
         FLAG=$(echo "$VAR" | tr '[:upper:]_' '[:lower:]-')
         [[ "$FLAG" != pr-body ]] || FLAG="pr-body-file (or --pr-body)"
@@ -204,6 +220,7 @@ if [[ "$PR_STATE" == CLOSED ]]; then
     exit 4
 fi
 
+# in_list <path> <entry>...: succeeds when path is an entry or lies under a directory entry.
 in_list() {
     local f="$1" a; shift
     for a in "$@"; do
@@ -211,46 +228,54 @@ in_list() {
     done
     return 1
 }
-if [[ -n "$BASELINE" && ! -f "$BASELINE" ]]; then
-    echo "Note: baseline $BASELINE not found; every untracked file needs --add." >&2
-    BASELINE=""
-fi
-NEW=()
-if [[ -n "$BASELINE" ]]; then
-    while IFS= read -r -d '' F; do NEW+=("$F"); done < <(bash "$SESSION_UNTRACKED" --baseline "$BASELINE" 2>/dev/null)
-fi
 
-# .bf/ holds workflow artifacts, never part of the change, except .bf/conventions/ (the project
-# convention tier, which is shared through the repo). An exclude pathspec cannot be re-included,
-# so that tier is staged on its own.
-STAGE=(${NAMED[@]+"${NAMED[@]}"})
-STRAY=()
-while IFS= read -r -d '' F; do
-    in_list "$F" ${NAMED[@]+"${NAMED[@]}"} && continue
-    if in_list "$F" ${NEW[@]+"${NEW[@]}"}; then
-        STAGE+=("$F")
-    else
-        STRAY+=("$F")
+# stage_and_commit: the untracked check, staging and the commit. It exits 3 on a stray untracked
+# file and 1 when a named file cannot be staged. --push-only skips it.
+stage_and_commit() {
+    if [[ -n "$BASELINE" && ! -f "$BASELINE" ]]; then
+        echo "Note: baseline $BASELINE not found; every untracked file needs --add." >&2
+        BASELINE=""
     fi
-done < <(bash "$SESSION_UNTRACKED")
-if [[ ${#STRAY[@]} -gt 0 && "$LEAVE_UNTRACKED" -eq 0 ]]; then
-    {
-        echo "Error: untracked files that are not part of the change:"
-        printf '  %s\n' "${STRAY[@]}"
-        echo "Pass --add <path> for each file that belongs to the change, or --leave-untracked to commit without them."
-    } >&2
-    exit 3
-fi
+    NEW=()
+    if [[ -n "$BASELINE" ]]; then
+        while IFS= read -r -d '' F; do NEW+=("$F"); done < <(bash "$SESSION_UNTRACKED" --baseline "$BASELINE" 2>/dev/null)
+    fi
 
-if [[ ${#STAGE[@]} -gt 0 ]] && ! git add --dry-run -- "${STAGE[@]}" >/dev/null; then
-    echo "Error: cannot stage the files above; nothing was staged." >&2
-    exit 1
-fi
-git add -u -- . ':!.bf'
-[[ ${#STAGE[@]} -eq 0 ]] || git add -- "${STAGE[@]}"
-[[ -z "$(git status --porcelain -- .bf/conventions)" ]] || git add -A -- .bf/conventions
-if [[ -n "$(git diff --cached --name-only)" ]]; then
-    git commit -m "$COMMIT_MSG"
+    # .bf/ holds workflow artifacts, never part of the change, except .bf/conventions/ (the project
+    # convention tier, which is shared through the repo). An exclude pathspec cannot be re-included,
+    # so that tier is staged on its own.
+    STAGE=(${NAMED[@]+"${NAMED[@]}"})
+    STRAY=()
+    while IFS= read -r -d '' F; do
+        in_list "$F" ${NAMED[@]+"${NAMED[@]}"} && continue
+        if in_list "$F" ${NEW[@]+"${NEW[@]}"}; then
+            STAGE+=("$F")
+        else
+            STRAY+=("$F")
+        fi
+    done < <(bash "$SESSION_UNTRACKED")
+    if [[ ${#STRAY[@]} -gt 0 && "$LEAVE_UNTRACKED" -eq 0 ]]; then
+        {
+            echo "Error: untracked files that are not part of the change:"
+            printf '  %s\n' "${STRAY[@]}"
+            echo "Pass --add <path> for each file that belongs to the change, or --leave-untracked to commit without them."
+        } >&2
+        exit 3
+    fi
+
+    if [[ ${#STAGE[@]} -gt 0 ]] && ! git add --dry-run -- "${STAGE[@]}" >/dev/null; then
+        echo "Error: cannot stage the files above; nothing was staged." >&2
+        exit 1
+    fi
+    git add -u -- . ':!.bf'
+    [[ ${#STAGE[@]} -eq 0 ]] || git add -- "${STAGE[@]}"
+    [[ -z "$(git status --porcelain -- .bf/conventions)" ]] || git add -A -- .bf/conventions
+    if [[ -n "$(git diff --cached --name-only)" ]]; then
+        git commit -m "$COMMIT_MSG"
+    fi
+}
+if [[ "$PUSH_ONLY" -eq 0 ]]; then
+    stage_and_commit
 fi
 [[ "$COMMIT_ONLY" -eq 0 ]] || exit 0
 

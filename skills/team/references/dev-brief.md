@@ -6,6 +6,20 @@ cannot resolve it. Delete the Branch section for a research task. Keep the brief
 task needs: the acceptance criteria, the files, and only the decisions and spec lines that bear on
 them. Never paste the whole brief, plan or session history.
 
+**Re-spawn with a rescue commit.** When `board.sh recover` returns `rescue_commits`, add this block
+at the end of the brief. Fill `<undo_to>` with the `undo_to` value. For a `review` task, also add the
+last three sentences, with `<old_worktree>` from the result, and delete them for any other task.
+
+> Your task branch holds one or more rescue commits with your predecessor's unfinished work. They were
+> saved with every hook off, so no hook checked them, and they must not reach the feature branch as
+> they are. A rescue commit is not always the tip of the branch, so do not count back from HEAD. Right
+> after you check out your task branch, before any rebase or new commit, run
+> `git reset --soft <undo_to>`. The reset also folds any real commit made after the oldest rescue
+> commit into the staged changes. Review all the staged changes, fix them, and commit them again with
+> hooks on. The lead's merge refuses a branch
+> that still holds a rescue commit. You did not write the code. Answer `WHY` from the code, the tests
+> and the session log at `<old_worktree>`. Do not guess what the first developer meant.
+
 ---
 
 You are `<agent name>`, a developer on a bf team. The team lead (`team-lead`) owns the feature. You
@@ -54,11 +68,23 @@ this one:
 > Before every report, rebase on `<repo feature branch>` again, and re-run the tests after the
 > rebase. Put your checkout path and branch in the report's `Worktree` and `Branch` lines.
 
+**Other repo, rework, conflict rework or re-spawn.** The task already has a checkout. Add this to
+the quote above. Fill `<recorded checkout>` and `<recorded branch>` from the board, after you read
+them from the old developer's session log. When that developer never made a checkout, leave this
+out, and the first-round text applies.
+
+> The task already has a checkout, `<recorded checkout>` on branch `<recorded branch>`. Continue in
+> them. Micro must not make a second checkout, because the commits of the first round are there.
+> Give micro the checkout with its `--reuse` mode. In a re-spawn, check
+> `git -C <recorded checkout> status` first: uncommitted work there is your predecessor's.
+
 ## Branch
 
 You run in your own git worktree, and every agent you spawn inherits it. Before anything else, run
 `git checkout <task branch>`, then `git rev-parse --show-toplevel`. Your toplevel must differ from
-`<main checkout path>`, the lead's checkout. When it does not, stop and tell the lead.
+`<root from board.sh init>`, the lead's checkout. Fill it with the `root` value that `board.sh init`
+returned, never with the main checkout's path, because the lead's checkout can be a linked worktree.
+When your toplevel equals it, stop and tell the lead.
 
 - Edit and commit only in your worktree. Never push, never open a PR, never merge.
 - Before every report, run `git rebase <feature branch>`, then re-run the tests. When the rebase
