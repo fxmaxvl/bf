@@ -332,6 +332,12 @@ Before the lead messages a quiet developer, it reads `board.sh status` and names
 question. This is a hint only. The `build-state.json` file can lag the real phase, so liveness stays the report or the
 answer.
 
+**Keep the watch quiet.** Each extra call can raise a permission prompt. During the watch, make one Bash
+call per message. Start a timer as a plain `sleep <seconds>`. Read state only through `board.sh status`, and
+write notes with the Edit tool. Use no inline Python and no shell redirect. When the user reports
+repeated prompts, show these allow rules for their settings. Never add them yourself:
+`Bash(sleep *)` and `Bash(bash *skills/team/scripts/board.sh*)`.
+
 **First status check.** When the first timer of a batch ends, check that each developer started its skill,
 also one that is not silent. For `micro` and `quick`, `board.sh status` shows a `phase`. For
 `bug-fix`, a `-bug-fix-session-log.md` file is in `<live_worktree>/.bf/sessions/`. For an other-repo task,
