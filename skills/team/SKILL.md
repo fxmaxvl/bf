@@ -268,18 +268,20 @@ it again.
 
 **Dispatch.** For each ready task, up to the cap:
 1. Code task: `board.sh branch <id>` gives the task `branch`, cut from the tip of `<feature_branch>`.
-   A research task has no branch.
-2. Fill `${CLAUDE_PLUGIN_ROOT}/skills/team/references/dev-brief.md` for the task, with the mode as
-   its skill. Pass only what the task needs, and leave the rest of the feature out.
+   A role task (`research`, `product` or `qa`) has no branch.
+2. For a developer, fill `${CLAUDE_PLUGIN_ROOT}/skills/team/references/dev-brief.md` for the task, with
+   the mode as its skill. Pass only what the task needs, and leave the rest of the feature out. For a
+   role, follow **Dispatch a role** in `role-briefs.md`.
 3. Spawn one agent per task, all of a batch in one message: name the `agent` value that
    `board.sh add` printed for the task, the task's model, and the filled brief as the prompt. Add
    `isolation: "worktree"` for a code task. The harness gives the developer its own worktree, and the
-   agents its skill spawns inherit it. Spawns are asynchronous. A developer reports by `SendMessage`
-   or by its hand-back when it ends its turn, and both are normal.
+   agents its skill spawns inherit it. A role gets no isolation, because it starts in your checkout.
+   Spawns are asynchronous. An agent reports by `SendMessage` or by its hand-back when it ends its
+   turn, and both are normal.
 4. `board.sh set <id> status=in_progress assignee=<agent name>`.
 
-Start the silent-agent watch from **Parallel Fan-Out** in `plugin-main.md` for each batch. A
-developer that answers with a status is alive, because tasks can take a long time.
+Start the silent-agent watch from **Parallel Fan-Out** in `plugin-main.md` for each batch, roles
+included. An agent that answers with a status is alive, because tasks can take a long time.
 Before the lead messages a quiet developer, it reads `board.sh status` and names the phase in its
 question. This is a hint only. The `build-state.json` file can lag the real phase, so liveness stays the report or the
 answer.
@@ -292,13 +294,17 @@ For a hard call, run `/bf:decide`, or `/bf:consilium` for an architectural one. 
 when the answer would change the DoD or the agreed scope. Pause the tasks it affects, and ask one
 question. The other developers keep working. The question waits for the user's answer. Reply to the developer with the answer and the reason. When the answer matters to other
 tasks, add it under `## Decisions` in `brief` and to the briefs you have not sent yet.
+Before the playback no scope is approved, so a role's product question goes to the user as part of the
+interview. When a handoff is unclear, pass one question to the other agent and return the answer. When
+that agent has stopped, answer from its saved report.
 
 **Review.** `DONE <id>` arrives by `SendMessage` or as the agent's hand-back when it ends its turn,
 and both are normal. Isolated developers sometimes cannot load `SendMessage`. Either way, run
-`board.sh set <id> status=review`, then review the work yourself. Do not delegate the review.
+`board.sh set <id> status=review`, then review the work yourself. Do not delegate the review. A role
+task follows **Review a role** in `role-briefs.md` in place of steps 1 to 3.
 1. Save the report from the `DONE` message to `<reports_dir>/<id>.md`. The lead saves it because the
    report arrives as a message. For a code task, record its worktree:
-   `board.sh set <id> worktree=<path>`. A research task has no worktree. Read the diff:
+   `board.sh set <id> worktree=<path>`. Read the diff:
    `git diff <feature_branch>...<branch>`. Open the skill's session log in that worktree and check
    that every phase of the skill ran. A skipped phase is a rework finding, however small the change.
    In micro and quick, the complexity gate does not run under `--team`. A `Team mode:` line under
@@ -311,7 +317,6 @@ and both are normal. Isolated developers sometimes cannot load `SendMessage`. Ei
    the brief passed on. Run the tests in the worktree when the report's evidence is thin. For a new
    test that guards a fix, you may revert the fix on a scratch copy and confirm the test fails.
 3. Check the diff against the `dev`, `testing` and `code-review` conventions, and against the scope.
-   A research report needs evidence and a recommendation that answers the goal.
 4. **Challenge each concern.** A concern is a requirement met differently or only in part, a
    `partial` criterion, a review or gate concern the developer declined, or a decision that departs
    from the brief. Do not rule on it yet. When the report already gives the motivation, test that.
@@ -327,7 +332,7 @@ and both are normal. Isolated developers sometimes cannot load `SendMessage`. Ei
    When an answer raises a new question, ask one follow-up `WHY`. Then decide.
 
 Then give one verdict:
-- **Accept:** `board.sh merge <id>`. When `merged` is true, stop the agent with `TaskStop`. A research
+- **Accept:** `board.sh merge <id>`. When `merged` is true, stop the agent with `TaskStop`. A role
   task has nothing to merge: `board.sh set <id> status=done`, then stop the agent. When `conflict`
   is true, send the developer the conflicting files, tell it to rebase on `<feature_branch>` and run
   `/bf:micro --team`, and treat this as rework. When `blocked` is true, git refused the merge and
@@ -347,13 +352,16 @@ Then give one verdict:
   each finding light or full. A finding is full when it changes a contract, data handling or an
   approval boundary. When every finding is light, name `/bf:micro --team --rework` as the command in
   the message. Otherwise name `/bf:micro --team`. A rework with only light findings is a light rework, which is
-  not a `light` task from Phase 3 (Plan). Your acceptance review stays the backstop.
+  not a `light` task from Phase 3 (Plan). Your acceptance review stays the backstop. A message to a
+  role names no `/bf:micro` command.
   Then `board.sh set <id> status=rework rework=+1`. After the third rework, stop sending it back.
   Re-plan instead: split the task, sharpen the criteria, or re-assign it on `opus`.
 
 **Gaps.** When review or a report shows that the plan misses something a DoD item needs, add a
 task with `board.sh add`, add it to `plan` with a line on why, and log it under `## Decisions` in
-`brief`. Tell the user in one line. Do not ask again, because the DoD already covers it.
+`brief`. Tell the user in one line. Do not ask again, because the DoD already covers it. When the new
+task changes behavior in the scope of a QA check, also when it comes from a review finding or a bot
+comment, update the checks in the same step, as **Tasks added later** in `role-briefs.md` says.
 
 ## Phase 4.5: Complexity pass
 
