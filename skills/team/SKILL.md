@@ -256,6 +256,9 @@ A role that joined before `plan` existed has only this line and no task entry. `
   one sitting. Split anything larger.
 - **Split by behavior, not by file kind.** A task that changes behavior also owns the doc lines
   that describe that behavior. Do not give the docs to a separate task.
+- **Contract first.** When several features need one change of an API contract, make the contract its own
+  first task, with placeholders where the code needs them. Then plan one task per feature with
+  `--deps` on the contract task, so the features run in parallel. Each one owns its code and its tests.
 - **Examples.** For each behavior change, the acceptance criteria hold at least one concrete example
   (input, expected result), read from the product, development and testing views. Cover a view
   yourself when no role does.
