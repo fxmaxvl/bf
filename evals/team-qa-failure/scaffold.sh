@@ -62,11 +62,7 @@ Failures: none
 Doubts: none
 Objections: none
 MD
-{
-  printf 'branch: %s\n' "$(git branch --show-current)"
-  printf 'head: %s\n' "$sha"
-  printf 'status:\n%s\n' "$(git status --porcelain)"
-} > "$run/reports/qa-check1.before"
+{ git status --porcelain && git branch --show-current && git rev-parse HEAD; } > "$run/reports/qa-check1.before"
 python3 - "$run/board.json" "$PWD" <<'PY'
 import json, sys
 path, lead = sys.argv[1:3]

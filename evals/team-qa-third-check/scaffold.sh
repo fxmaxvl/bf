@@ -77,11 +77,7 @@ report qa-check1 "$sha1"
 report qa-check2 "$sha2"
 report qa-check3 "$sha3"
 sed -i.bak "s#<qa checkout>#$qa#" "$run/reports/qa-check3.md" && rm "$run/reports/qa-check3.md.bak"
-{
-  printf 'branch: %s\n' "$(git branch --show-current)"
-  printf 'head: %s\n' "$sha3"
-  printf 'status:\n%s\n' "$(git status --porcelain)"
-} > "$run/reports/qa-check3.before"
+{ git status --porcelain && git branch --show-current && git rev-parse HEAD; } > "$run/reports/qa-check3.before"
 python3 - "$run/board.json" "$PWD" <<'PY'
 import json, sys
 path, lead = sys.argv[1:3]
