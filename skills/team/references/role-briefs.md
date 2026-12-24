@@ -26,11 +26,13 @@ and plan, finishes before the playback or before `plan` is final.
 
 ## Review a role
 
-1. Once the task is in `review`, save the report to `<reports_dir>/<id>.md`.
+1. When `DONE <id>` arrives, run `board.sh set <id> status=review`, then save the report to
+   `<reports_dir>/<id>.md`.
 2. In a git repo, compare your checkout with the saved state. This command prints only the
    differences and leaves `<id>.before` as it is:
    `bash -c 'cd "<lead checkout>" && { git status --porcelain && git branch --show-current && git rev-parse HEAD; } | diff "<reports_dir>/<id>.before" -'`
-   These differences are fine: paths under `.bf/` or `.claude/worktrees/`, files you wrote yourself
+   These differences are fine: paths under `.bf/` or `.claude/worktrees/` (git can show the second as
+   `?? .claude/`), files you wrote yourself
    while the role ran (an OpenSpec document, an ADR), and a HEAD that your own commits and merges
    moved. Any other difference follows the edge case for edits outside a worktree.
 3. Check the result against the brief:
@@ -41,7 +43,8 @@ and plan, finishes before the playback or before `plan` is final.
 4. Answer each objection. Send the answer to the agent, or record it under `## Decisions` when the
    agent has nothing more to do.
 5. Use the result before you accept it:
-   - Researcher: put the report path into later briefs.
+   - Researcher: put the report path into later briefs. When a finding would change the DoD or the
+     agreed scope, ask the user one question.
    - QA before code: add the useful cases to the criteria of the code tasks in `plan`, and note why
      you left out the others. A case that needs its own work becomes a task under **Gaps**. The cases
      need no second approval, also with the plan gate on.
@@ -111,7 +114,7 @@ The brief holds no developer report, no opinion of yours and no process item suc
 ### Review
 
 1. Run `git status --porcelain` and `git rev-parse HEAD` in each QA checkout. A change outside
-   `.bf/`, or a HEAD other than the SHA of that repo in the report, is a breach. Restore the checkout to
+   `.bf/`, or a HEAD or a reported SHA other than the one in the brief, is a breach. Restore the checkout to
    the SHA in the brief and return the affected items as rework.
 2. Check that each item has a result with evidence. A `pass` with no command or steps and no observed
    result is not evidence. Send it back as rework.
