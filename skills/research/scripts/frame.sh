@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # frame.sh — Judge what a standalone /bf:research prompt already answers, so
-# Phase 0 asks only what is missing and Phase 3 knows its channels.
+# Phase 0 asks only what is missing and Phase 2 knows its channels.
 # Usage: bash frame.sh < <file holding the user's research prompt>
 #        BF_PROMPT
 # The prompt arrives on stdin, never as an argument -- see autopilot/scripts/route.sh.
 # Outputs one JSON object. Without TypeSafe (off, no key, unreachable):
 #   {"boosted":false}
-# and the skill runs Phase 0 and Phase 3 exactly as written. With it:
+# and the skill runs Phase 0 and Phase 2 exactly as written. With it:
 #   {"boosted":true,
 #    "usecase_evident":true, "issue_evident":false,
 #    "lens":"comparison", "lens_confidence":0.91, "lens_confident":true,
