@@ -196,13 +196,15 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.environ['TEAM_SCRIPTS'])
 from team_git import default_branch, github_remote
 
-MODES = ('micro', 'quick', 'bug-fix', 'research', 'product', 'qa', 'poc')
+# Role modes write no code and get no branch. Each maps to the prefix of its agent name.
+ROLE_PREFIXES = {'research': 'research-', 'product': 'product-', 'qa': 'qa-'}
+MODES = ('micro', 'quick', 'bug-fix', *ROLE_PREFIXES, 'poc')
 KINDS = ('feature', 'poc')
 STATUSES = ('todo', 'in_progress', 'review', 'rework', 'done', 'dropped')
 ACTIVE_STATUSES = ('in_progress', 'review', 'rework')
 FINISHED_STATUSES = ('done', 'dropped')
 SETTABLE = ('status', 'assignee', 'model', 'title', 'deps', 'worktree', 'branch')
-OTHER_REPO_MODES = ('micro', 'research', 'product', 'qa')
+OTHER_REPO_MODES = ('micro', *ROLE_PREFIXES)
 # Subject of the rescue commit that recover makes. It is the only mark of that commit: merge refuses a task
 # branch that still holds one, and recover writes the subject as this prefix, a space and the task id.
 RESCUE_SUBJECT = 'WIP: unsaved work saved by board.sh recover, task'
@@ -336,7 +338,7 @@ def log_event(p, cmd, tid=None, changes=None, result=None):
 
 def agent_name(slug, tid, mode):
     """Name of the agent that runs a task, at most 64 characters. The slug gives way so the id stays whole."""
-    prefix = {'research': 'research-', 'product': 'product-', 'qa': 'qa-'}.get(mode, 'dev-')
+    prefix = ROLE_PREFIXES.get(mode, 'dev-')
     room = 64 - len(prefix) - len(tid) - 1
     cut = slug[:room].rstrip('-') if room > 0 else ''
     return prefix + (cut + '-' if cut else '') + tid
@@ -598,7 +600,7 @@ def cmd_branch(args):
     p, board = load()
     no_git_for_poc(board)
     t = task(board, args[0])
-    if t['mode'] in ('research', 'product', 'qa', 'poc'):
+    if t['mode'] == 'poc' or t['mode'] in ROLE_PREFIXES:
         fail('mode_has_no_branch', t['mode'])
     if t.get('repo'):
         fail('other_repo_task', 'micro makes the checkout with target-worktree.sh; record it with set branch= worktree=')
