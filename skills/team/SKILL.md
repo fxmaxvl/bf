@@ -332,6 +332,12 @@ Before the lead messages a quiet developer, it reads `board.sh status` and names
 question. This is a hint only. The `build-state.json` file can lag the real phase, so liveness stays the report or the
 answer.
 
+**First status check.** When the first timer of a batch ends, check that each developer started its skill,
+also one that is not silent. For `micro` and `quick`, `board.sh status` shows a `phase`. For
+`bug-fix`, a `-bug-fix-session-log.md` file is in `<live_worktree>/.bf/sessions/`. For an other-repo task,
+`build-state.json` is in the session repo's `.bf/sessions/`. When the record is missing, send the
+developer one message: run the skill's Init now, before any further edit. A `poc` task has no such record.
+
 **After a restart.** A session restart stops every agent and every timer, but the board still shows the
 tasks as `in_progress`. Do this check before you wait for anything when the session was restarted or
 resumed, or when an agent or a timer that you started is no longer there:

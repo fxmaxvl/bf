@@ -102,6 +102,11 @@ Read `<plugin root>/skills/<skill>/SKILL.md` and follow it in full, with this as
 <"--team " for micro and quick only, then the task goal and acceptance criteria, restated as the skill's idea or symptoms>
 ```
 
+**Run the skill's Init before you edit any file.** It leaves the record that the lead looks for at the
+first status check: `.bf/sessions/build-state.json` for micro and quick, and the
+`-bug-fix-session-log.md` file in `.bf/sessions/` for bug-fix. When you already edited something, say so
+to the lead, then start the skill from its Init.
+
 `--team` makes micro and quick run the consistency gate and skip the complexity gate, because the
 lead runs complexity once per repo after every task there merges. The skill records this in its
 session log under `## Decisions`: a `Team mode:` line under `--team`, and a `Rework mode:` line under
