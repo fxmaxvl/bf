@@ -86,8 +86,8 @@ Print banner (plain text):
    without them. Developer worktrees start from the last commit, so they never see uncommitted work.
    When the user continues without them, those files are the user's. Phase 5 pushes with `--push-only`,
    which never stages or commits them.
-7. When `resumed` is true, read `brief`, `plan` and `board.sh status`. When the board has a role task,
-   read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/role-briefs.md` too. A `plan` with no `## Roles`
+7. When `resumed` is true, read `brief`, `plan` and `board.sh status`. When the board has a role task, or
+   `brief` or `plan` has a `- Role:` line, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/role-briefs.md` too. A `plan` with no `## Roles`
    section means developers only. Resume at the first row that matches:
 
    | # | State | Resume at |
@@ -189,10 +189,8 @@ developers only.
 QA uses `opus` for a hard risk such as concurrency or data loss. A **QA check** is a `qa` task whose
 id contains `qa-check`. When a role joins, print `<role> joins: <gap>` and ask nothing. The same rule
 adds a role later in the run. When the first role joins, read
-`${CLAUDE_PLUGIN_ROOT}/skills/team/references/role-briefs.md`. It has the briefs and your steps.
-Register a role that joins before `plan` exists with `board.sh add`, dispatch it as in Phase 4, and
-write its `Role:` line (Phase 3) under `## Decisions` in `brief`. In this phase the interview goes on
-while the agent works, and the role task finishes before the playback.
+`${CLAUDE_PLUGIN_ROOT}/skills/team/references/role-briefs.md`. It has the briefs and your steps, and
+**Dispatch a role** there is the first one.
 
 ## Phase 2: Playback and definition of done
 
@@ -227,9 +225,9 @@ framework from Phase 0 applies, its documents are the plan, and `plan` maps thei
 
 Before the task entries, `plan` has a `## Roles` section. It holds `Developers only: no named gap.` or
 one line per role. Copy the lines from `brief` unchanged:
-`- Role: <role> (<id>) · gap: <gap> · joins: <join point> · scope: <repo name or whole run> · feeds: <DoD items, task ids>`
-A researcher whose answer changes only the approach or the task split reports before `plan` is final.
-When a finding would change the DoD or the agreed scope, ask the user one question.
+`- Role: <role> (<id>) · gap: <gap> · joins: <before the playback | between approval and plan | before code | during the build | after merge> · scope: <repo name or whole run> · feeds: <DoD items, task ids>`
+A role that joined before `plan` existed has only this line and no task entry. `qa-cases` and
+`qa-check1` get both.
 
 - **Small tasks.** One task is one reviewable change, one commit-sized idea, that you can review in
   one sitting. Split anything larger.
@@ -264,11 +262,7 @@ developer count in a few lines, then register the tasks with no question. When t
 `brief` is on, ask one question first: approve the plan, or change it. Register each task: `board.sh add <id> --title "<title>" --mode <mode> --model <model> [--deps a,b] [--repo <name>]`.
 A task outside the session repo follows the other-repo rules in `landscape.md`.
 
-When QA before code joined, register `qa-cases` first, and give it as a `--deps` entry to the code tasks
-whose behavior it covers. When QA after merge joined, register `qa-check1` with `--deps` on the code
-tasks in its scope, and name the scope in its title. One check covers the whole run, or one per repo
-with `--repo` when repos hold separate deliverables. No task depends on a QA check. A task id has at
-most 31 characters, so shorten a long repo name and keep `qa-check<n>` whole.
+When QA joined, register its tasks as **Register** under **QA check** in `role-briefs.md` says.
 
 ## Phase 4: Run the team
 
@@ -295,7 +289,7 @@ waiting QA checks, and nothing is running, run Phase 4.5 for each repo with no `
 3. Spawn one agent per task, all of a batch in one message: name the `agent` value that
    `board.sh add` printed for the task, the task's model, and the filled brief as the prompt. Add
    `isolation: "worktree"` for a code task. The harness gives the developer its own worktree, and the
-   agents its skill spawns inherit it. A role gets no isolation, because it starts in your checkout.
+   agents its skill spawns inherit it.
    Spawns are asynchronous. An agent reports by `SendMessage` or by its hand-back when it ends its
    turn, and both are normal.
 4. `board.sh set <id> status=in_progress assignee=<agent name>`.
@@ -314,9 +308,6 @@ For a hard call, run `/bf:decide`, or `/bf:consilium` for an architectural one. 
 when the answer would change the DoD or the agreed scope. Pause the tasks it affects, and ask one
 question. The other developers keep working. The question waits for the user's answer. Reply to the developer with the answer and the reason. When the answer matters to other
 tasks, add it under `## Decisions` in `brief` and to the briefs you have not sent yet.
-Before the playback no scope is approved, so a role's product question goes to the user as part of the
-interview. When a handoff is unclear, pass one question to the other agent and return the answer. When
-that agent has stopped, answer from its saved report.
 
 **Review.** `DONE <id>` arrives by `SendMessage` or as the agent's hand-back when it ends its turn,
 and both are normal. Isolated developers sometimes cannot load `SendMessage`. Either way, run
@@ -353,8 +344,7 @@ task follows **Review a role** in `role-briefs.md` in place of steps 1 to 3.
 
 Then give one verdict:
 - **Accept:** `board.sh merge <id>`. When `merged` is true, stop the agent with `TaskStop`. A role
-  task has nothing to merge: `board.sh set <id> status=done`, then stop the agent. A QA check first goes
-  through **From a report to developer tasks** in `role-briefs.md`. When `conflict`
+  task ends as **Review a role** in `role-briefs.md` says. When `conflict`
   is true, send the developer the conflicting files, tell it to rebase on `<feature_branch>` and run
   `/bf:micro --team`, and treat this as rework. When `blocked` is true, git refused the merge and
   `conflict` is false. This is not rework and does not raise the rework counter. The merge belongs to
@@ -373,8 +363,7 @@ Then give one verdict:
   each finding light or full. A finding is full when it changes a contract, data handling or an
   approval boundary. When every finding is light, name `/bf:micro --team --rework` as the command in
   the message. Otherwise name `/bf:micro --team`. A rework with only light findings is a light rework, which is
-  not a `light` task from Phase 3 (Plan). Your acceptance review stays the backstop. A message to a
-  role names no `/bf:micro` command.
+  not a `light` task from Phase 3 (Plan). Your acceptance review stays the backstop.
   Then `board.sh set <id> status=rework rework=+1`. After the third rework, stop sending it back.
   Re-plan instead: split the task, sharpen the criteria, or re-assign it on `opus`.
 
@@ -476,7 +465,7 @@ Open: <decisions or risks the user should know, or "none">
 ```
 
 When the user approved a change to a DoD item later, its line reads `changed at <step>: <new text>`.
-Print the `Roles:` line only when a role joined. Say there when you ran a QA check yourself.
+Print the `Roles:` line only when a role joined.
 
 ## Edge Cases & Errors
 
@@ -500,4 +489,4 @@ Print the `Roles:` line only when a role joined. Say there when you ran a QA che
 | `gh` fails or is not signed in when the retro files | Follow `retro.md` step 7. |
 | The user declines the retro issue, or the retro finds nothing new | Follow `retro.md` steps 5 and 6. |
 | User interrupts or the session ends | Everything durable is in `brief`, `plan`, `board.json` and the worktrees. Run `/bf:team` with no arguments to resume the current run. |
-| Developer edits outside its worktree, or a role changes the lead's checkout outside `.bf/` | Reject the task and send it back as rework. Show the user `git status` of the lead's checkout, and ask one question before you discard anything there. For a changed QA checkout, follow **Review** under **QA check** in `role-briefs.md`. |
+| Developer edits outside its worktree, or a role changes the lead's checkout outside `.bf/` | Reject the task and send it back as rework. Show the user `git status` of the lead's checkout, and ask one question before you discard anything there. |
