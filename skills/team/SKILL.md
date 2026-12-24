@@ -243,7 +243,7 @@ when `brief` has a `Size check:` line.
   the line to `team` and go on.
 
 Write `plan`: the approach in a few lines, then one entry per task. Each entry has the id, title,
-repo, mode, model, dependencies, acceptance criteria, files and the functions it changes, and whether it is `light`. When a
+repo, mode, model, dependencies, acceptance criteria, files and the functions it changes, and its gate budget. When a
 framework from Phase 0 applies, its documents are the plan, and `plan` maps their items to task ids.
 
 Before the task entries, `plan` has a `## Roles` section. It holds `Developers only: no named gap.` or
@@ -262,8 +262,10 @@ A role that joined before `plan` existed has only this line and no task entry. `
 - **Examples.** For each behavior change, the acceptance criteria hold at least one concrete example
   (input, expected result), read from the product, development and testing views. Cover a view
   yourself when no role does.
-- **Light tasks.** Mark a doc-only or tiny task `light` in `plan`. The brief tells the developer,
-  and the developer stops its review cycles early. Every phase still runs.
+- **Gate budget, per `micro` or `quick` task:** how many cycles each review gate of the skill may
+  run. One cycle is one scan plus its fix pass. Use 1 by default, because you review every task and the
+  whole diff is reviewed again later. Use 3, the skill's own cap, for tricky logic, concurrency, data
+  handling or a wide blast radius. The brief carries the number. Every phase still runs.
 - **Mode, per task:** the bf skill the developer runs in full, with all its phases, agents and gates.
   - `micro`: a focused local change.
   - `quick`: a change that needs research, a plan and new tests.
@@ -366,7 +368,8 @@ task follows **Review a role** in `role-briefs.md` in place of steps 1 to 3.
    `## Decisions` records this, and micro runs the consistency gate in its place. Under
    `--team --rework`, a `Rework mode:` line records one review cycle on the rework diff, and the log
    has no `Team mode:` line. When micro drops the rework path, a `Rework mode dropped` line follows
-   the `Rework mode:` line, and Phase 4 of micro then writes a `Team mode:` line. All of these are expected.
+   the `Rework mode:` line, and Phase 4 of micro then writes a `Team mode:` line. A gate that stopped at the task's gate budget is not a skipped phase.
+   Rule on what it left, which the report lists under Notes. All of these are expected.
 2. Check every requirement of the task, one by one, against the code and the tests, not against the
    report's claim. That covers the acceptance criteria, the goal, and the decisions and spec lines
    the brief passed on. Run the tests in the worktree when the report's evidence is thin. For a new
@@ -406,8 +409,7 @@ Then give one verdict:
 - **Rework:** send numbered findings, each with the file, the problem and the expected result. Label
   each finding light or full. A finding is full when it changes a contract, data handling or an
   approval boundary. When every finding is light, name `/bf:micro --team --rework` as the command in
-  the message. Otherwise name `/bf:micro --team`. A rework with only light findings is a light rework, which is
-  not a `light` task from Phase 3 (Plan). Your acceptance review stays the backstop.
+  the message. Otherwise name `/bf:micro --team`. Your acceptance review stays the backstop.
   Then `board.sh set <id> status=rework rework=+1`. After the third rework, stop sending it back.
   Re-plan instead: split the task, sharpen the criteria, or re-assign it on `opus`.
 

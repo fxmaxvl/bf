@@ -48,7 +48,7 @@ They cover one question at a time, the convention lookup, comments, script input
 **Context from the lead:** <only the decisions, constraints and spec lines this task needs, or a
 report path from an earlier research task>
 
-**Light task:** <yes or no. The lead sets it in the plan>
+**Gate budget:** <1 or 3 cycles per review gate, for micro and quick. The lead sets it in the plan>
 
 **Out of scope:** <what not to touch, including work other developers own>
 
@@ -121,7 +121,7 @@ your session log and sends a skipped phase back as rework. Answer these gates yo
 | The skill's cleanup step (deleting its session files) | Skip it. The lead reads your session log in review, and the merge removes the worktree. |
 | Fix the review or audit concerns | Yes, when every fix stays inside your scope. List them under Decisions. When a fix would leave your scope, ask the lead. |
 | bug-fix ends without a commit | Commit your changes on your branch, following `git` conventions. |
-| Light task: cycle 1 of the consistency gate or review ends | Stop cycling. List what is left under Notes. |
+| A review gate used its last cycle of the gate budget (one cycle is one scan plus its fix pass) | Do not scan again. Go on to the next phase, and list every concern of the last scan under Notes, with fixed or left. |
 
 Send every other question, approval or choice the skill puts to the user to the lead. That
 includes the plan approval gate: send the plan, and wait for approval or changes.
