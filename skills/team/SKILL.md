@@ -225,6 +225,23 @@ open it in Phase 5.
 
 ## Phase 3: Plan
 
+**Size check.** Do this before you write `plan`, in a `feature` run only. Draft the task split, then
+compare it with these three points:
+- The work is in one repo.
+- It fits one reviewable PR, about 600 changed lines or fewer.
+- It has no real parallel split: most tasks wait for another task, or the tasks that can run at the
+  same time are each under about 100 changed lines.
+
+When all three hold, a team costs more time than it saves. Say so with your numbers, recommend
+`/bf:quick`, and ask one question: switch to `/bf:quick`, or keep the team. When one does not hold, go
+on and ask nothing. Also ask nothing when the user already said to use a team whatever the size, or
+when `brief` has a `Size check:` line.
+- **Keep the team:** add `- Size check: team` under `## Decisions` in `brief` and go on.
+- **Switch:** add `- Size check: /bf:quick` there. Print the `/bf:quick` command with the goal and the
+  DoD, and say which branch is checked out. Then stop. There is no Retrospective and no Report,
+  because the team built nothing. When the user later resumes this run, they chose the team: change
+  the line to `team` and go on.
+
 Write `plan`: the approach in a few lines, then one entry per task. Each entry has the id, title,
 repo, mode, model, dependencies, acceptance criteria, files and the functions it changes, and whether it is `light`. When a
 framework from Phase 0 applies, its documents are the plan, and `plan` maps their items to task ids.
