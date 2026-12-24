@@ -437,7 +437,9 @@ Check every DoD item in order, with evidence. A failed item turns into new tasks
 
 1. `board.sh status`: every task is `done` or `dropped`, and each dropped task has a reason under `## Decisions`.
 2. Each target repo has a `Complexity pass: <repo> done` line under `## Decisions` (skip in a `poc` run).
-3. Run the test and lint commands from `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/detect-stack.sh"` on `<feature_branch>`.
+3. Run the test and lint commands from `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/detect-stack.sh"` on `<feature_branch>`,
+   in the lead's checkout (`root`), or in the repo's lead worktree for another repo. Never point them at a
+   developer's worktree, because `board.sh merge` removed it.
 4. Review the whole diff against `<default_branch>` yourself, checking it against the brainstorm and the DoD.
    List the files with `git diff --stat` first, then read the diff a few files at a time, so no part is cut.
 5. PR (when in the DoD): write the PR body with the Write tool to `.bf/tmp/team-pr-body.md`. It
