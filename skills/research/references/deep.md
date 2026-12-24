@@ -1,16 +1,16 @@
 # Deep mode
 
-Read this only for a `--deep` run. Phases 0 and 1 of `SKILL.md` ran already. D1-D5 replace Phases 2, 3 and 3b. D6 changes Phase 4.
+Read this only for a `--deep` run. The phases and rules in `SKILL.md` still apply. This file lists only what differs, under the same phase numbers.
 
 The lead (you) plans, compares, verifies and writes. Researchers gather. Do not research a sub-question yourself while its agent runs.
 
-## D1 — Plan
+## Phase 2 — Plan
 
 Split the Question into **4-6 sub-questions** that do not overlap. Use 2-3 when the topic is small, never pad.
 
-**A topic that lists things** (companies, tools, papers) needs the list before the details. Round 1 is discovery only: each sub-question asks "which ones exist" in a different place (launch directories, funding news, open-source repos, integration marketplaces, large companies). Give one agent the category's main directory, and tell it to go through the listing itself by category and date, not only through search results: search misses entries that a listing shows. In D3, pick the 4-8 entries that fit the Question best. Round 2 then profiles those, two or so per agent. Do not split round 1 by attribute (funding, pricing, users), because those agents would each have to guess the list.
+**A topic that lists things:** round 1 is discovery only. Each sub-question asks "which ones exist" in a different place (launch directories, funding news, open-source repos, integration marketplaces, large companies). Give one agent the category's main directory, and tell it to go through the listing itself by category and date, not only through search results: search misses entries that a listing shows. In Phase 4, pick the 4-8 entries that fit the Question best. Round 2 then profiles those, two or so per agent. Do not split round 1 by attribute (funding, pricing, users), because those agents would each have to guess the list.
 
-Mark each sub-question `web`, `github` or `local`. Mark at most two as **key**: a different answer there would change the recommendation.
+Mark each sub-question `web`, `github` or `local`. Mark at most two as **key**.
 
 Create the data folder: `$ARTIFACTS_DIR/<slug>-data/`. Pick `<slug>` now, with the collision rule from **Edge Cases & Errors**, and use the same slug for the report.
 
@@ -24,7 +24,7 @@ Size: <N> agents now, then at most 2 more rounds of at most 4 agents.
 Report: <absolute report path>
 ```
 
-## D2 — Research, round 1
+## Phase 3 — Gather, round 1
 
 Spawn one `general-purpose` agent per sub-question, all in one message, with `model: sonnet`. Name each `research-<n>-<short-topic>`. Follow **Parallel Fan-Out** in `plugin-main.md` in full: wait for all, no peer messages, the silent-agent timer, and stop each agent once you have read its result.
 
@@ -61,52 +61,26 @@ Apply the rules in <resolved path of prose.md> to all prose you return.
 
 A `local` agent gets the project root, and reads the code instead of searching the web.
 
-## D3 — Compare
+## Phase 4 — Compare and Repeat
 
-Read every findings file of the round. Build one work list:
+Read every findings file of the round, and build the Phase 4 list from all of them. Each `not_found` item is a gap. Add **new names**: entries that turned up late and fit the criteria, but that no agent covered.
 
-- **Gaps:** each `not_found` item, and each part of the Question that no finding covers. Sort them with the table in **Phase 3b** of `SKILL.md`. Only *searchable* and *failed source* items go on the list.
-- **Conflicts:** two sources that disagree on a fact. Note the dates, because the newer one is often right and the older one stale.
-- **Thin key claims:** a claim the TL;DR or the Recommendation will rest on, with one independent source.
-- **New names:** an entry that turned up late and fits the criteria, but that no agent covered.
+Print one line above the list: `Round <r>: <N> findings, <gaps> gaps, <conflicts> conflicts, <thin> thin claims.`
 
-Print one line: `Round <r>: <N> findings, <gaps> gaps, <conflicts> conflicts, <thin> thin claims.`
-
-## D4 — Repeat
-
-When the list has items, spawn a new round for that list only, with the D2 prompt. At most 4 agents: group related items. Then go back to D3.
-
-Stop at the first of these:
-- the list is empty
+When the list has items to research, spawn a new round for those only, with the Phase 3 prompt. At most 4 agents: group related items. Then compare again. Stop at the first of these:
+- nothing is left to research
 - the last round added no new evidence
 - two extra rounds ran
 
-## D5 — Verify
+## Phase 5 — Verify
 
-A **key claim** is one that the TL;DR or the Recommendation depends on. Each one needs **two independent sources**.
+Two agents that cite the same page are one source.
 
-- Pages that repeat one press release or one dataset are one source. So are two agents that cite the same page.
-- Check that each source is about the same entity. Two companies can share a name, and an aggregator page can mix their facts. When the business, founders or domain on the page do not match, drop the source.
-- An official primary source is enough alone for a fact about itself, such as its price, version or release date. It is not enough for a claim about its quality or its rank.
+You did not read the pages yourself, so open the source of every key claim again. Read it, or have a fetch agent return verbatim quotes only, and judge the quotes yourself.
 
-Open the source of every key claim again and check that it says what the finding says. Read it yourself, or have a fetch agent return verbatim quotes only, and judge the quotes yourself. A key claim that still has one source stays in the report, marked `(weak: one source)`. A claim whose source does not support it is dropped or moved to Open Questions.
+## Phase 6 — Report
 
-## D6 — Report
-
-Write Phase 4's report with these changes:
-
-- The 2-4 option limit does not apply. Put a wide list in one comparison table, then give the full Option block only to the ones worth a closer look.
-- With `--format`, the user's sections replace Options and Recommendation. The header, TL;DR, Open Questions, Coverage and Citations always stay.
-- Add this section before Citations:
-
-```markdown
-## Coverage
-- Rounds: <n>. Agents: <n>, <failed> failed.
-- Weak key claims: <list or "none">
-- Not covered: <what was left out and why, or "nothing">
-```
-
-`tag-citations.sh` runs as in Phase 4, on the citations that reach the report.
+The 2-4 option limit does not apply. Put a wide list in one comparison table, then give the full Option block only to the entries worth a closer look.
 
 ## Errors
 

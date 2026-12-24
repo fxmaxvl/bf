@@ -1,4 +1,4 @@
 ---
 type: regex
 ---
-## Gap Check
+## Compare
