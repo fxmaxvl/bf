@@ -72,8 +72,10 @@ Never call `board.sh recover` for a role. Stop the old agent when it may be aliv
 **Dispatch a role** again from step 3, with a new `assignee`, and add the saved report and the open
 findings to the brief when they exist. QA starts all items again, on the current tip. A task in
 `review` with a saved report needs no agent until a `WHY` or a rework. A task in `review` with no saved
-report is re-spawned, because there is no diff to review. A `Role:` line in `brief` with no task on the
-board means the run stopped before step 2 of **Dispatch a role**. Go on from there.
+report is re-spawned, because there is no diff to review.
+
+A `Role:` line in `brief`, or in `plan` once its task entries are registered, can have no task on the
+board. The run then stopped before step 2 of **Dispatch a role**, so go on from there.
 
 When a role is silent, apply the watch in `plugin-main.md` and re-spawn once. After a second silence,
 cover the gap yourself: ask the product questions, do the research, write the edge cases, or run the
