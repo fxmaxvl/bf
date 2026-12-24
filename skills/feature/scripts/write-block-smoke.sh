@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Smoke test for write-block.sh: usage errors, create, append, in-place replace, header prefix,
 # rejected body, emptying a block, and concurrent writers. The race window is too narrow to hit at normal speed, so
-# the lock is proven on slowed copies of the script: intact with the lock, corrupted without it.
+# the lock is proven on copies of the script that pause between the read and the write: intact with the lock,
+# corrupted without it.
 #
 # Usage: write-block-smoke.sh
 # Output: one PASS/FAIL line per case; exit 0 when every case passes, 1 otherwise.
@@ -62,23 +63,43 @@ eq "an emptied block reads as empty" "$(bash "$read_block" "$e" --block "## Comp
 eq "an emptied block keeps its neighbours" "$(bash "$read_block" "$e" --block "## QA")" "$(printf '\nqa\n')"
 eq "an emptied block reads as NOT_FOUND to the gate check" "$(bash "$dir/check-report-status.sh" "$e" --block "## Complexity Report")" "NOT_FOUND"
 
-sed "s/^    lines = f.read().splitlines(keepends=True)$/&\\
-    __import__('time').sleep(0.1)/" "$script" > "$tmp/slow.sh"
-sed 's/^    fcntl.flock(f, fcntl.LOCK_EX)$/    pass/' "$tmp/slow.sh" > "$tmp/slow-nolock.sh"
-eq "slowed copies built" "$(grep -c 'sleep(0.1)' "$tmp/slow.sh") $(grep -c 'LOCK_EX' "$tmp/slow-nolock.sh")" "1 0"
+# paused.sh marks try.<header> before the lock and read.<header> after the read, then waits for the file go.
+python3 - "$script" "$tmp/paused.sh" "$tmp/paused-nolock.sh" <<'EOF'
+import sys
+src, paused, nolock = sys.argv[1:]
+text = open(src).read()
+lock = "    fcntl.flock(f, fcntl.LOCK_EX)\n"
+read = "    lines = f.read().splitlines(keepends=True)\n"
+if text.count(lock) != 1 or text.count(read) != 1:
+    sys.exit("ABORT: write-block.sh changed, update the paused copies")
+mark = "    open(f'{path}.%s.{header[3:]}', 'w').close()\n"
+wait = "    import os, time\n    while not os.path.exists(path + '.go'): time.sleep(0.02)\n"
+text = text.replace(read, read + mark % "read" + wait).replace(lock, mark % "try" + lock)
+open(paused, "w").write(text)
+open(nolock, "w").write(text.replace(lock, ""))
+EOF
 
-# The lockless case is probabilistic: it needs two of the 24 slowed writes to overlap, which a
-# 0.1s read-to-write window makes near-certain but not guaranteed on a heavily loaded machine.
-slow_race() {
+# await <file>: waits up to 60s, so a loaded machine is slow here but does not fail.
+await() { local i; for i in $(seq 1200); do [ -e "$1" ] && return 0; sleep 0.05; done; echo "TIMEOUT $1" >&2; return 1; }
+
+# race <script> <file> <mark>: writer A stops after its read. Writer B then starts and reaches <mark>.B. Both finish
+# after that. Prints whether B read the file while A was between its read and its write, then the headers.
+race() {
+    local b_read=no
     printf '## QA\n\nqa\n' > "$2"
-    for name in A B C; do
-        ( for i in $(seq 1 8); do printf 'run %s\n' "$i" | bash "$1" "$2" --block "## $name"; done ) &
-    done
+    printf 'a\n' | bash "$1" "$2" --block "## A" &
+    await "$2.read.A" || true
+    printf 'b\n' | bash "$1" "$2" --block "## B" &
+    await "$2.$3.B" || true
+    sleep 0.3
+    [ -e "$2.read.B" ] && b_read=yes
+    touch "$2.go"
     wait
-    grep '^## ' "$2" | sort | tr '\n' '|'
+    echo "$b_read $(grep '^## ' "$2" | sort | tr '\n' '|')"
 }
-eq "slowed writers with the lock stay intact" "$(slow_race "$tmp/slow.sh" "$tmp/slow.md")" "## A|## B|## C|## QA|"
-lockless=$(slow_race "$tmp/slow-nolock.sh" "$tmp/slow-nolock.md")
-eq "slowed writers without the lock corrupt the file" "$([ "$lockless" != "## A|## B|## C|## QA|" ] && echo corrupted)" corrupted
+eq "with the lock, the second writer waits and both blocks stay" "$(race "$tmp/paused.sh" "$tmp/lock.md" try)" "no ## A|## B|## QA|"
+lockless=$(race "$tmp/paused-nolock.sh" "$tmp/nolock.md" read)
+eq "without the lock, both writers read the same file" "${lockless%% *}" yes
+eq "without the lock, the file is corrupted" "$([ "${lockless#* }" != "## A|## B|## QA|" ] && echo corrupted)" corrupted
 
 [ "$fails" -eq 0 ]
