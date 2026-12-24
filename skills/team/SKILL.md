@@ -245,7 +245,8 @@ when `brief` has a `Size check:` line.
   DoD, and say which branch is checked out. Then stop. There is no Retrospective and no Report,
   because the team built nothing. When the user later resumes this run, they chose the team: change
   the line to `team`. The `/bf:quick` run may have built part of the work, so take stock of the branch as in
-  **Continuing earlier work** (Phase 1), and plan only the gap.
+  **Continuing earlier work** (Phase 1), and plan only the gap. When no gap
+  is left, write that in `plan`, register no task, and run Phase 4.5 and then Phase 5.
 
 Write `plan`: the approach in a few lines, then one entry per task. Each entry has the id, title,
 repo, mode, model, dependencies, acceptance criteria, files and the functions it changes, and the gate budget of a `micro` or `quick` task. When a
@@ -347,8 +348,8 @@ repeated prompts, show these allow rules for their settings. Never add them your
 also one that is not silent. For `micro` and `quick`, `board.sh status` shows a `phase`. For
 `bug-fix`, a `-bug-fix-session-log.md` file is in `<live_worktree>/.bf/sessions/`. For an other-repo task,
 `build-state.json` is in the session repo's `.bf/sessions/`. When the record is missing, send the
-developer one message: run the skill's Init now, before any further edit. When `live_worktree` is empty,
-it has not checked out its task branch, so ask for that first. For a silent developer, this message is
+developer one message: run the skill's Init now, before any further edit. When `live_worktree` of a code task in the
+session repo is empty, it has not checked out its task branch, so ask for that first. For a silent developer, this message is
 also the status question of the watch. A `poc` task has no such record.
 
 **After a restart.** A session restart stops every agent and every timer, but the board still shows the
