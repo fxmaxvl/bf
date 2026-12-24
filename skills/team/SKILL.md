@@ -310,6 +310,16 @@ Before the lead messages a quiet developer, it reads `board.sh status` and names
 question. This is a hint only. The `build-state.json` file can lag the real phase, so liveness stays the report or the
 answer.
 
+**After a restart.** A session restart stops every agent and every timer, but the board still shows the
+tasks as `in_progress`. Do this check before you wait for anything when the session was restarted or
+resumed, or when an agent or a timer that you started is no longer there:
+1. Send the `assignee` of each `in_progress` and `rework` task one message that asks for one line of
+   status. Then start one `sleep 300`.
+2. An agent that answers or reports is alive. Leave it, and start the silent-agent watch for it again.
+3. When the send fails, or the timer ends with no answer, the agent is dead. Follow **Re-spawn**. It saves the
+   uncommitted work in the old worktree. This does not use the one re-spawn of a silent agent.
+A `review` task needs no live agent until you have a `WHY` or a rework for it.
+
 **Questions.** The brief pre-answers the routine gates (branch, finalize as `commit only`). Every
 other gate of the developer's skill comes to you as a `QUESTION`, including its plan approval. For a
 plan, check it against the task's criteria and the scope before you approve it, because a wrong plan
@@ -492,6 +502,7 @@ Print the `Roles:` line only when a role joined.
 | `board.sh init` returns `detached_head` | Ask the user to check out a branch, then run init again. |
 | Spawn fails with "no space for new pane" | Not an agent failure: lower the parallel cap and spawn the rest in smaller batches. |
 | Developer goes silent | Use the silent-agent watch from `plugin-main.md`. Note the time (`date`) when you start each timer. When much more time passed than the timer's length, the machine slept and the agent slept too: start the timer again, and do not count it as silent. Re-spawn once as in **Re-spawn** (stop the old agent, `board.sh recover <id>`, then spawn with the same brief), or re-plan the task. For a silent role, follow **Re-spawn a role** in `role-briefs.md`. |
+| The session restarts and the conversation goes on | The agents and timers are gone. Do the check in **After a restart** (Phase 4) before you wait for a report. |
 | Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
 | `board.sh prune-harness` lists worktrees under `.claude/worktrees/` from earlier runs or sessions | Show the removable list with each entry's ignored paths and ask which to remove. Write the approved paths, one per line, with the Write tool to `.bf/tmp/prune-approved.txt` and run `board.sh prune-harness --apply < <that file>`. An entry with `missing: true` has no directory left. `--apply` drops its registration and deletes its branch with `branch -d`. Leave every entry in `kept` alone. Its reason says why: `not_harness` (an approved path that is not a harness worktree this command may touch: gone from git's list, the main checkout, or the worktree it runs in), `recent` (newer than the age limit), `dirty` (changes outside `.bf/`), `unique_commits` (no other branch holds its HEAD), `on_board` (the board records it), `remove_failed` (git could not remove it) or `not_approved` (removable, but not on your list). A `remove_failed` entry needs a look before anything else is removed. |
 | `board.sh merge` reports `blocked` | Not a conflict and not rework. Follow the `blocked` step under **Accept**. |
