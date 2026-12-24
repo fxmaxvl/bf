@@ -49,6 +49,10 @@ add `qa-check1` with `--deps` on the `poc` tasks in its scope.
   `BRIEF.md`, so parallel developers never edit it at the same time. Add each accepted entry when you
   accept the task.
 - **Review:** read every file of the subfolder to its last line, and the developer's smoke output, not a git diff.
+  For each fake of a real service or data source, list what the fake assumes about the real one: fields
+  it echoes, formats, errors, order, limits. Check each item against the real source, its docs or a real
+  reply, because a smoke run against the fake cannot prove it. A wrong assumption is a rework finding.
+  Write one that you cannot check to `BRIEF.md` as a shortcut, and name it in the final summary.
 - **Accept:** for a `poc` task, `board.sh set <id> status=done`, then stop the agent. Nothing is merged.
 - **QA check:** it waits until your smoke run (Phase 5, step 1) passes on the current files. When
   `board.sh ready` returns nothing except waiting QA checks and nothing is running, do the smoke run.
