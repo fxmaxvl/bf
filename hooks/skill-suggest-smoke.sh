@@ -480,7 +480,9 @@ cases_real_skills() {
   local f prefix cat bad r q n
   ctx; c_skills=$hooks/../skills
   cat=$(unit 'suggest_catalog')
-  eq "the real catalog has 30 candidates" "$(printf '%s\n' "$cat" | jq -s 'length')" 30
+  # Counted from the directory, so a new skill does not break this case. The next case names the 9 opt-outs.
+  n=$(ls "$c_skills"/*/SKILL.md | wc -l)
+  eq "the real catalog has every skill except the 9 opt-outs" "$(printf '%s\n' "$cat" | jq -s 'length')" "$((n - 9))"
   eq "the real catalog has none of the 9 opt-out skills" "$(printf '%s\n' "$cat" | jq -rs '[.[].name | select(. == "self-audit" or . == "self-heal" or . == "write-skill" or . == "onboard-skill" or . == "typesafe" or . == "setup" or . == "kit" or . == "cross-agent" or . == "autopilot")] | length')" 0
   eq "the real catalog gives at least 12 skills with 2 or more trigger phrases" "$(printf '%s\n' "$cat" | jq -s '[.[] | select(.phrases | length >= 2)] | length >= 12')" true
 
