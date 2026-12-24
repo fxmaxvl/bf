@@ -171,7 +171,9 @@ accepts your result. You own one task. This brief is everything you know about t
 does not settle something, ask the lead. Do not guess.
 
 Your first action: load `SendMessage` with ToolSearch (query `select:SendMessage`). It is how you
-reach the lead. A report in your last message is also valid.
+reach the lead. A report in your last message is also valid. When a send to `team-lead` fails as
+not reachable, send the same message to `main`. When that fails too, end your turn with the message as your last
+text.
 
 Read `<plugin root>/conventions/plugin-main.md` first. Its rules bind you as they bind any bf skill.
 Apply the rules in `<prose path>` to all prose you return.

@@ -258,8 +258,12 @@ A role that joined before `plan` existed has only this line and no task entry. `
 - **Coverage.** Every DoD item maps to tasks or to a lead step in Phase 5. Write the mapping at the
   end of `plan`.
 
-The plan belongs to the lead. After `plan` is written, print the `## Roles` lines, the task list, the
-order and the developer count in a few lines, then register the tasks with no question. When the plan-gate line in
+The plan belongs to the lead. After `plan` is written, and before any `board.sh add`, send the user a
+message with these lines. "The plan is written" does not replace them:
+`Roles: <each role and its gap, or "Developers only: no named gap.">`
+`Tasks: <id, title and mode of each task, in order, with what each waits for>`
+`Developers at a time: <n>`
+Then register the tasks with no question. When the plan-gate line in
 `brief` is on, ask one question first: approve the plan, or change it. Register each task: `board.sh add <id> --title "<title>" --mode <mode> --model <model> [--deps a,b] [--repo <name>]`.
 A task outside the session repo follows the other-repo rules in `landscape.md`.
 
@@ -477,7 +481,7 @@ Print the `Roles:` line only when a role joined.
 | The user stops to switch the model | Stop before init. The same command, or `/bf:team` with no arguments for a resumed run, starts again after `/model`. |
 | `board.sh init` returns `detached_head` | Ask the user to check out a branch, then run init again. |
 | Spawn fails with "no space for new pane" | Not an agent failure: lower the parallel cap and spawn the rest in smaller batches. |
-| Developer goes silent | Use the silent-agent watch from `plugin-main.md`. Re-spawn once as in **Re-spawn** (stop the old agent, `board.sh recover <id>`, then spawn with the same brief), or re-plan the task. For a silent role, follow **Re-spawn a role** in `role-briefs.md`. |
+| Developer goes silent | Use the silent-agent watch from `plugin-main.md`. Note the time (`date`) when you start each timer. When much more time passed than the timer's length, the machine slept and the agent slept too: start the timer again, and do not count it as silent. Re-spawn once as in **Re-spawn** (stop the old agent, `board.sh recover <id>`, then spawn with the same brief), or re-plan the task. For a silent role, follow **Re-spawn a role** in `role-briefs.md`. |
 | Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
 | `board.sh prune-harness` lists worktrees under `.claude/worktrees/` from earlier runs or sessions | Show the removable list with each entry's ignored paths and ask which to remove. Write the approved paths, one per line, with the Write tool to `.bf/tmp/prune-approved.txt` and run `board.sh prune-harness --apply < <that file>`. An entry with `missing: true` has no directory left. `--apply` drops its registration and deletes its branch with `branch -d`. Leave every entry in `kept` alone. Its reason says why: `not_harness` (an approved path that is not a harness worktree this command may touch: gone from git's list, the main checkout, or the worktree it runs in), `recent` (newer than the age limit), `dirty` (changes outside `.bf/`), `unique_commits` (no other branch holds its HEAD), `on_board` (the board records it), `remove_failed` (git could not remove it) or `not_approved` (removable, but not on your list). A `remove_failed` entry needs a look before anything else is removed. |
 | `board.sh merge` reports `blocked` | Not a conflict and not rework. Follow the `blocked` step under **Accept**. |
