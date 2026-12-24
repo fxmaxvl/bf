@@ -3,7 +3,7 @@ name: research
 description: "Use when the user says 'research X', 'prior art', 'how do other projects solve…', 'compare libraries…', 'find examples of…', 'deep research on X', or describes a topic/issue and asks for a research report. Decision-oriented researcher — clarifies usecase → issue → focus, gathers cited evidence, closes the gaps it finds, verifies key claims, and produces an Options + Recommendation report. With --deep it covers a broad topic with parallel researchers and more rounds."
 model: opus
 disable-model-invocation: false
-argument-hint: "[--deep] [--format \"<sections>\"] [--continue <report>] <topic, question, or labeled payload>"
+argument-hint: "[--deep] [--with codex] [--format \"<sections>\"] [--continue <report>] <topic, question, or labeled payload>"
 allowed-tools: Read, Write, Edit, Grep, Glob, WebSearch, WebFetch, Bash(git *), Bash(gh *), Bash(bash *), Bash(mkdir *), Bash(date *), Task
 ---
 
@@ -31,6 +31,7 @@ Standalone flags come before the topic. Take them out of the text before Phase 0
 | Flag | Effect |
 |---|---|
 | `--deep` | After Phase 1, read `${CLAUDE_PLUGIN_ROOT}/skills/research/references/deep.md`. It gives Phases 2-6 a bigger budget and parallel researchers. A request for "deep research" in plain words means the same. Otherwise do not turn it on yourself. When the topic is clearly too broad for one pass, name `--deep` in one line and run the default mode. |
+| `--with codex` | Implies `--deep`. Codex researches part of the web sub-questions, as a second opinion from other models. It sends those questions to OpenAI, so turn it on only when the user asks for Codex in this research. Read `${CLAUDE_PLUGIN_ROOT}/skills/research/references/codex.md` together with `deep.md`. |
 | `--format "<sections>"` | The report uses these sections instead of Options and Recommendation. The header, TL;DR, Open Questions, Coverage and Citations always stay. |
 | `--continue <report path>` | Follow up on a saved report. See **Continue a Report**. |
 
@@ -287,7 +288,7 @@ SESSION_LOG: <absolute path to session log>
 DEPTH: <default | deep>   (optional, default when absent)
 ```
 
-Skip Phase 0. Run Phases 1–6, with `deep.md` only when the payload has `DEPTH: deep`. After writing the report file, append a `## Research` block to the `SESSION_LOG` using the block-write pattern from `plugin-main.md`. The block contains the report path, TL;DR, and Recommendation (not the full report — that lives at the report path).
+Skip Phase 0. Run Phases 1–6, with `deep.md` only when the payload has `DEPTH: deep`. Never use Codex in embedded mode. After writing the report file, append a `## Research` block to the `SESSION_LOG` using the block-write pattern from `plugin-main.md`. The block contains the report path, TL;DR, and Recommendation (not the full report — that lives at the report path).
 
 Return to the caller a structured result:
 

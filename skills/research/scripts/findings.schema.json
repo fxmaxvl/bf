@@ -1,0 +1,35 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sub_question", "answer", "findings", "not_found"],
+  "properties": {
+    "sub_question": { "type": "string" },
+    "answer": { "type": "string" },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["claim", "source", "url_or_path", "locator", "quote_or_summary", "evidence_type", "published"],
+        "properties": {
+          "claim": { "type": "string" },
+          "source": { "type": "string" },
+          "url_or_path": { "type": "string" },
+          "locator": { "type": "string" },
+          "quote_or_summary": { "type": "string" },
+          "evidence_type": { "type": "string", "enum": ["direct", "inference", "doc"] },
+          "published": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "not_found": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["what", "tried"],
+        "properties": { "what": { "type": "string" }, "tried": { "type": "string" } }
+      }
+    }
+  }
+}

@@ -14,7 +14,7 @@ Mark each sub-question `web`, `github` or `local`. Mark at most two as **key**.
 
 Create the data folder: `$ARTIFACTS_DIR/<slug>-data/`. Pick `<slug>` now, with the collision rule from **Edge Cases & Errors**, and use the same slug for the report.
 
-Print the plan and continue without waiting:
+Print the plan as text before you spawn anything, then continue without waiting:
 
 ```
 ## Deep Research Plan
