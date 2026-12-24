@@ -31,9 +31,10 @@ case "${FAKE_MODE:-ok}" in
   junk) echo 'not json' > "$last" ;;
   shape) echo '{"answer":"x","findings":"none","not_found":[]}' > "$last" ;;
   silent) ;;
+  slow) echo $$ > "$FAKE_ARGS.pid"; exec sleep 60 ;;
   *) echo '{"sub_question":"q","answer":"a","findings":[{"claim":"c","url_or_path":"https://x"}],"not_found":[]}' > "$last" ;;
 esac
-echo '{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":20}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":70,"output_tokens":20}}'
 FAKE
 chmod +x "$tmp/bin/codex"
 export PATH="$tmp/bin:$PATH" FAKE_ARGS="$tmp/args"
@@ -46,7 +47,7 @@ run() { rm -f "$out"; res=$(FAKE_MODE=$1 bash "$script" "$tmp/prompt.txt" "$out"
 after() { awk -v f="$1" 'p { print; exit } $0 == f { p = 1 }' "$tmp/args"; }
 
 run ok
-eq "success" "$code $rc $(jq -r '"\(.findings) \(.tokens) \(.model)"' <<< "$res")" "ok 0 1 120 gpt-6.2-sol"
+eq "success" "$code $rc $(jq -r '"\(.findings) \(.new_tokens) \(.cached_tokens) \(.model)"' <<< "$res")" "ok 0 1 50 70 gpt-6.2-sol"
 eq "findings are written to a path with a space" "$(jq -r .answer "$out")" a
 eq "the prompt reaches codex unchanged" "$(cat "$tmp/args.stdin")" "$(cat "$tmp/prompt.txt")"
 eq "read-only sandbox" "$(after -s)" read-only
@@ -68,6 +69,13 @@ for c in "model model_rejected 3" "limit usage_limit 4" "auth logged_out 5" "dec
   eq "$1 gives $2" "$code $rc" "$2 $3"
   eq "$1 writes no findings" "$([ -e "$out" ] && echo yes || echo no)" no
 done
+
+rm -f "$out"
+FAKE_MODE=slow bash "$script" "$tmp/prompt.txt" "$out" >/dev/null & runner=$!
+for _ in $(seq 50); do [ -s "$tmp/args.pid" ] && break; sleep 0.1; done
+kill -TERM "$runner"; wait "$runner" 2>/dev/null
+eq "a stopped run exits 143" "$?" 143
+eq "a stopped run stops codex" "$(kill -0 "$(cat "$tmp/args.pid")" 2>/dev/null && echo alive || echo stopped)" stopped
 
 run ok nobody
 eq "unknown role" "$code $rc" "usage 2"

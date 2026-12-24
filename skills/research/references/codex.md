@@ -17,7 +17,7 @@ On any `status` other than `ok`, say why in one line and go on with Claude resea
 - Split the other `web` sub-questions between the two, about half each.
 - With no `web` sub-question, run on Claude only and say so.
 
-Mark each plan line with who takes it: `[web, key: claude + codex]`. Then print, before the first call: `This sends <N> research questions to OpenAI through Codex.`
+Mark each plan line with who takes it, for example `[web, key: claude + codex]` or `[web: codex]`.
 
 ## Phase 3 — Gather
 
@@ -26,7 +26,7 @@ Write one prompt file per Codex researcher with the Write tool: `<data folder>/r
 - Drop the file path, the "Return the file path" line and the `prose.md` line. End with: `Your final message is the JSON object only.`
 - Remove everything private: code, internal names, customer data, file paths, and the usecase when it names a person, a company plan or an unreleased product. Describe the usecase in general words.
 
-Start each one with `run_in_background: true`, in the same message as the Claude agents:
+Start each one with `run_in_background: true`, next to the Claude agents. **Set the Bash `description` to `Send a research question to OpenAI: <short topic>`.** The user sees it beside the command and in the permission prompt, so it is the notice that data leaves the machine.
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/skills/research/scripts/codex-research.sh" "<prompt file>" "<data folder>/round-<r>-codex-<n>-<short-topic>.json"
@@ -55,4 +55,4 @@ Claude and Codex that cite the same page, or pages that repeat one source, are *
 ## Phase 6 — Report
 
 - Add a `Found by` column to the Citations table: `claude`, `codex` or `both`.
-- Add to Coverage: `- Codex: <n> runs, <n> failed, <total tokens> tokens. Found only by Codex: <the claims that reached the report, or "nothing">`
+- Add to Coverage: `- Codex: <n> runs, <n> failed, <new_tokens> new and <cached_tokens> cached tokens. Found only by Codex: <the claims that reached the report, or "nothing">`

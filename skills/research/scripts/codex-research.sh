@@ -44,8 +44,13 @@ codex exec --ignore-user-config --ephemeral --skip-git-repo-check --json \
   -C "$work/empty" -s read-only --web-search live \
   -m "$model" --effort "${BF_CODEX_RESEARCH_EFFORT:-medium}" \
   --output-schema "$here/findings.schema.json" -o "$work/last.json" - \
-  < "$prompt" > "$log" 2>&1
+  < "$prompt" > "$log" 2>&1 &
+pid=$!
+# A stopped run must stop Codex too. Otherwise it goes on and uses tokens.
+trap 'kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 143' TERM INT HUP
+wait "$pid"
 rc=$?
+trap - TERM INT HUP
 
 # Only error events count. Search results sit in the same log and can hold the same words.
 errors=$(jq -Rr 'fromjson? | select(.type == "turn.failed" or .type == "error") | (.error.message? // .message? // "")' "$log")
@@ -65,6 +70,9 @@ shape='(.answer | type == "string") and (.not_found | type == "array")
 [ -f "$work/last.json" ] && jq_true "$shape" "$work/last.json" || die 1 invalid_output "codex returned no valid findings JSON"
 mv "$work/last.json" "$out" || die 1 failed "cannot write $out"
 
-tokens=$(jq -Rn '[inputs | fromjson? | select(.type == "turn.completed") | .usage | (.input_tokens // 0) + (.output_tokens // 0)] | add // 0' "$log")
-jq -c --arg o "$out" --arg m "$model" --argjson t "$tokens" \
-  '{status:"ok",out:$o,model:$m,findings:(.findings|length),not_found:(.not_found|length),tokens:$t}' "$out"
+# Codex counts the whole context again on every step, nearly all of it cached, so cached tokens stay apart.
+usage=$(jq -Rnc '[inputs | fromjson? | select(.type == "turn.completed") | .usage]
+  | {new_tokens: (map((.input_tokens // 0) - (.cached_input_tokens // 0) + (.output_tokens // 0)) | add // 0),
+     cached_tokens: (map(.cached_input_tokens // 0) | add // 0)}' "$log")
+jq -c --arg o "$out" --arg m "$model" --argjson u "$usage" \
+  '{status:"ok",out:$o,model:$m,findings:(.findings|length),not_found:(.not_found|length)} + $u' "$out"
