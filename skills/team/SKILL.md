@@ -161,16 +161,37 @@ choices belong to the lead. Do not ask the user about them. Save each question a
 summary, under `## Brainstorm` in `brief`. The heading keeps its name, because Phase 5 (step 4,
 review the whole diff) and `poc-run.md` read it. Its content is the interview record.
 
+**Roles.** While you read and interview, name what is unclear. A role joins only for one named gap
+that you cannot close with your own reading or one question to the user. With no named gap, the run
+uses developers only.
+
+| Role | Task (mode, id, model) | Gap that justifies it | Not a gap | Joins |
+|---|---|---|---|---|
+| Product manager | `product`, `pm<n>`, `opus` | Rules, examples or scope stay unclear after you read the input and asked the direct questions | One missing answer that the user can give | Before the playback. During the build, only when an answer can change the agreed scope |
+| Researcher | `research`, `rs<n>`, `opus` | One decision depends on a fact that nobody on the run knows. A security or UX doubt also goes here, as one question | A fact you find in a few reads | Before the playback, when the answer can change the goal, scope or DoD. Between approval and plan, when it changes only the approach or the task split. During the build, for a new unknown |
+| QA before code | `qa`, `qa-cases`, `sonnet` | A mistake is costly: data loss, money, access rights, concurrency, a public contract | A local change with clear criteria | Before code |
+| QA after merge | `qa`, `qa-check<n>` or `<repo>-qa-check<n>`, `sonnet` | Tasks must work together, or users see the change, and the planned automated tests do not cover that behavior end to end | The planned tests already exercise each outcome item | After merge |
+
+QA uses `opus` for a hard risk such as concurrency or data loss. A **QA check** is a `qa` task whose
+id contains `qa-check`.
+
+When a role joins, print `<role> joins: <gap>` and ask nothing. The same rule adds a role later in the
+run. When the first role joins, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/role-briefs.md`. It
+has the briefs and your steps. Register a role that joins in this phase with `board.sh add`, and
+dispatch it as in Phase 4 while the interview goes on. Write its `Role:` line (Phase 3) under
+`## Decisions` in `brief`. Finish these role tasks before the playback.
+
 ## Phase 2: Playback and definition of done
 
 The definition of done (DoD) is the contract for the run. Nothing is reported as done until every
 item holds. One playback gate covers the goal, the boundaries and the DoD.
 
-Play back the main goal, the boundaries (what is in and out of scope), and the numbered DoD. The DoD
+Play back the main goal, the boundaries (what is in and out of scope), the rules and examples that a
+product manager returned, if one joined, and the numbered DoD. The DoD
 names observable product outcomes first. The process items come after them. When the input already
 gives a DoD, restate it as the outcome items. When `has_github` is true, the default process items
 are these six:
-  1. All planned tasks are accepted and merged into `<feature_branch>`.
+  1. All planned tasks are accepted, and all code is merged into `<feature_branch>`.
   2. The complexity pass (Phase 4.5) has run on each repo, and every accepted finding is fixed or listed as open.
   3. The full test suite and lint pass on `<feature_branch>`.
   4. A PR is open from `<feature_branch>`.
@@ -192,27 +213,37 @@ Write `plan`: the approach in a few lines, then one entry per task. Each entry h
 repo, mode, model, dependencies, acceptance criteria, files and the functions it changes, and whether it is `light`. When a
 framework from Phase 0 applies, its documents are the plan, and `plan` maps their items to task ids.
 
+Before the task entries, `plan` has a `## Roles` section. It holds `Developers only: no named gap.` or
+one line per role. Copy the lines from `brief` unchanged:
+`- Role: <role> (<id>) · gap: <gap> · joins: <join point> · scope: <repo name or whole run> · feeds: <DoD items, task ids>`
+A researcher whose answer changes only the approach or the task split reports before `plan` is final.
+When a finding would change the DoD or the agreed scope, ask the user one question.
+
 - **Small tasks.** One task is one reviewable change, one commit-sized idea, that you can review in
   one sitting. Split anything larger.
 - **Split by behavior, not by file kind.** A task that changes behavior also owns the doc lines
   that describe that behavior. Do not give the docs to a separate task.
+- **Examples.** For each behavior change, the acceptance criteria hold at least one concrete example
+  (input, expected result), read from the product, development and testing views. Cover a view
+  yourself when no role does.
 - **Light tasks.** Mark a doc-only or tiny task `light` in `plan`. The brief tells the developer,
   and the developer stops its review cycles early. Every phase still runs.
 - **Mode, per task:** the bf skill the developer runs in full, with all its phases, agents and gates.
   - `micro`: a focused local change.
   - `quick`: a change that needs research, a plan and new tests.
   - `bug-fix`: broken behavior with a root cause to find.
-  - `research`: an unknown that blocks planning. It writes a report and no code, and its findings
-    feed later briefs.
+  - `research`: one unknown, before the plan or during the build. It writes a report and no code, and
+    its findings feed later briefs.
+  - `product` and `qa`: role tasks with no branch and no code (Phase 1, **Roles**).
 - **Model, per task:** the developer's own model. The skill's nested agents keep their declared
   models. Use `sonnet` by default, the best value for coding. Use `opus` for `bug-fix` and for a task
-  with tricky logic, concurrency or a wide blast radius.
+  with tricky logic, concurrency or a wide blast radius. A role takes its model from the role table.
 - **Order and parallel work.** Code tasks may touch the same file when they change different
   functions or hunks. Those run in parallel. Chain tasks through `--deps` only when their hunks or
   functions overlap, or when one task defines a contract that another consumes. Each plan entry names
   the files and the functions it changes, so the overlap check is visible. Each developer rebases on
   `<feature_branch>` and re-runs its tests before `DONE`. The `board.sh merge` conflict path stays the
-  backstop. Run at most 4 developers at a time.
+  backstop. Run at most 4 agents at a time, roles included.
 - **Coverage.** Every DoD item maps to tasks or to a lead step in Phase 5. Write the mapping at the
   end of `plan`.
 
@@ -220,6 +251,12 @@ The plan belongs to the lead. After `plan` is written, print the task list, the 
 developer count in a few lines, then register the tasks with no question. When the plan-gate line in
 `brief` is on, ask one question first: approve the plan, or change it. Register each task: `board.sh add <id> --title "<title>" --mode <mode> --model <model> [--deps a,b] [--repo <name>]`.
 A task outside the session repo follows the other-repo rules in `landscape.md`.
+
+Register `qa-cases` first, and give it as a `--deps` entry to the code tasks whose behavior it covers.
+Register `qa-check1` with `--deps` on the code tasks in its scope, and name the scope in its title. One
+check covers the whole run, or one per repo with `--repo` when repos hold separate deliverables. No
+task depends on a QA check. A task id has at most 31 characters, so shorten a long repo name and keep
+`qa-check<n>` whole.
 
 ## Phase 4: Run the team
 
