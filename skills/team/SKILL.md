@@ -42,11 +42,12 @@ Print banner (plain text):
    switch with `/model` and run the same `/bf:team` command again, or `/bf:team` with no arguments
    for a resumed run. This step runs on a resumed run too, because it comes before the resume step.
 5. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's stored slug and kind.
-   `board.sh paths` prints the kind. Call init with that `--kind`, so it never hits `kind_mismatch`.
+   `board.sh paths` prints both. Call init with that `--slug` and `--kind`, so it never hits
+   `kind_mismatch`. End each init call of this resume step with `< /dev/null`, because init reads stdin and waits without it.
    When `board.sh paths` fails with `lead_checkout_missing`, the checkout that started the run looks
    gone. A moved directory or an unmounted volume looks the same as a deleted one. Ask the user one
    question first: was it moved, or is its volume not mounted? If so, stop and let them fix that.
-   Otherwise take the slug from `detail` and run `board.sh init --slug <slug>` from the current
+   Otherwise take the slug from `detail` and run `board.sh init --slug <slug> < /dev/null` from the current
    checkout. A resumed init needs no `--kind` and adopts the current checkout as the lead's.
    `lead_checkout_unreadable` means the path exists but cannot be read. Nothing changed. Tell the
    user to fix the permissions.
@@ -257,8 +258,8 @@ A role that joined before `plan` existed has only this line and no task entry. `
 - **Coverage.** Every DoD item maps to tasks or to a lead step in Phase 5. Write the mapping at the
   end of `plan`.
 
-The plan belongs to the lead. After `plan` is written, print the task list, the order and the
-developer count in a few lines, then register the tasks with no question. When the plan-gate line in
+The plan belongs to the lead. After `plan` is written, print the `## Roles` lines, the task list, the
+order and the developer count in a few lines, then register the tasks with no question. When the plan-gate line in
 `brief` is on, ask one question first: approve the plan, or change it. Register each task: `board.sh add <id> --title "<title>" --mode <mode> --model <model> [--deps a,b] [--repo <name>]`.
 A task outside the session repo follows the other-repo rules in `landscape.md`.
 
