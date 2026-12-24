@@ -260,11 +260,19 @@ task depends on a QA check. A task id has at most 31 characters, so shorten a lo
 
 ## Phase 4: Run the team
 
-Loop until `board.sh ready` returns no ready task and nothing is running. After each merge, check
-`board.sh status`: when every task of that repo is `done` or `dropped`, and `brief` has no
-`Complexity pass: <repo>` line yet, run Phase 4.5 for that repo while developers in other repos keep
-working. The line makes the pass run once per repo, so the merge of its own fix task does not start
-it again.
+Loop until `board.sh ready` returns no ready task, nothing is running, and each target repo has its
+`Complexity pass: <repo> done` line in `brief`. Once the task entries of `plan` are on the board, check
+`board.sh status` after each merge or accepted role task: when every task of that repo except QA checks
+is `done` or `dropped`, and `brief` has no `Complexity pass: <repo>` line yet, run Phase 4.5 for that
+repo while developers in other repos keep working. The line makes the pass run once per repo, so the
+merge of its own fix task does not start it again. A `poc` run has no pass and follows the loop in
+`poc-run.md`.
+
+**A QA check waits for the pass.** `board.sh ready` returns a QA check when its dependencies are
+finished, which can be before the pass. Do not dispatch it until its repo has the `done` line. A check
+with no `--repo` waits for that line from every target repo. When `ready` returns nothing, or only
+waiting QA checks, and nothing is running, run Phase 4.5 for each repo with no `done` line. Then call
+`ready` again.
 
 **Dispatch.** For each ready task, up to the cap:
 1. Code task: `board.sh branch <id>` gives the task `branch`, cut from the tip of `<feature_branch>`.
@@ -366,10 +374,10 @@ comment, update the checks in the same step, as **Tasks added later** in `role-b
 ## Phase 4.5: Complexity pass
 
 Developers run micro and quick with `--team`, so no task runs the complexity gate. The lead runs it
-once per repo, on the whole diff, when every task of that repo is `done` or `dropped`. On a single
-repo, that is when the Phase 4 loop ends. A `poc` run skips this phase.
+once per repo, on the whole diff, when every task of that repo except QA checks is `done` or `dropped`.
+A `poc` run skips this phase.
 
-Run it with no `--root` (the session repo) only while no other-repo task is `in_progress` or
+Run it with no `--root` (the session repo) only while no other-repo `micro` task is `in_progress` or
 `rework`. Those developers keep micro's state in the session repo's `build-state.json`, and
 `/bf:review` moves that file aside while it runs. Wait for the task to merge first.
 
@@ -392,6 +400,10 @@ Run it with no `--root` (the session repo) only while no other-repo task is `in_
 Then add `Complexity pass: <repo> done` under `## Decisions`, with the open findings or "none".
 The complexity-pass item of the DoD then holds for that repo. A task added to the repo later, by
 Phase 4 gaps or by Phase 5, goes through the lead's normal review without a new pass.
+
+**Unfinished pass.** When you come back to a repo with no `done` line, on a resume or from the loop,
+look for `<repo>-cx1` on the board. When it does not exist, run step 1, and add the `started` line only
+when it is missing. When it is `done` or `dropped`, do the re-check of step 4, then add the `done` line.
 
 ## Phase 5: Definition of done
 
