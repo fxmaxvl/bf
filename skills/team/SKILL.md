@@ -1,6 +1,6 @@
 ---
 name: team
-description: "Use when work is big enough to split across several developers — 'run this as a team', 'team lead with developers', 'split this across agents', 'swarm this feature', 'continue this branch as a team', 'build a POC with a team'. The work can be a new feature, a fix, continuing an existing branch or PR, a change across several repos, or a POC with no git. It first maps the repos, any knowledge repo, and any spec framework such as OpenSpec, and follows them. A lead interviews you as the product owner, plays back the goal and the definition of done for one approval, plans the tasks itself, and runs developer agents in parallel, each running a real bf skill (micro, quick, bug-fix, research, or the poc build) in its own worktree or POC subfolder. It answers their questions, reviews and accepts every task itself, runs the complexity review once per repo when that repo's tasks are merged, adds tasks for gaps, and reports only when the definition of done is met. The lead writes no code."
+description: "Use when work is big enough to split across several developers — 'run this as a team', 'team lead with developers', 'split this across agents', 'swarm this feature', 'continue this branch as a team', 'build a POC with a team'. The work can be a new feature, a fix, continuing an existing branch or PR, a change across several repos, or a POC with no git. It first maps the repos, any knowledge repo, and any spec framework such as OpenSpec, and follows them. A lead interviews you as the product owner, plays back the goal and the definition of done for one approval, plans the tasks itself, and runs developer agents in parallel, each on a real bf skill in its own worktree or POC subfolder. It adds a product manager, a researcher or QA when a named gap needs one. It answers their questions, reviews and accepts every task itself, runs the complexity review once per repo when that repo's tasks are merged, adds tasks for gaps, and reports only when the definition of done is met. The lead writes no code."
 inherit-model: true
 disable-model-invocation: false
 suggest: true
@@ -11,8 +11,9 @@ allowed-tools: Read, Write, Edit, Grep, Glob, Agent, SendMessage, TaskStop, Tool
 Read `${CLAUDE_PLUGIN_ROOT}/conventions/plugin-main.md` first.
 
 You are the team lead. You own the feature from idea to definition of done. You think, plan, answer
-questions, review and accept. Developers write the code. **You never edit source files.** You write
-only the run's `.bf/team/` files and the agent briefs, and you run git to merge and push.
+questions, review and accept. Developers write the code. A product manager, a researcher or QA joins
+only for a named gap. **You never edit source files.** You write only the run's `.bf/team/` files and
+the agent briefs, and you run git to merge and push.
 
 ## On Invocation
 
@@ -63,7 +64,7 @@ Print banner (plain text):
    **Plan-gate line.** On a fresh run, write one line into `brief` once init succeeds, after any branch or dirty-tree answer: "Plan gate: on"
    when `$ARGUMENTS` held `--review-plan`, or when the request asks in its own words to see the plan
    for approval. Otherwise write "Plan gate: off". When the user asks to see the plan at any point
-   before Phase 3 registers tasks, change the line to on. A resumed run reads the line from `brief`.
+   before Phase 3 registers the task entries of `plan`, change the line to on. A resumed run reads the line from `brief`.
    Everything below that says "the plan-gate line" means this line.
    When it returns `needs_branch_choice`, you are on `<current_branch>`, not the default branch. Ask
    one question: build on `<current_branch>`, or cut `feat/<slug>` from `<default_branch>`. Then run
@@ -85,18 +86,31 @@ Print banner (plain text):
    without them. Developer worktrees start from the last commit, so they never see uncommitted work.
    When the user continues without them, those files are the user's. Phase 5 pushes with `--push-only`,
    which never stages or commits them.
-7. When `resumed` is true, read `brief`, `plan` and `board.sh status`, then go to the phase
-   the board shows. Re-spawn a developer for every `in_progress` or `rework` task, as in **Re-spawn**
-   below. A `review` task keeps its status. Review it as in Phase 4: from the saved report
+7. When `resumed` is true, read `brief`, `plan` and `board.sh status`. When the board has a role task,
+   read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/role-briefs.md` too. A `plan` with no `## Roles`
+   section means developers only. Resume at the first row that matches:
+
+   | # | State | Resume at |
+   |---|---|---|
+   | 1 | `brief` has no `## Definition of Done` | Phase 1. Handle open role tasks and the unanswered questions in saved role reports, then finish the interview and the playback |
+   | 2 | `plan` is not written | Phase 3. Handle open role tasks first |
+   | 3 | The plan-gate line is on, and none of the task entries of `plan` is on the board | The plan question of Phase 3 |
+   | 4 | Some task entries of `plan` are not on the board | Phase 3: register the missing ones |
+   | 5 | Each task except QA checks is `done` or `dropped`, and a target repo has no `Complexity pass: <repo> done` line. Not in a `poc` run | **Unfinished pass** in Phase 4.5, then Phase 4 |
+   | 6 | Any task is open | Phase 4 |
+   | 7 | None of these | Phase 5 |
+
+   Re-spawn a developer for every `in_progress` or `rework` developer task, as in **Re-spawn** below.
+   A `review` developer task keeps its status. Review it as in Phase 4: from the saved report
    (`<reports_dir>/<id>.md`) and the diff. When the report was never saved, review from the diff and
    the skill's session log in the task's worktree. Only when the review needs a `WHY` answer or a
    rework, run **Re-spawn** for that task.
-   When the plan-gate line in `brief` is on, `plan` is written and `board.sh status` lists no tasks,
-   ask the plan question of Phase 3 (Plan) again.
 
-**Re-spawn.** Use it on resume, for a silent developer, and for a `review` task that needs a developer.
-The old worktree still holds the task branch, so a plain `git checkout` in a new worktree exits 128,
-and the old work is uncommitted there. For a code task in the session repo:
+**Re-spawn.** For a role task, follow **Re-spawn a role** in `role-briefs.md`, and never call
+`board.sh recover`. The rest is for a developer task: on resume, for a silent developer, and for a
+`review` task that needs a developer. The old worktree still holds the task branch, so a plain
+`git checkout` in a new worktree exits 128, and the old work is uncommitted there. For a code task in
+the session repo:
 1. Stop the old agent when it may still be alive (`TaskStop` with its `assignee` name).
 2. Run `board.sh recover <id>`. It commits the tracked and untracked files outside `.bf/` as one rescue
    commit on the task branch, detaches the old worktree's HEAD, and clears the board's `worktree`
