@@ -27,8 +27,9 @@ Print banner (plain text):
 
 **Never run a bare `cd`.** It moves the session's working directory, and `board.sh` then looks for the
 run in the wrong place. To read or run something elsewhere, use absolute paths, `git -C <dir>`, or
-`bash -c 'cd "<dir>" && <command>'`. When `board.sh` returns `no_run` in the middle of a run, call it again from
-the lead's checkout (for a `poc` run, the directory you ran init in). Do not run init.
+`bash -c 'cd "<dir>" && <command>'`. When `board.sh` returns `no_run` in the middle of a run, call it as
+`bash -c 'cd "<root>" && bash <board.sh path> <command>'`, with the `root` that init printed (for a
+`poc` run, the directory you ran init in). Do not run init.
 
 1. Run this skill in the top-level session, because the lead talks to the user at every gate.
    Stop and say so when the `Agent` tool is missing.
@@ -140,6 +141,8 @@ the session repo:
    the commits on your task branch." `board.sh merge` refuses a task branch that still holds a rescue
    commit (`reason` `rescue_commit`, with `commits` and `undo_to`). Send that task back to its
    developer with the same instruction.
+   For a `rework` task, add the numbered findings and the command of your rework message. When you no
+   longer have them, review the task branch again and write them anew.
    For a `review` task, the brief says the new developer did not write the code. It answers `WHY`
    from the code, the tests and the session log at `<old_worktree>`.
 
@@ -229,8 +232,9 @@ open it in Phase 5.
 compare it with these three points:
 - The work is in one repo.
 - It fits one reviewable PR, about 600 changed lines or fewer.
-- It has no real parallel split: most tasks wait for another task, or the tasks that can run at the
-  same time are each under about 100 changed lines.
+- It has no real parallel split: fewer than two independent chains hold about 100 changed lines or
+  more each. A chain is a set of tasks that wait for each other. A task that waits for none, and that no
+  task waits for, is a chain of one.
 
 When all three hold, a team costs more time than it saves. Say so with your numbers, recommend
 `/bf:quick`, and ask one question: switch to `/bf:quick`, or keep the team. When one does not hold, go
@@ -240,10 +244,11 @@ when `brief` has a `Size check:` line.
 - **Switch:** add `- Size check: /bf:quick` there. Print the `/bf:quick` command with the goal and the
   DoD, and say which branch is checked out. Then stop. There is no Retrospective and no Report,
   because the team built nothing. When the user later resumes this run, they chose the team: change
-  the line to `team` and go on.
+  the line to `team`. The `/bf:quick` run may have built part of the work, so take stock of the branch as in
+  **Continuing earlier work** (Phase 1), and plan only the gap.
 
 Write `plan`: the approach in a few lines, then one entry per task. Each entry has the id, title,
-repo, mode, model, dependencies, acceptance criteria, files and the functions it changes, and its gate budget. When a
+repo, mode, model, dependencies, acceptance criteria, files and the functions it changes, and the gate budget of a `micro` or `quick` task. When a
 framework from Phase 0 applies, its documents are the plan, and `plan` maps their items to task ids.
 
 Before the task entries, `plan` has a `## Roles` section. It holds `Developers only: no named gap.` or
@@ -342,7 +347,9 @@ repeated prompts, show these allow rules for their settings. Never add them your
 also one that is not silent. For `micro` and `quick`, `board.sh status` shows a `phase`. For
 `bug-fix`, a `-bug-fix-session-log.md` file is in `<live_worktree>/.bf/sessions/`. For an other-repo task,
 `build-state.json` is in the session repo's `.bf/sessions/`. When the record is missing, send the
-developer one message: run the skill's Init now, before any further edit. A `poc` task has no such record.
+developer one message: run the skill's Init now, before any further edit. When `live_worktree` is empty,
+it has not checked out its task branch, so ask for that first. For a silent developer, this message is
+also the status question of the watch. A `poc` task has no such record.
 
 **After a restart.** A session restart stops every agent and every timer, but the board still shows the
 tasks as `in_progress`. Do this check before you wait for anything when the session was restarted or
@@ -369,7 +376,7 @@ and both are normal. Isolated developers sometimes cannot load `SendMessage`. Ei
 task follows **Review a role** in `role-briefs.md` in place of steps 1 to 3.
 1. Save the report from the `DONE` message to `<reports_dir>/<id>.md`. The lead saves it because the
    report arrives as a message. For a code task, record its worktree:
-   `board.sh set <id> worktree=<path>`. Run
+   `board.sh set <id> worktree=<path>`, and for an other-repo task also `branch=<branch>`. Run
    `board.sh diff <id>`. It writes the whole diff to a file and prints its `path`, `lines` and
    `files`. Read that file with the Read tool up to its last line, `lines`, in parts (`offset`, `limit`)
    when one call does not return all of it. Skip only generated files, such as a lockfile. Give no
@@ -425,15 +432,15 @@ Then give one verdict:
   Then `board.sh set <id> status=rework rework=+1`. After the third rework, stop sending it back.
   Re-plan instead: split the task, sharpen the criteria, or re-assign it on `opus`.
 
-**Checkpoint review.** A review of only the finished PR finds problems late. Run one per repo when all of
-these hold: the repo has four or more code tasks in `plan`, at least half of them are merged, at least two
+**Checkpoint review.** A review of only the finished PR finds problems late. Check after each merge,
+and run one per repo when all of these hold: the repo has four or more code tasks in `plan`, at least half of them are merged, at least two
 are not dispatched yet, and `brief` has no `Checkpoint review: <repo>` line. A `poc` run has none.
 1. Wait while an other-repo `micro` task is `in_progress` or `rework`, for the reason in Phase 4.5. When
    fewer than two tasks are left to dispatch after the wait, skip the checkpoint.
 2. Run `/bf:review --skip complexity <base>...<feature_branch>`, with `<base>` and `--root` as in Phase 4.5.
    Select nothing at its fix selection, and decline its offer to post.
-3. Put each finding you agree with into the criteria of a task that is not dispatched yet and changes
-   the same code. When there is none, add a task as in **Gaps**. Note the reason for each one you reject.
+3. Put each finding you agree with into the criteria, in `plan`, of a task that is not dispatched yet and
+   changes the same code. Skip one that `plan` already has from an interrupted checkpoint. When there is none, add a task as in **Gaps**. Note the reason for each one you reject.
 4. Add `- Checkpoint review: <repo> done` under `## Decisions` in `brief`.
 The other developers keep working. The review in Phase 5 still runs.
 
@@ -484,7 +491,7 @@ Check every DoD item in order, with evidence. A failed item turns into new tasks
 1. `board.sh status`: every task is `done` or `dropped`, and each dropped task has a reason under `## Decisions`.
 2. Each target repo has a `Complexity pass: <repo> done` line under `## Decisions` (skip in a `poc` run).
 3. Run the test and lint commands from `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/detect-stack.sh"` on `<feature_branch>`,
-   in the lead's checkout (`root`), or in the repo's lead worktree for another repo. Never point them at a
+   in the lead's checkout (`root`), and for each other target repo in its lead worktree. Never point them at a
    developer's worktree, because `board.sh merge` removed it.
 4. Review the whole diff against `<default_branch>` yourself, checking it against the brainstorm and the DoD.
    List the files with `git diff --stat` first, then read the diff a few files at a time, so no part is cut.

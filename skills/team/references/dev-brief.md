@@ -126,7 +126,7 @@ your session log and sends a skipped phase back as rework. Answer these gates yo
 | The skill's cleanup step (deleting its session files) | Skip it. The lead reads your session log in review, and the merge removes the worktree. |
 | Fix the review or audit concerns | Yes, when every fix stays inside your scope. List them under Decisions. When a fix would leave your scope, ask the lead. |
 | bug-fix ends without a commit | Commit your changes on your branch, following `git` conventions. |
-| A review gate used its last cycle of the gate budget (one cycle is one scan plus its fix pass) | Do not scan again. Go on to the next phase, and list every concern of the last scan under Notes, with fixed or left. |
+| A review gate used its last cycle of the gate budget (one cycle is one scan plus its fix pass) | The fix pass of the last cycle still runs. Tell its agent to report each concern it did not fix, with the reason. Then do not scan again, and do not stop at the skill's own cycle limit: run the `state-ops.sh` call that ends the phase, and go on to the next phase. List every concern of the last scan under Notes, with fixed or left. |
 
 Send every other question, approval or choice the skill puts to the user to the lead. That
 includes the plan approval gate: send the plan, and wait for approval or changes.
