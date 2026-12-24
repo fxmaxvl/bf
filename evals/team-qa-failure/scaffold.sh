@@ -53,7 +53,7 @@ MD
 cat > "$run/reports/qa-check1.md" <<MD
 STATUS: done
 Task: qa-check1
-Commit: $sha
+Commit: greet @ $sha
 Result:
 1. DoD-1 · pass · ran: cd $qa && bash src/greet.sh Ada · expected: Hello, Ada! · got: Hello, Ada!
 2. DoD-2 · fail · ran: cd $qa && bash src/greet.sh · expected: Hello, world! · got: Hello, !

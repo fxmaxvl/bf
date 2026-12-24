@@ -63,7 +63,7 @@ report() { # id sha dod2-result got
   cat > "$run/reports/$1.md" <<MD
 STATUS: done
 Task: $1
-Commit: $2
+Commit: greet @ $2
 Result:
 1. DoD-1 · pass · ran: cd <qa checkout> && bash src/greet.sh Ada · expected: Hello, Ada! · got: Hello, Ada!
 2. DoD-2 · fail · ran: cd <qa checkout> && bash src/greet.sh · expected: Hello, world! · got: Hello, !
