@@ -37,6 +37,10 @@
 #   board.sh ready                              # todo tasks whose dependencies are done or dropped. Other-repo
 #                                              # micro tasks come one at a time, and the rest are listed as held.
 #   board.sh branch <id>                        # task branch team/<slug>/<id>, cut from the feature branch tip
+#   board.sh diff <id>                          # writes the whole diff of the task branch against the feature branch to
+#                                               # <reports_dir>/<id>.diff and prints {id, path, lines, files}. A diff printed
+#                                               # in the shell can be cut without notice, and lines shows where the file ends.
+#                                               # It changes no board state and writes no event.
 #   board.sh merge <id>                         # merges the task branch into the feature branch, removes its worktree,
 #                                               # deletes the task branch only when it removed the worktree, and sets the
 #                                               # task status to done. When it removed the worktree and the worktree
@@ -759,6 +763,24 @@ def rescue_commits(home, feature, branch):
     return shas, undo
 
 
+def cmd_diff(args):
+    if not args:
+        fail('bad_args', 'diff <id>')
+    p, board = load()
+    no_git_for_poc(board)
+    t = task(board, args[0])
+    if not t['branch']:
+        fail('no_branch', t['id'])
+    home, feature = merge_home(board, t)
+    span = '%s...%s' % (feature, t['branch'])
+    path = os.path.join(p['reports_dir'], t['id'] + '.diff')
+    git('diff', '--no-ext-diff', '--no-color', '--output=' + path, span, cwd=home)
+    names = git('diff', '--name-only', '-z', span, cwd=home).stdout
+    with open(path, 'rb') as fh:
+        lines = sum(1 for _ in fh)
+    emit({'id': t['id'], 'path': path, 'lines': lines, 'files': [f for f in names.split('\0') if f]})
+
+
 def cmd_merge(args):
     if not args:
         fail('bad_args', 'merge <id>')
@@ -1207,7 +1229,7 @@ def cmd_prune_harness(args):
 
 
 COMMANDS = {'init': cmd_init, 'paths': cmd_paths, 'add': cmd_add, 'set': cmd_set, 'ready': cmd_ready,
-            'branch': cmd_branch, 'repo': cmd_repo, 'merge': cmd_merge, 'recover': cmd_recover, 'status': cmd_status, 'cleanup': cmd_cleanup,
+            'branch': cmd_branch, 'repo': cmd_repo, 'diff': cmd_diff, 'merge': cmd_merge, 'recover': cmd_recover, 'status': cmd_status, 'cleanup': cmd_cleanup,
             'prune-harness': cmd_prune_harness}
 argv = sys.argv[1:]
 if not argv or argv[0] not in COMMANDS:

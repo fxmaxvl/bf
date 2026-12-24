@@ -320,8 +320,12 @@ and both are normal. Isolated developers sometimes cannot load `SendMessage`. Ei
 task follows **Review a role** in `role-briefs.md` in place of steps 1 to 3.
 1. Save the report from the `DONE` message to `<reports_dir>/<id>.md`. The lead saves it because the
    report arrives as a message. For a code task, record its worktree:
-   `board.sh set <id> worktree=<path>`. Read the diff:
-   `git diff <feature_branch>...<branch>`. Open the skill's session log in that worktree and check
+   `board.sh set <id> worktree=<path>`. Run
+   `board.sh diff <id>`. It writes the whole diff to a file and prints its `path`, `lines` and
+   `files`. Read that file with the Read tool up to its last line, `lines`, in parts (`offset`, `limit`)
+   when one call does not return all of it. Skip only generated files, such as a lockfile. Give no
+   verdict before that. A diff printed in the shell can be cut without notice, so never review from
+   one. Open the skill's session log in that worktree and check
    that every phase of the skill ran. A skipped phase is a rework finding, however small the change.
    In micro and quick, the complexity gate does not run under `--team`. A `Team mode:` line under
    `## Decisions` records this, and micro runs the consistency gate in its place. Under
@@ -420,6 +424,7 @@ Check every DoD item in order, with evidence. A failed item turns into new tasks
 2. Each target repo has a `Complexity pass: <repo> done` line under `## Decisions` (skip in a `poc` run).
 3. Run the test and lint commands from `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/detect-stack.sh"` on `<feature_branch>`.
 4. Review the whole diff against `<default_branch>` yourself, checking it against the brainstorm and the DoD.
+   List the files with `git diff --stat` first, then read the diff a few files at a time, so no part is cut.
 5. PR (when in the DoD): write the PR body with the Write tool to `.bf/tmp/team-pr-body.md`. It
    names each task and the DoD. First commit the files the lead owns in the repo (OpenSpec
    documents, ADRs) by explicit path: `git add -- <paths>`, then `git commit -m "<msg>" -- <paths>`.

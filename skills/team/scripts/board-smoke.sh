@@ -89,6 +89,11 @@ printf 'a2\n' > "$wt2/a.txt" && git -C "$wt2" commit -qam "t2"
 bash "$BOARD" set t1 "worktree=$wt1" >/dev/null
 bash "$BOARD" set t2 "worktree=$wt2" >/dev/null
 
+out=$(bash "$BOARD" diff t1)
+check "diff writes the whole task diff and its length" "d['path'].endswith('/reports/t1.diff') and d['files']==['a.txt'] and '+a1' in open(d['path']).read() and d['lines']==len(open(d['path']).read().splitlines())" "$out"
+out=$(bash "$BOARD" diff r1 || true)
+check "diff needs a task branch" "d['error']=='no_branch'" "$out"
+
 out=$(bash "$BOARD" set t1 status=review rework=+1 assignee=dev-t1)
 check "set updates fields" "d['task']['status']=='review' and d['task']['rework']==1" "$out"
 out=$(bash "$BOARD" set t1 status=bogus || true)
