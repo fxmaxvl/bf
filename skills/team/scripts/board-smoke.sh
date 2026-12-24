@@ -25,6 +25,9 @@ printf 'a\n' > a.txt
 printf 'b\n' > b.txt
 git add . && git commit -qm init
 
+out=$(bash "$BOARD" status || true)
+check "no_run names the directory it looked in" "d['error']=='no_run' and '/repo with space (x)/.bf/team' in d['detail']" "$out"
+
 printf '%s\n' "#123 don't \"break\" \$(echo pwned) here" 'PY' 'EOF' > "$tmp/idea.txt"
 out=$(bash "$BOARD" init --slug add-login < "$tmp/idea.txt")
 check "init creates feature branch" "d['feature_branch']=='feat/add-login' and d['created_branch'] and not d['resumed']" "$out"

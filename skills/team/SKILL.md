@@ -25,6 +25,11 @@ Print banner (plain text):
 
 `board.sh` below means `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/board.sh"`.
 
+**Never run a bare `cd`.** It moves the session's working directory, and `board.sh` then looks for the
+run in the wrong place. To read or run something elsewhere, use absolute paths, `git -C <dir>`, or
+`bash -c 'cd "<dir>" && <command>'`. When `board.sh` returns `no_run` in the middle of a run, call it again from
+the lead's checkout (for a `poc` run, the directory you ran init in). Do not run init.
+
 1. Run this skill in the top-level session, because the lead talks to the user at every gate.
    Stop and say so when the `Agent` tool is missing.
 2. Load the deferred tools the lead needs: `ToolSearch` with `select:SendMessage,TaskStop`.

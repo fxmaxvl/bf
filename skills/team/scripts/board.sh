@@ -294,7 +294,7 @@ def find_run():
 def load():
     run = find_run()
     if run is None:
-        fail('no_run', 'run board.sh init first')
+        fail('no_run', 'no run in %s. If a run exists, call board.sh from its lead checkout. Otherwise run board.sh init.' % TEAM_DIR)
     set_lead(run[0]['root'])
     state = dir_state(LEAD)
     if state == 'unreadable':
