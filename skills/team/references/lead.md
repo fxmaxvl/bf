@@ -239,10 +239,10 @@ and ask nothing:
    playbook's branch question that way. Now this session writes the code. There is no Retrospective
    and no Report, because the team built nothing.
 
-**Back to a team.** When the user later asks for a team on such a run, or agrees to a step up, change the line to `team`. The solo
-run may have built part of the work, so take stock of the branch as in **Continuing earlier work**
-(Phase 1), and plan only the gap. When no gap is left, write that in `plan`, register no task, and run
-Phase 4.5 and then Phase 5.
+**Back to a team.** When the user later asks for a team on such a run, or agrees to a step up, change
+the line to `team`. The solo run may have built part of the work, so take stock of the branch as in
+**Continuing earlier work** (Phase 1), and plan only the gap. When no gap is left, write that in
+`plan`, register no task, and run Phase 4.5 and then Phase 5.
 
 Write `plan`: the approach in a few lines, then one entry per task. Each entry has the id, title,
 repo, mode, model, dependencies, acceptance criteria, files and the functions it changes, and the gate budget of a `micro` or `quick` task. When a
