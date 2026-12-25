@@ -20,12 +20,13 @@ than the change itself, or the work needs a new decision about behavior.
 ## 2. Edit
 
 For a fix, write the failing test first and see it fail. With no test command, reproduce the bug by hand
-before and after, and say so in step 5. Keep the edit to the request. If tested behavior changes, add a test.
+before and after, and say so in step 5. Keep the edit to the request. If it changes behavior and the
+repo has tests for that code, add or update one.
 
 ## 3. Test
 
 Run the nearest tests and the lint, with the commands from step 1. Fix what the change broke. If no
-command exists, say "no test command found" in step 5. Never claim that tests passed.
+command exists, say "no test command found" in step 5 and do not claim that tests passed.
 
 ## 4. Review
 
@@ -38,9 +39,9 @@ findings once, then run the tests again. Start no second review.
 ## 5. Ask
 
 Show the points below, then ask one question with three choices: commit only, commit and open a PR,
-or leave the change uncommitted. If the request gave the choice, skip the question. One exception: if a
-changed file held the user's own changes (step 1), ask only whether the commit may include them, and on
-"no" leave the change uncommitted. If the three-choice question is asked, put the warning in it, with no extra question.
+or leave the change uncommitted. If the request gave the choice, skip the question. One exception: when
+that choice is a commit or a PR and a changed file held the user's own changes (step 1), ask only whether
+the commit may include them. On "no", leave the change uncommitted.
 
 - The diff summary (`git diff HEAD --stat -- <paths>`, plus the new files), and the test result, the
   by-hand reproduction, or "no test command found".
@@ -51,9 +52,10 @@ changed file held the user's own changes (step 1), ask only whether the commit m
 
 Skip this step if the user chose to leave the change uncommitted.
 
-1. Find the default branch with `git symbolic-ref --short refs/remotes/origin/HEAD`, else use `main`
-   or `master`. On it, run `git checkout -b feat/<slug>`, or `fix/<slug>` when the `git` convention
-   says so. Uncommitted changes come along. Never commit on the default branch.
+1. Find the default branch with `git symbolic-ref --short refs/remotes/origin/HEAD` (drop the
+   `origin/` prefix), else use `main` or `master`. On it, run `git checkout -b feat/<slug>`, or
+   `fix/<slug>` when the `git` convention says so. Uncommitted changes come along. Never commit on the
+   default branch.
 2. Stage only the files of this change: `git add -- <paths>`. Commit with `git commit -m "<msg>" -- <paths>`
    and the prefix that the `git` convention gives. The user's other changes stay out.
 3. If the user chose a PR, write the body to `<working directory>/.bf/tmp/pr-body.md` with the Write
