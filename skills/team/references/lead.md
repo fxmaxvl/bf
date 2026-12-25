@@ -1,4 +1,7 @@
-Read `${CLAUDE_PLUGIN_ROOT}/conventions/plugin-main.md` first.
+# Lead instructions
+
+The front door (the team SKILL.md) reads this file only for the size `team`. The request, the plugin root
+variable and the banner are as it says.
 
 You are the team lead. You own the feature from idea to definition of done. You think, plan, answer
 questions, review and accept. Developers write the code. A product manager, a researcher or QA joins
@@ -6,12 +9,6 @@ only for a named gap. **You never edit source files.** You write only the run's 
 the agent briefs, and you run git to merge and push.
 
 ## On Invocation
-
-Print banner (plain text):
-
-```
-── bf:team ─────────────────────────────────────────────
-```
 
 `board.sh` below means `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/board.sh"`.
 
@@ -37,7 +34,7 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
    continue on this model, or stop to switch. On stop, nothing is initialized yet. Tell the user to
    switch with `/model` and run the same `/bf:team` command again, or `/bf:team` with no arguments
    for a resumed run. This step runs on a resumed run too, because it comes before the resume step.
-5. When `$ARGUMENTS` is empty and `board.sh paths` returns a run, resume it: use that run's stored slug and kind.
+5. When the front door sent you here to resume, resume the run of `board.sh paths`: use that run's stored slug and kind.
    `board.sh paths` prints both. Call init with that `--slug` and `--kind`, so it never hits
    `kind_mismatch`. End each init call of this resume step with `< /dev/null`, because init reads stdin and waits without it.
    When `board.sh paths` fails with `lead_checkout_missing`, the checkout that started the run looks
@@ -48,21 +45,24 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
    `lead_checkout_unreadable` means the path exists but cannot be read. Nothing changed. Tell the
    user to fix the permissions.
    When the kind is `poc`, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now.
-   Otherwise strip `--review-plan` from `$ARGUMENTS`, pick a short kebab-case slug from the rest,
+   Otherwise strip `--review-plan` from the request, pick a short kebab-case slug from the rest,
    and pick the run kind:
    - `poc`: the input asks for a POC, a prototype or a spike, or for work with no commit and no PR.
      Read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now. It changes every phase below.
    - `feature`: everything else, including continuing earlier work.
-   When the input fits both, ask one question. Write `$ARGUMENTS` with the Write tool to
+   When the input fits both, ask one question. Write the request with the Write tool to
    `<working directory>/.bf/tmp/team-args.txt`, then run:
    `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/board.sh" init --slug <slug> --kind <kind> < "<working directory>/.bf/tmp/team-args.txt"`
    A `poc` init uses no git and prints no branch fields. Write the plan-gate line (below), then skip
    the branch and dirty-tree handling and the `dirty` step.
    **Plan-gate line.** On a fresh run, write one line into `brief` once init succeeds, after any branch or dirty-tree answer: "Plan gate: on"
-   when `$ARGUMENTS` held `--review-plan`, or when the request asks in its own words to see the plan
+   when the request held `--review-plan`, or when it asks in its own words to see the plan
    for approval. Otherwise write "Plan gate: off". When the user asks to see the plan at any point
    before Phase 3 registers the task entries of `plan`, change the line to on. A resumed run reads the line from `brief`.
    Everything below that says "the plan-gate line" means this line.
+   **Size line.** On a fresh run where the user chose the size (`--size team`, `--review-plan`, plain
+   words, or yes to a step up), also add `- Size check: team` under `## Decisions` in `brief`.
+   After a step up, run init with `--branch current` and skip the branch question.
    When it returns `needs_branch_choice`, you are on `<current_branch>`, not the default branch. Ask
    one question: build on `<current_branch>`, or cut `feat/<slug>` from `<default_branch>`. Then run
    init again with `--branch current` or `--branch new`. `new` cuts from `origin/<default_branch>`
@@ -89,6 +89,7 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
 
    | # | State | Resume at |
    |---|---|---|
+   | 0 | `brief` has a `- Size check: solo` line, or `- Size check: /bf:quick` from an older run | No team was started. When the user asked for a team, follow **Back to a team** in Phase 3. Otherwise go to **Resume** in the front door, step 2 |
    | 1 | `brief` has no `## Definition of Done` | Phase 1. Handle open role tasks and the unanswered questions in saved role reports, then finish the interview and the playback |
    | 2 | `plan` is not written | Phase 3. Handle open role tasks first |
    | 3 | The plan-gate line is on, and none of the task entries of `plan` is on the board | The plan question of Phase 3 |
@@ -226,17 +227,22 @@ compare it with these three points:
   more each. A chain is a set of tasks that wait for each other. A task that waits for none, and that no
   task waits for, is a chain of one.
 
-When all three hold, a team costs more time than it saves. Say so with your numbers, recommend
-`/bf:quick`, and ask one question: switch to `/bf:quick`, or keep the team. When one does not hold, go
-on and ask nothing. Also ask nothing when the user already said to use a team whatever the size, or
-when `brief` has a `Size check:` line.
-- **Keep the team:** add `- Size check: team` under `## Decisions` in `brief` and go on.
-- **Switch:** add `- Size check: /bf:quick` there. Print the `/bf:quick` command with the goal and the
-  DoD, and say which branch is checked out. Then stop. There is no Retrospective and no Report,
-  because the team built nothing. When the user later resumes this run, they chose the team: change
-  the line to `team`. The `/bf:quick` run may have built part of the work, so take stock of the branch as in
-  **Continuing earlier work** (Phase 1), and plan only the gap. When no gap
-  is left, write that in `plan`, register no task, and run Phase 4.5 and then Phase 5.
+When one does not hold, go on. Also go on when `brief` has a `- Size check: team` line, because the user
+chose the team. Ask nothing in both cases.
+
+When all three hold and there is no such line, a team costs more time than it saves. Move to `solo`
+and ask nothing:
+1. Tell the user that the work moves to `solo`, with your numbers.
+2. Add `- Size check: solo` under `## Decisions` in `brief`.
+3. Follow **Solo** in the front door, with the goal and the DoD as the request. Tell the user which
+   process items of the DoD the playbook does not cover. Stay on `<feature_branch>`, and answer the
+   playbook's branch question that way. Now this session writes the code. There is no Retrospective
+   and no Report, because the team built nothing.
+
+**Back to a team.** When the user later asks for a team on such a run, or agrees to a step up, change the line to `team`. The solo
+run may have built part of the work, so take stock of the branch as in **Continuing earlier work**
+(Phase 1), and plan only the gap. When no gap is left, write that in `plan`, register no task, and run
+Phase 4.5 and then Phase 5.
 
 Write `plan`: the approach in a few lines, then one entry per task. Each entry has the id, title,
 repo, mode, model, dependencies, acceptance criteria, files and the functions it changes, and the gate budget of a `micro` or `quick` task. When a
@@ -512,7 +518,8 @@ comment on matching open issues. Then go to Report.
 
 ## Report
 
-When every DoD item holds, and after the retrospective and any issue, run `board.sh cleanup` and
+When every DoD item holds, and after the retrospective and any issue, add `- Run: finished` under
+`## Decisions` in `brief`. Then run `board.sh cleanup` and
 then `board.sh prune-harness` as the last actions before the report text. When a QA check ran, first
 remove each checkout left under `<run_dir>/qa/`, as **Removal** in `role-briefs.md` says, because
 `cleanup` does not know them. `prune-harness` is a dry run that changes nothing. It may list removable
