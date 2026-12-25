@@ -25,6 +25,9 @@ printf 'a\n' > a.txt
 printf 'b\n' > b.txt
 git add . && git commit -qm init
 
+out=$(bash "$BOARD" status || true)
+check "no_run names the directory it looked in" "d['error']=='no_run' and '/repo with space (x)/.bf/team' in d['detail']" "$out"
+
 printf '%s\n' "#123 don't \"break\" \$(echo pwned) here" 'PY' 'EOF' > "$tmp/idea.txt"
 out=$(bash "$BOARD" init --slug add-login < "$tmp/idea.txt")
 check "init creates feature branch" "d['feature_branch']=='feat/add-login' and d['created_branch'] and not d['resumed']" "$out"
@@ -88,6 +91,11 @@ mkdir -p "$wt1/.bf/sessions" && printf 'log\n' > "$wt1/.bf/sessions/x.md"
 printf 'a2\n' > "$wt2/a.txt" && git -C "$wt2" commit -qam "t2"
 bash "$BOARD" set t1 "worktree=$wt1" >/dev/null
 bash "$BOARD" set t2 "worktree=$wt2" >/dev/null
+
+out=$(bash "$BOARD" diff t1)
+check "diff writes the whole task diff and its length" "d['path'].endswith('/reports/t1.diff') and d['files']==['a.txt'] and '+a1' in open(d['path']).read() and d['lines']==len(open(d['path']).read().splitlines())" "$out"
+out=$(bash "$BOARD" diff r1 || true)
+check "diff needs a task branch" "d['error']=='no_branch'" "$out"
 
 out=$(bash "$BOARD" set t1 status=review rework=+1 assignee=dev-t1)
 check "set updates fields" "d['task']['status']=='review' and d['task']['rework']==1" "$out"

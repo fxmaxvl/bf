@@ -82,7 +82,7 @@ source path. Planning and briefs draw from these two sections.
   checkout path as micro's target, and add the other-repo lines from `dev-brief.md`.
 - **Review:** the report gives the checkout and branch. Record them with
   `board.sh set <id> branch=<branch> worktree=<checkout>`, and review the diff with
-  `git -C <checkout> diff <repo feature branch>...HEAD`. `board.sh merge <id>` merges into that
+  `board.sh diff <id>`, as in Phase 4. `board.sh merge <id>` merges into that
   repo's lead worktree. Once it is merged, archive the task's micro state, so the next other-repo task
   and any later bf run start clean:
   `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" --archive`.

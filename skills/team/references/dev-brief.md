@@ -48,7 +48,7 @@ They cover one question at a time, the convention lookup, comments, script input
 **Context from the lead:** <only the decisions, constraints and spec lines this task needs, or a
 report path from an earlier research task>
 
-**Light task:** <yes or no. The lead sets it in the plan>
+**Gate budget:** <1 or 3 cycles per review gate, for micro and quick. The lead sets it in the plan>
 
 **Out of scope:** <what not to touch, including work other developers own>
 
@@ -102,6 +102,11 @@ Read `<plugin root>/skills/<skill>/SKILL.md` and follow it in full, with this as
 <"--team " for micro and quick only, then the task goal and acceptance criteria, restated as the skill's idea or symptoms>
 ```
 
+**Run the skill's Init before you edit any file.** It leaves the record that the lead looks for at the
+first status check: `.bf/sessions/build-state.json` for micro and quick, and the
+`-bug-fix-session-log.md` file in `.bf/sessions/` for bug-fix. When you already edited something, say so
+to the lead, then start the skill from its Init.
+
 `--team` makes micro and quick run the consistency gate and skip the complexity gate, because the
 lead runs complexity once per repo after every task there merges. The skill records this in its
 session log under `## Decisions`: a `Team mode:` line under `--team`, and a `Rework mode:` line under
@@ -121,7 +126,7 @@ your session log and sends a skipped phase back as rework. Answer these gates yo
 | The skill's cleanup step (deleting its session files) | Skip it. The lead reads your session log in review, and the merge removes the worktree. |
 | Fix the review or audit concerns | Yes, when every fix stays inside your scope. List them under Decisions. When a fix would leave your scope, ask the lead. |
 | bug-fix ends without a commit | Commit your changes on your branch, following `git` conventions. |
-| Light task: cycle 1 of the consistency gate or review ends | Stop cycling. List what is left under Notes. |
+| A review gate used its last cycle of the gate budget (one cycle is one scan plus its fix pass) | The fix pass of the last cycle still runs. Tell its agent to report each concern it did not fix, with the reason. Then do not scan again, and do not stop at the skill's own cycle limit: run the `state-ops.sh` call that ends the phase, and go on to the next phase. List every concern of the last scan under Notes, with fixed or left. |
 
 Send every other question, approval or choice the skill puts to the user to the lead. That
 includes the plan approval gate: send the plan, and wait for approval or changes.
