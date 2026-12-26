@@ -104,6 +104,7 @@ Stop, say in one line what changed, and keep the edits and the findings. Never s
 **To `team`.** Ask one question, because a team costs much more. On no, go on in the current size and do not ask again. On yes:
 1. On the default branch, create and check out `feat/<slug>`, also when there are no edits yet.
 2. Commit the work so far, if any, by explicit path: `git add -- <paths>`, then `git commit -m "<msg>" -- <paths>`.
+   When one of these files held the user's own changes, ask first whether the commit may include them.
 3. After `micro`, `quick` or `feature`, run `state-ops.sh --archive`. It prints the new state path, and the
    session log is beside it. `tiny` and `bug-fix` have no state to archive.
 4. Tell the user the branch and the log path, so that a stop before init loses nothing.
