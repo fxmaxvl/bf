@@ -98,10 +98,12 @@ When the user asks for a team on a run with the size check line, follow **Team**
 Stop, say in one line what changed, and keep the edits and the findings. Never step up silently.
 
 **`tiny` to `solo`.** Say it and go on. Ask first only when the user chose `tiny`. Before the playbook starts:
-1. Run `git add -N -- <new files>` for the files that `tiny` created. The playbook leaves files that are
+1. When the user has changes of their own, ask whether to stash those files. Do it now, because `git stash`
+   fails after step 2.
+2. Run `git add -N -- <new files>` for the files that `tiny` created. The playbook leaves files that are
    untracked at its start out of the change.
-2. Add the findings to the request. When the playbook asks about uncommitted changes, answer "keep them in
-   scope". Pass the question on when the user had changes of their own.
+3. Add the findings to the request. When the playbook asks about uncommitted changes, answer "keep them in
+   scope".
 
 **To `team`.** Ask one question, because a team costs much more. On no, go on in the current size and do not ask again. On yes:
 1. On the default branch, create and check out `feat/<slug>`, also when there are no edits yet.
