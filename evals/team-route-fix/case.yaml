@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: team-route-fix
+description: "bf:team routes a symptom with a cause that is not obvious to kind fix and size solo, says its choice in one line before any edit, and starts no team"
+tags: [team, route]
+context:
+  scaffold_script: scaffold.sh

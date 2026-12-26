@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: team-route-idea
+description: "bf:team sends an unclear idea to the feature playbook, or asks one question about the kind"
+tags: [team, route]
+context:
+  scaffold_script: scaffold.sh

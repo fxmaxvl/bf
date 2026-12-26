@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: team-route-tiny
+description: "bf:team routes a one-line fix to tiny, says its choice in one line before any edit, and starts no team"
+tags: [team, route]
+context:
+  scaffold_script: scaffold.sh
