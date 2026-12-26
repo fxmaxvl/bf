@@ -467,13 +467,13 @@ Handle several requests together, so that the plan changes once.
    | State | Action |
    |---|---|
    | `todo` | Update its criteria, files and deps. Drop it when it is obsolete |
-   | `in_progress` | Never change its criteria. When the result is still useful, let it finish and add a follow-up task that depends on it. When most of it would be thrown away, stop the developer with `TaskStop`, replace the task with a new one, and record its `live_worktree` as `worktree` so that cleanup finds it. For an other-repo task, record the checkout and branch as **Re-spawn** does, and archive micro's state in the session repo as `landscape.md` does after a merge |
+   | `in_progress` | Never change its criteria. When the result is still useful, let it finish and add a follow-up task that depends on it. When most of it would be thrown away, stop the developer with `TaskStop`, record its `live_worktree` as `worktree` so that cleanup finds it, then replace the task with a new one. For an other-repo task, record the checkout and branch as **Re-spawn** does, and archive micro's state in the session repo as `landscape.md` does after a merge |
    | `review`, `rework` | Add a small change to its criteria in `plan` and send it as a numbered finding, as in **Rework**, but without `rework=+1`, because it is not the developer's fault. Make a larger one a follow-up task that depends on this task |
-   | `done` | Never reopen it. Add a task that redoes it forward. Add a revert task only when the behavior must go away in full and no later merged task built on it: its developer runs `git revert -m 1 <merge commit>` on the new task branch (`result.commit` of that task's `merge` event in `<run_dir>/events.jsonl`). In a `poc` run, a normal `poc` task removes the behavior. Never merge the old branch again, because git takes its commits as merged already |
+   | `done` | Never reopen it. Add a task that redoes it forward. Add a revert task only when the behavior must go away in full and no later merged task built on it: its developer runs `git revert -m 1 <merge commit>` on the new task branch (`result.commit` of that task's `merge` event in `<run_dir>/events.jsonl`). In a `poc` run, a normal `poc` task removes the behavior. Never merge the old branch again, because git takes its commits as merged already. The new behavior gets its own task |
    | `dropped` | Leave it. Add a task with a new id |
 
 5. **Update once.** Change `plan` first, then the board: add the new tasks (each names its `R<n>`), set the
-   deps of each task that waited for a task you replace, then drop that task. `board.sh ready` counts a
+   deps of each task that waited for a task you replace or drop, then drop it. `board.sh ready` counts a
    dropped task as finished, and `set deps=` needs the new task on the board. Then update the coverage
    list, the DoD, the boundaries in `brief` and the QA checks (**Tasks added later** in `role-briefs.md`).
    Give the reason under `## Decisions`. DoD numbers never move. A new item gets the next number, and a
