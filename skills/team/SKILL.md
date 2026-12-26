@@ -43,7 +43,9 @@ there, so put `${CLAUDE_PLUGIN_ROOT}` in its place, also in commands.
    `Fix, solo: one likely cause in one repo. Say "tiny" or "team" to change it.`
    Ask one question in its place only when the kind or the size is really unclear.
 5. Go to the section of that size. When the user asks for a larger size later, go to **Step up** and skip
-   its question. For a smaller size, go to that section and keep the edits.
+   its question. For a smaller size, keep the edits and go to that section. Before that, stop the agents of a
+   started team and set `- Size check: solo` in its `brief`, and archive an unfinished build state with
+   `state-ops.sh --archive`.
 
 `tiny` and `solo` run no `board.sh init`, model check, landscape survey or brief, and create no
 developer worktree.
