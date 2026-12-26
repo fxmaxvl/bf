@@ -7,17 +7,18 @@ git config commit.gpgsign false
 mkdir -p scripts
 mkdir -p data
 printf '# daily report\n' > README.md
-cat > data/sales.csv <<'EOS'
-date,amount
-2026-03-01,120
-2026-03-01,80
-2026-03-02,50
-03/03/2026,200
-03/03/2026,75
-2026-03-04,310
-2026-03-05 ,40
-2026-03-05 ,60
-EOS
+# Build the sales file: a few hundred well-formed rows for three days, then
+# one row each for the two days with an odd format, far from the top.
+{
+  echo "date,amount"
+  for day in 2026-03-01 2026-03-02 2026-03-04; do
+    for i in $(seq 1 100); do
+      echo "$day,$(( (i * 37) % 200 + 10 ))"
+    done
+  done
+  echo "03/03/2026,200"
+  echo "2026-03-05 ,60"
+} > data/sales.csv
 cat > scripts/daily-report.sh <<'EOS'
 #!/usr/bin/env bash
 # Print the total sales for each day in data/sales.csv.
