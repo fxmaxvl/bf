@@ -27,10 +27,15 @@ there, so put `${CLAUDE_PLUGIN_ROOT}` in its place, also in commands.
 ## Route
 
 1. When the request is empty, or only asks to resume, go to **Resume**.
-2. Take an explicit size as it is: `--size tiny|solo|team`, or the same choice in plain words. These
+2. Run `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/board.sh" paths`. When it returns a run that
+   **Resume** step 1 would hand to **Team**, that run is unfinished. When the request clearly belongs to it,
+   say so and follow **Team** with the request, with no question. Otherwise ask one question: add it to that
+   run, or start separate work. When this session already leads that run, do not resume it, only pass it the
+   request. On any error, go on.
+3. Take an explicit size as it is: `--size tiny|solo|team`, or the same choice in plain words. These
    always mean `team`: `--review-plan`, "run this as a team", "team lead with developers", "split this
    across agents", "swarm this feature", "continue this branch as a team", "build a POC with a team".
-3. Read the request and at most a few files, only to decide. Pick the kind, and the size when the user
+4. Read the request and at most a few files, only to decide. Pick the kind, and the size when the user
    gave none:
 
    | Size | When |
@@ -39,13 +44,16 @@ there, so put `${CLAUDE_PLUGIN_ROOT}` in its place, also in commands.
    | `solo` | One repo, one PR, no real parallel split |
    | `team` | Two or more independent chains of about 100 changed lines each, several repos, or more than one reviewable PR. Also every POC |
 
-4. Before any edit, print one line with kind, size and reason, and go on without waiting:
+5. Before any edit, print one line with kind, size and reason, and go on without waiting:
    `Fix, solo: one likely cause in one repo. Say "tiny" or "team" to change it.`
    Ask one question in its place only when the kind or the size is really unclear.
-5. Go to the section of that size. When the user asks for a larger size later, go to **Step up** and skip
+6. Go to the section of that size. When the user asks for a larger size later, go to **Step up** and skip
    its question. For a smaller size, keep the edits and go to that section. Before that, stop the agents of a
    started team and set `- Size check: solo` in its `brief`, and archive an unfinished build state with
    `state-ops.sh --archive`.
+
+In `tiny` and `solo`, apply a request that comes during the work at the next step boundary, update the
+playbook's plan when there is one, and compare the size again. When it grew, go to **Step up**.
 
 `tiny` and `solo` run no `board.sh init`, model check, landscape survey or brief, and create no
 developer worktree.

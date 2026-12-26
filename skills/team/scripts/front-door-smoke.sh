@@ -49,6 +49,19 @@ eq "lead.md has the Phase 3 step for a solo run" "$(grep -cE '^[0-9]+\. Add `- S
 
 eq "role-briefs.md has no SKILL.md pointer to a lead step" "$(grep -cE 'in `SKILL\.md`|^`SKILL\.md` says' "$roles")" 0
 
+# The requests section: it exists, and its table has a row for each status that board.sh knows.
+statuses=$(sed -n "s/^STATUSES = (\(.*\))\$/\1/p" "$team/scripts/board.sh" | tr -d "' " | tr ',' ' ')
+section=$(awk '/^\*\*Requests during the run\.\*\*/{f=1} /^## /{f=0} f' "$lead")
+eq "board.sh has a STATUSES line that can be parsed" "$([ -n "$statuses" ] && echo yes || echo no)" yes
+eq "lead.md has the Requests during the run section" "$([ -n "$section" ] && echo yes || echo no)" yes
+missing=""
+for st in $statuses; do
+  printf '%s\n' "$section" | grep -qE "^ *\|[^|]*\`$st\`[^|]*\|" || missing="$missing $st"
+done
+[ -n "$statuses" ] || missing=" unparsed"
+[ -n "$section" ] || missing=" nosection"
+eq "the Requests table has a row for each board status" "${missing# }" ""
+
 entry=$(BF_SUGGEST_SKILLS_ROOT="$root/skills" bash -c ". '$root/hooks/skill-suggest-stop.sh'; suggest_catalog" 2>/dev/null | jq -c 'select(.name == "team")')
 eq "the team catalog entry has a reason" "$(printf '%s' "$entry" | jq -r 'if (.reason // "") == "" then "empty" else "set" end')" set
 for ph in "run this as a team" "team lead with developers" "split this across agents" "swarm this feature" "continue this branch as a team" "build a poc with a team"; do
