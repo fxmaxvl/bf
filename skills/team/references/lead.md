@@ -45,8 +45,8 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
    `lead_checkout_unreadable` means the path exists but cannot be read. Nothing changed. Tell the
    user to fix the permissions.
    When the kind is `poc`, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now.
-   Otherwise strip `--review-plan` from the request, pick a short kebab-case slug from the rest,
-   and pick the run kind:
+   Otherwise strip `--review-plan` from the request, pick a short kebab-case slug from the rest that no
+   finished run in `.bf/team/` has, and pick the run kind:
    - `poc`: the input asks for a POC, a prototype or a spike, or for work with no commit and no PR.
      Read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now. It changes every phase below.
    - `feature`: everything else, including continuing earlier work.
