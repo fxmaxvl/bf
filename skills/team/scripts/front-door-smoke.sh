@@ -69,9 +69,9 @@ step_up() {
     git checkout -qb feat/x
     echo b >> old.txt; echo new > new.txt; echo mine > stray.txt
     [ "$1" = no ] || git add -N -- new.txt
-    paths=$(bash "$scripts/state-ops.sh" --init --slug x --idea x --mode quick | jq -r .paths.untracked_baseline)
+    baseline=$(bash "$scripts/state-ops.sh" --init --slug x --idea x --mode quick | jq -r .paths.untracked_baseline)
     printf '%s|' "$(bash "$scripts/changed-packages.sh" | jq -r '.changed_files | sort | join(" ")')"
-    bash "$scripts/finalize-git.sh" --commit-only --commit-msg "feat: x" --baseline "$paths" --leave-untracked >/dev/null 2>&1
+    bash "$scripts/finalize-git.sh" --commit-only --commit-msg "feat: x" --baseline "$baseline" --leave-untracked >/dev/null 2>&1
     git show --name-only --format= HEAD | sort | paste -sd' ' -
   )
 }
