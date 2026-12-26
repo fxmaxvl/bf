@@ -107,7 +107,8 @@ Stop, say in one line what changed, and keep the edits and the findings. Never s
    When one of these files held the user's own changes, ask first whether the commit may include them.
 3. After `micro`, `quick` or `feature`, run `state-ops.sh --archive`. It prints the new state path, and the
    session log is beside it. `tiny` and `bug-fix` have no state to archive.
-4. Tell the user the branch and the log path, so that a stop before init loses nothing.
+4. Tell the user the branch, the log path and the command `/bf:team --size team <request>`, so that a stop
+   before init loses nothing.
 5. Follow **Team** with `--branch current` at init and its **Continuing earlier work**. Put the
    findings into the run's `brief`. When a team run moved this work to `solo`, resume that run and
    follow its **Back to a team**.
