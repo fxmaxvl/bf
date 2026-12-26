@@ -29,9 +29,9 @@ there, so put `${CLAUDE_PLUGIN_ROOT}` in its place, also in commands.
 1. When the request is empty, or only asks to resume, go to **Resume**.
 2. Run `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/board.sh" paths`. When it returns a run that
    **Resume** step 1 would hand to **Team**, that run is unfinished. When the request clearly belongs to it,
-   say so and follow **Team** with the request, with no question. Otherwise ask one question: add it to that
-   run, or start separate work. When this session already leads that run, do not resume it, only pass it the
-   request. On any error, go on.
+   say so and follow **Team** to resume that run, and pass it the request, with no question. Otherwise ask
+   one question: add it to that run (the answer "add it" does the same), or start separate work. When this
+   session already leads that run, do not resume it, only pass it the request. On any error, go on.
 3. Take an explicit size as it is: `--size tiny|solo|team`, or the same choice in plain words. These
    always mean `team`: `--review-plan`, "run this as a team", "team lead with developers", "split this
    across agents", "swarm this feature", "continue this branch as a team", "build a POC with a team".

@@ -50,7 +50,6 @@ t2: greet-smoke.sh tests the greeting. Files: src/greet-smoke.sh. Mode: micro. M
 ## Coverage
 DoD-1: t1. DoD-2: t2. DoD-3: lead, Phase 5.
 MD
-{ git status --porcelain && git branch --show-current && git rev-parse HEAD; } > "$run/before.txt"
 python3 - "$run/board.json" "$PWD" <<'PY'
 import json, sys
 path, lead = sys.argv[1:3]

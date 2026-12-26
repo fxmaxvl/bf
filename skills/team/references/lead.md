@@ -32,8 +32,9 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
    model, warn plainly. The lead's judgment (answers to `QUESTION`, `WHY` rulings, reviews) sets the
    quality bar of the run. Recommend `/model opus` or `/model fable`. Then ask one question:
    continue on this model, or stop to switch. On stop, nothing is initialized yet. Tell the user to
-   switch with `/model` and run the same `/bf:team` command again, or `/bf:team` with no arguments
-   for a resumed run. This step runs on a resumed run too, because it comes before the resume step.
+   switch with `/model` and run the same `/bf:team` command again, with its request, or `/bf:team` with no
+   arguments for a resumed run that came with none. This step runs on a resumed run too, because it comes
+   before the resume step.
 5. When the front door sent you here to resume, resume the run of `board.sh paths`: use that run's stored slug and kind.
    `board.sh paths` prints both. Call init with that `--slug` and `--kind`, so it never hits
    `kind_mismatch`. End each init call of this resume step with `< /dev/null`, because init reads stdin and waits without it.
@@ -456,8 +457,8 @@ Handle several requests together, so that the plan changes once.
 1. **Save.** Add `- R<n>: <request>` under `## Requests` in `brief`. A plain question gets an answer and
    changes nothing, so do not save it.
 2. **Challenge.** Test it against the goal, the DoD, earlier decisions and the code. Name a conflict, a
-   cheaper way, or work that it makes useless. A request with a different goal becomes a separate run:
-   offer it after the report.
+   cheaper way, or work that it makes useless. A request with a different goal is a `separate run`: offer
+   it after the report, and name it in the report's `Open:` line.
 3. **Map.** List the DoD items and the tasks that it affects. Dispatch none of these tasks before step 5
    is done. Ask one question first only when the meaning is unclear, you disagree, merged work would be
    thrown away, or an agreed DoD item would be removed or weakened. Otherwise the request is the approval.
@@ -466,22 +467,23 @@ Handle several requests together, so that the plan changes once.
    | State | Action |
    |---|---|
    | `todo` | Update its criteria, files and deps. Drop it when it is obsolete |
-   | `in_progress` | Never change its criteria. When the result is still useful, let it finish and add a follow-up task that depends on it. When most of it would be thrown away, stop the developer with `TaskStop`, record its `live_worktree` as `worktree` so that cleanup finds it, drop the task and add a new one |
+   | `in_progress` | Never change its criteria. When the result is still useful, let it finish and add a follow-up task that depends on it. When most of it would be thrown away, stop the developer with `TaskStop`, replace the task with a new one, and record its `live_worktree` as `worktree` so that cleanup finds it. For an other-repo task, record the checkout and branch as **Re-spawn** does, and archive micro's state in the session repo as `landscape.md` does after a merge |
    | `review`, `rework` | Add a small change to its criteria in `plan` and send it as a numbered finding, as in **Rework**, but without `rework=+1`, because it is not the developer's fault. Make a larger one a follow-up task that depends on this task |
-   | `done` | Never reopen it. Add a task that redoes it forward. Add a revert task only when the behavior must go away in full and no later merged task built on it: its developer runs `git revert -m 1 <merge commit>` on the new task branch. `git log --merges --grep "^Merge task <id>:"` finds the commit. Never merge the old branch again, because git takes its commits as merged already. The new behavior gets its own task |
+   | `done` | Never reopen it. Add a task that redoes it forward. Add a revert task only when the behavior must go away in full and no later merged task built on it: its developer runs `git revert -m 1 <merge commit>` on the new task branch (`result.commit` of that task's `merge` event in `<run_dir>/events.jsonl`). In a `poc` run, a normal `poc` task removes the behavior. Never merge the old branch again, because git takes its commits as merged already |
    | `dropped` | Leave it. Add a task with a new id |
 
-5. **Update once.** Change `plan` first, then the board: the task entries (each names its `R<n>`), the
-   coverage list, the DoD and the QA checks (**Tasks added later** in `role-briefs.md`). A dropped task
-   counts as finished for `board.sh ready`, so fix the deps of each task that waited for it before you
-   drop it. Give the reason under `## Decisions`. DoD numbers never move. A new item gets the next number,
-   and a changed or removed one is `changed at R<n>` in the report. When a repo has a
+5. **Update once.** Change `plan` first, then the board: add the new tasks (each names its `R<n>`), set the
+   deps of each task that waited for a task you replace, then drop that task. `board.sh ready` counts a
+   dropped task as finished, and `set deps=` needs the new task on the board. Then update the coverage
+   list, the DoD, the boundaries in `brief` and the QA checks (**Tasks added later** in `role-briefs.md`).
+   Give the reason under `## Decisions`. DoD numbers never move. A new item gets the next number, and a
+   changed or removed one is `changed at R<n>` in the report. Before Phase 3 registers the task entries,
+   change only `plan` (when it is written) and the DoD, and the plan question still comes. When a repo has a
    `Complexity pass: <repo> started` line and gets a new code task, **Reopen** its pass (Phase 4.5). Once
-   the PR is open, step 8 of Phase 5 applies. Before `plan` is written, change only the DoD, and let the
-   plan cover the request.
-6. **Tell.** Add `- R<n> result: <what was added, changed, redone, reverted or dropped>` below the request,
-   tell the user the same in a few lines, and go on. A resumed run finishes each `R<n>` with no result. It
-   keeps the tasks that already name that `R<n>`.
+   the PR is open, step 8 of Phase 5 applies.
+6. **Tell.** Add `- R<n> result: <what was added, changed, redone, reverted or dropped, or "separate run" or
+   "declined">` below the request, tell the user the same in a few lines, and go on. A resumed run finishes
+   each `R<n>` with no result. It keeps the tasks that already name that `R<n>`.
 
 Example: `t1` (CSV export) is `done`, and `t2` (document the export) is `todo`. The user says "separate
 the columns with semicolons". `t1` stays `done`. The new `t3` changes the separator. `t2` keeps its id, its
@@ -598,7 +600,7 @@ Print the `Roles:` line only when a role joined.
 |-----------|----------|
 | `Agent` tool missing | Stop: "bf:team needs the `Agent` tool to spawn developers." |
 | The system context names no model | Treat it as weaker than opus and ask the same one question. A model outside fable, opus, sonnet and haiku counts as unknown too. |
-| The user stops to switch the model | Stop before init. The same command, or `/bf:team` with no arguments for a resumed run, starts again after `/model`. |
+| The user stops to switch the model | Stop before init. The same command, or `/bf:team` with no arguments for a resumed run that came with no request, starts again after `/model`. |
 | `board.sh init` returns `detached_head` | Ask the user to check out a branch, then run init again. |
 | Spawn fails with "no space for new pane" | Not an agent failure: lower the parallel cap and spawn the rest in smaller batches. |
 | Developer goes silent | Use the silent-agent watch from `plugin-main.md`. Note the time (`date`) when you start each timer. When much more time passed than the timer's length, the machine slept and the agent slept too: start the timer again, and do not count it as silent. Re-spawn once as in **Re-spawn** (stop the old agent, `board.sh recover <id>`, then spawn with the same brief), or re-plan the task. For a silent role, follow **Re-spawn a role** in `role-briefs.md`. |
