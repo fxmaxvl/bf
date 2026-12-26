@@ -87,11 +87,11 @@ Remember whether the user or the front door chose the size, because the lead's s
    - its `brief` has a `- Run: finished` line
 2. Run `state-ops.sh`. When it returns a run whose `phase` is not `done`, follow **Solo** from step 3 with an
    empty request and the playbook of its `mode`: `micro`, `quick`, or `feature` for `full`.
-3. Otherwise ask one question: what is the request? When step 1 passed over a run, name it and offer
-   to go on with it. A run with the size check line goes on as `solo`, with the goal and the
-   definition of done from its `brief` as the request.
+3. Otherwise ask one question: what is the request? When step 1 found a run with the size check line, name
+   it and offer to go on with it as `solo`, with the goal and the definition of done from its `brief` as
+   the request. More work on a finished run is a new request.
 
-When the user asks for a team on a passed-over run, follow **Team** and resume it.
+When the user asks for a team on a run with the size check line, follow **Team** and resume it.
 
 ## Step up
 
