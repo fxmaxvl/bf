@@ -89,7 +89,7 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
 
    | # | State | Resume at |
    |---|---|---|
-   | 0 | `brief` has a `- Size check: solo` line, or `- Size check: /bf:quick` from an older run | No team was started. When the user asked for a team, follow **Back to a team** in Phase 3. Otherwise go to **Resume** in the front door, step 2 |
+   | 0 | `brief` has a `- Run: finished` line, a `- Size check: solo` line, or `- Size check: /bf:quick` from an older run | There is no team run to resume. When the user asked for a team on a run with the size check line, follow **Back to a team** in Phase 3. Otherwise go to **Resume** in the front door, step 2 |
    | 1 | `brief` has no `## Definition of Done` | Phase 1. Handle open role tasks and the unanswered questions in saved role reports, then finish the interview and the playback |
    | 2 | `plan` is not written | Phase 3. Handle open role tasks first |
    | 3 | The plan-gate line is on, and none of the task entries of `plan` is on the board | The plan question of Phase 3 |
