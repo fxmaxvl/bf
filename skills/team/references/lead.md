@@ -467,7 +467,7 @@ Handle several requests together, so that the plan changes once.
    | State | Action |
    |---|---|
    | `todo` | Update its criteria, files and deps. Drop it when it is obsolete |
-   | `in_progress` | Never change its criteria. When the result is still useful, let it finish and add a follow-up task that depends on it. When most of it would be thrown away, stop the developer with `TaskStop`, record its `live_worktree` as `worktree` so that cleanup finds it, then replace the task with a new one. For an other-repo task, record the checkout and branch as **Re-spawn** does, and archive micro's state in the session repo as `landscape.md` does after a merge |
+   | `in_progress` | Never change its criteria. When the result is still useful, let it finish and add a follow-up task that depends on it. When most of it would be thrown away, stop the developer with `TaskStop`, record its `live_worktree` as `worktree` so that cleanup finds it, then replace the task with a new one. For a stopped other-repo task, record the checkout and branch as **Re-spawn** does, and archive micro's state in the session repo as `landscape.md` does after a merge |
    | `review`, `rework` | Add a small change to its criteria in `plan` and send it as a numbered finding, as in **Rework**, but without `rework=+1`, because it is not the developer's fault. Make a larger one a follow-up task that depends on this task |
    | `done` | Never reopen it. Add a task that redoes it forward. Add a revert task only when the behavior must go away in full and no later merged task built on it: its developer runs `git revert -m 1 <merge commit>` on the new task branch (`result.commit` of that task's `merge` event in `<run_dir>/events.jsonl`). In a `poc` run, a normal `poc` task removes the behavior. Never merge the old branch again, because git takes its commits as merged already. The new behavior gets its own task |
    | `dropped` | Leave it. Add a task with a new id |
@@ -555,7 +555,7 @@ Check every DoD item in order, with evidence. A failed item turns into new tasks
    Phase 4. Once those tasks are merged, push, then go on to its Phase 4. Its closing gate stays
    with the user, because the replies are public.
 8. After any new merge, push it, then re-check items 1, 3, 6 and 7. A late merge can add a QA check. After a
-   merge for a request, check every item again, and update the PR body with
+   merge for a request, check every item again, write the PR body file again, and update the PR with
    `gh pr edit <pr> --body-file .bf/tmp/team-pr-body.md`, because `finalize-git.sh` keeps the body of an open PR.
 
 ## Retrospective
