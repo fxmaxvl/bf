@@ -83,7 +83,8 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
    without them. Developer worktrees start from the last commit, so they never see uncommitted work.
    When the user continues without them, those files are the user's. Phase 5 pushes with `--push-only`,
    which never stages or commits them.
-7. When `resumed` is true, read `brief`, `plan` and `board.sh status`. When the board has a role task, or
+7. When `resumed` is true, read `brief`, `plan` and `board.sh status`. When the user gives a finished run
+   more work, remove the `- Run: finished` line from `brief`. When the board has a role task, or
    `brief` or `plan` has a `- Role:` line, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/role-briefs.md` too. A `plan` with no `## Roles`
    section means developers only. Resume at the first row that matches:
 
