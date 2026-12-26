@@ -42,7 +42,8 @@ there, so put `${CLAUDE_PLUGIN_ROOT}` in its place, also in commands.
 4. Before any edit, print one line with kind, size and reason, and go on without waiting:
    `Fix, solo: one likely cause in one repo. Say "tiny" or "team" to change it.`
    Ask one question in its place only when the kind or the size is really unclear.
-5. Go to the section of that size. When the user changes the size later, go to the new section and keep the edits.
+5. Go to the section of that size. When the user asks for a larger size later, go to **Step up** and skip
+   its question. For a smaller size, go to that section and keep the edits.
 
 `tiny` and `solo` run no `board.sh init`, model check, landscape survey or brief, and create no
 developer worktree.
