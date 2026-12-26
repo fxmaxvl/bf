@@ -84,7 +84,8 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
    When the user continues without them, those files are the user's. Phase 5 pushes with `--push-only`,
    which never stages or commits them.
 7. When the front door sent a request along with a resume, save it as the next `R<n>` before you read the
-   table. When `brief` has no `## Definition of Done`, it is part of the interview. When `resumed` is true, read `brief`, `plan` and `board.sh status`. When the board has a role task, or
+   table. When `brief` has no `## Definition of Done`, it is part of the interview instead.
+   When `resumed` is true, read `brief`, `plan` and `board.sh status`. When the board has a role task, or
    `brief` or `plan` has a `- Role:` line, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/role-briefs.md` too. A `plan` with no `## Roles`
    section means developers only. Resume at the first row that matches:
 
@@ -93,7 +94,7 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
    | 0 | `brief` has a `- Run: finished` line, a `- Size check: solo` line, or `- Size check: /bf:quick` from an older run | There is no team run to resume. When the user asked for a team on a run with the size check line, follow **Back to a team** in Phase 3. Otherwise go to **Resume** in the front door, step 2 |
    | 1 | `brief` has no `## Definition of Done` | Phase 1. Handle open role tasks and the unanswered questions in saved role reports, then finish the interview and the playback |
    | 2 | `brief` has an `R<n>` under `## Requests` with no result | Finish it as in **Requests during the run** (Phase 4), then read this table again |
-| 3 | `plan` is not written | Phase 3. Handle open role tasks first |
+   | 3 | `plan` is not written | Phase 3. Handle open role tasks first |
    | 4 | The plan-gate line is on, and none of the task entries of `plan` is on the board | The plan question of Phase 3 |
    | 5 | Some task entries of `plan` are not on the board | Phase 3: register the missing ones |
    | 6 | Each task except QA checks is `done` or `dropped`, and a target repo has no `Complexity pass: <repo> done` line. Not in a `poc` run | **Unfinished pass** in Phase 4.5, then Phase 4 |
@@ -465,9 +466,9 @@ Handle several requests together, so that the plan changes once.
    | State | Action |
    |---|---|
    | `todo` | Update its criteria, files and deps. Drop it when it is obsolete |
-   | `in_progress` | Never change its criteria. When the result is still useful, let it finish and add a follow-up task that depends on it. When most of it would be thrown away, stop the developer with `TaskStop`, drop the task and add a new one |
-   | `review`, `rework` | Send a small change as a numbered finding, as in **Rework**, but without `rework=+1`, because it is not the developer's fault. Make a larger one a follow-up task that depends on this task |
-   | `done` | Never reopen it. Add a task that redoes it forward. Add a revert task only when the behavior must go away in full and no later merged task built on it: its developer runs `git revert -m 1 <merge commit>` on the new task branch. Never merge the old branch again, because git takes its commits as merged already. The new behavior gets its own task |
+   | `in_progress` | Never change its criteria. When the result is still useful, let it finish and add a follow-up task that depends on it. When most of it would be thrown away, stop the developer with `TaskStop`, record its `live_worktree` as `worktree` so that cleanup finds it, drop the task and add a new one |
+   | `review`, `rework` | Add a small change to its criteria in `plan` and send it as a numbered finding, as in **Rework**, but without `rework=+1`, because it is not the developer's fault. Make a larger one a follow-up task that depends on this task |
+   | `done` | Never reopen it. Add a task that redoes it forward. Add a revert task only when the behavior must go away in full and no later merged task built on it: its developer runs `git revert -m 1 <merge commit>` on the new task branch. `git log --merges --grep "^Merge task <id>:"` finds the commit. Never merge the old branch again, because git takes its commits as merged already. The new behavior gets its own task |
    | `dropped` | Leave it. Add a task with a new id |
 
 5. **Update once.** Change `plan` first, then the board: the task entries (each names its `R<n>`), the
@@ -521,8 +522,8 @@ one `Complexity pass reopened: <repo> (R<n>)` line. The pass starts again at ste
 repo are finished. The Phase 4 loop looks for `Complexity pass: <repo>`, so the reopened line does not match it.
 
 **Unfinished pass.** When you come back to a repo with no `done` line, on a resume or from the loop,
-look for the `<repo>-cx<n>` of this pass on the board. When it does not exist, start at step 1, and add the `started` line only
-when it is missing. When it is `done` or `dropped`, do the re-check of step 4, then add the `done` line.
+look for the `<repo>-cx<n>` of this pass (step 3) on the board. When it does not exist, start at step 1,
+and add the `started` line only when it is missing. When it is `done` or `dropped`, do the re-check of step 4, then add the `done` line.
 
 ## Phase 5: Definition of done
 
@@ -587,7 +588,8 @@ Roles: <role (id): gap, one per role>
 Open: <decisions or risks the user should know, or "none">
 ```
 
-When the user approved a change to a DoD item later, or a request changed it, its line reads `changed at <step or R<n>>: <new text>`.
+When the user approved a change to a DoD item later, or a request changed it, its line reads
+`changed at <step or R<n>>: <new text>`.
 Print the `Roles:` line only when a role joined.
 
 ## Edge Cases & Errors
