@@ -247,8 +247,8 @@ Without GitHub, drop items 4 to 6 and add: "The final diff passes the lead's rev
 four process items.
 
 Ask one question: approve, or correct. A correction gets a revised playback and the same question.
-Save the goal and the boundaries in `brief`, and the DoD under `## Definition of Done`, numbered
-`DoD-1`, `DoD-2` and so on. Agreeing to a DoD that includes a PR is the user's approval to push and
+Save the goal in `brief` as one `Goal: <text>` line, with the boundaries beside it. Save the DoD under
+`## Definition of Done`, one `- DoD-<n>: <text>` line per item. Agreeing to a DoD that includes a PR is the user's approval to push and
 open it in Phase 5.
 
 ## Phase 3: Plan
