@@ -369,12 +369,12 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == '/':
             return self.reply(200, 'text/html; charset=utf-8', self.server.page.encode())
         if url.path == '/state':
-            self.server.last_seen = time.time()
+            self.server.last_seen, self.server.polled = time.time(), True
             want = parse_qs(url.query).get('run', [''])[0]
             return self.reply(200, 'application/json', json.dumps(state(self.server.team_dir, want)).encode())
         if url.path == '/health':
             body = {'app': 'bf-team-dashboard', 'team_dir': os.path.realpath(self.server.team_dir),
-                    'scripts': os.path.realpath(HERE), 'seen': int(time.time() - self.server.last_seen)}
+                    'scripts': os.path.realpath(HERE), 'seen': int(time.time() - self.server.last_seen) if self.server.polled else None}
             return self.reply(200, 'application/json', json.dumps(body).encode())
         self.reply(404, 'text/plain', b'not found')
 
@@ -396,7 +396,7 @@ def make_server(team_dir, port):
     server = Server(('127.0.0.1', port), Handler)
     server.team_dir = team_dir
     server.page = text(PAGE)
-    server.last_seen = time.time()
+    server.last_seen, server.polled = time.time(), False
     return server
 
 
@@ -497,7 +497,7 @@ def start(team_dir, env, platform=sys.platform):
         cmd, why = browser_command(env, platform, lambda c: shutil.which(c, path=env.get('PATH')))
         if not cmd:
             out['reason'] = why
-        elif started or health.get('seen', 0) > REOPEN_AFTER:
+        elif started or health.get('seen') is None or health['seen'] > REOPEN_AFTER:
             subprocess.Popen([cmd, out['url']], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, env=env, start_new_session=True)
             out['opened'] = True

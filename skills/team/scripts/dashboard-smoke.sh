@@ -170,6 +170,9 @@ t1=$(fresh p1)
 first=$(start_py "$HERE" "$t1")
 check "first start gives a url and opens it" "d['url'].startswith('http://127.0.0.1:') and d['opened']==True" "$first"
 eq "the open stub got the url once" "$(opened_count)" "1"
+p1=$(port_of "$(url_of "$first")")
+check "a server that no page asked yet says so" "json.loads(d['body'])['seen'] is None" "$(get "$p1" "127.0.0.1:$p1" /health)"
+get "$p1" "127.0.0.1:$p1" /state > /dev/null
 second=$(start_py "$HERE" "$t1")
 eq "a second start gives the same url" "$(url_of "$second")" "$(url_of "$first")"
 check "a second start opens no tab" "d['opened']==False" "$second"
@@ -205,7 +208,6 @@ check "a foreign server on the recorded port is left alone" "d['url']!='' and ':
 python3 -c "import socket; socket.create_connection(('127.0.0.1', $foreign), 2).close()" || fail "the foreign server stopped answering"
 pass=$((pass + 1))
 
-p1=$(port_of "$(url_of "$first")")
 p2=$(port_of "$(url_of "$(cat "$tmp/c1.json")")")
 check "each project has its own server" "$p1 != $p2" "{}"
 

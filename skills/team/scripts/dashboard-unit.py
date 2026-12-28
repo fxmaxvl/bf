@@ -307,6 +307,28 @@ began = time.time()
 got = dashboard.probe(slow_server())
 check("probe gives up on a slow answer within about a second", (got, time.time() - began < 2), (None, True))
 
+# start() opens a tab when no page asked for state, or none did for REOPEN_AFTER seconds.
+def start_with(seen):
+    tmp = tempfile.mkdtemp()
+    opened, real = [], (dashboard.probe, dashboard.browser_command, dashboard.subprocess.Popen)
+    try:
+        with open(os.path.join(tmp, "dashboard.json"), "w") as f:
+            f.write('{"port": 7}')
+        health = {"app": "bf-team-dashboard", "team_dir": os.path.realpath(tmp),
+                  "scripts": os.path.realpath(dashboard.HERE), "seen": seen}
+        dashboard.probe = lambda port: health
+        dashboard.browser_command = lambda env, platform, which=None: ("open", "")
+        dashboard.subprocess.Popen = lambda cmd, **kw: opened.append(cmd)
+        return dashboard.start(tmp, {})["opened"], opened
+    finally:
+        dashboard.probe, dashboard.browser_command, dashboard.subprocess.Popen = real
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+check("a page that polled a moment ago gets no second tab", start_with(5)[0], False)
+check("a page that has not polled for a while gets a second tab", start_with(dashboard.REOPEN_AFTER + 1)[0], True)
+check("a server that no page asked yet gets a tab", start_with(None)[0], True)
+
 # Browser rules.
 def found(path):
     return "/usr/bin/" + path
