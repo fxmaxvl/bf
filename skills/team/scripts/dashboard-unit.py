@@ -1,0 +1,196 @@
+"""Unit cases for the pure functions of dashboard.py. dashboard-smoke.sh runs this file."""
+import json
+import os
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+sys.path.insert(0, HERE)
+import dashboard  # noqa: E402
+
+failed = 0
+
+
+def check(name, got, want):
+    global failed
+    if got == want:
+        print("PASS unit: " + name)
+    else:
+        failed += 1
+        print("FAIL unit: %s: got %r, want %r" % (name, got, want))
+
+
+def init(resumed=False):
+    return {"cmd": "init", "id": None, "changes": {"resumed": resumed, "kind": "feature"}}
+
+
+def step(name="", ask=None, session=""):
+    return {"cmd": "step", "id": None, "changes": {"step": name, "question": ask, "session": session}}
+
+
+def add(tid, mode="micro"):
+    return {"cmd": "add", "id": tid, "changes": {"id": tid, "mode": mode, "status": "todo"}}
+
+
+def task(tid, status="todo", mode="micro"):
+    return {"id": tid, "title": tid, "mode": mode, "status": status}
+
+
+def chain(log, tasks=(), brief="", plan="", kind="feature"):
+    board = {"kind": kind, "tasks": list(tasks)}
+    log = [dict(e, ts="2026-01-01T00:00:%02dZ" % i) for i, e in enumerate(log)]
+    return dashboard.lead_steps(board, brief, plan, list(tasks), log, "/nonexistent")
+
+
+def view(steps):
+    return [(s["name"], s["status"]) for s in steps]
+
+
+def by(steps, name):
+    return [s for s in steps if s["name"] == name][0]
+
+
+# Fresh run and role tasks.
+steps, q, guessed = chain([init()])
+check("fresh init: Interview now", by(steps, "Interview")["status"], "now")
+check("fresh init: later steps planned", by(steps, "Build")["status"], "planned")
+check("fresh init: not guessed", guessed, False)
+steps, q, guessed = chain([init(), add("pm1", "product")], [task("pm1", mode="product")])
+check("role task keeps Interview now", by(steps, "Interview")["status"], "now")
+check("role task leaves Build planned", by(steps, "Build")["status"], "planned")
+
+# A code task after the Plan step ends Plan and starts Build.
+steps, q, guessed = chain([init(), step("Plan"), add("t1")], [task("t1")])
+check("Plan done after a code task", by(steps, "Plan")["status"], "done")
+check("Interview done before the first recorded step", by(steps, "Interview")["status"], "done")
+check("Build now with a count", (by(steps, "Build")["status"], by(steps, "Build")["note"]), ("now", "0 of 1 tasks"))
+check("no other step is now", [s["name"] for s in steps if s["status"] == "now"], ["Build"])
+steps, q, guessed = chain([init(), add("t1")], [task("t1")])
+check("a code task with no step ends Interview", (by(steps, "Interview")["status"], by(steps, "Build")["status"]), ("done", "now"))
+
+# Review adds tasks while the lead is in PR review.
+steps, q, guessed = chain([init(), step("PR review"), add("t1"), add("t2")], [task("t1", "done"), task("t2")])
+check("PR review stays now", by(steps, "PR review")["status"], "now")
+check("Build now beside it", (by(steps, "Build")["status"], by(steps, "Build")["note"]), ("now", "1 of 2 tasks"))
+
+# Stepping back.
+steps, q, guessed = chain([init(), step("Complexity review"), step("Pull request"), step("Complexity review")],
+                          [task("t1", "done")])
+check("step back plans later steps", (by(steps, "Complexity review")["status"], by(steps, "Pull request")["status"]), ("now", "planned"))
+
+# Skipped steps.
+steps, q, guessed = chain([init(), step("Complexity review"), step("Retrospective")], [task("t1", "done")])
+names = [s["name"] for s in steps]
+check("skipped PR steps are left out", ("Pull request" in names, "PR review" in names), (False, False))
+check("Retrospective now", by(steps, "Retrospective")["status"], "now")
+
+# Extra step.
+steps, q, guessed = chain([init(), step("PR review"), step("Paid evals")], [task("t1", "done")])
+names = [s["name"] for s in steps]
+check("extra step follows the step before it", names[names.index("PR review") + 1], "Paid evals")
+check("extra step is now", by(steps, "Paid evals")["status"], "now")
+
+# Questions.
+log = [init(), step("Plan", "Approve?")]
+steps, q, guessed = chain(log)
+check("question open", q, "Approve?")
+check("step with a question waits", by(steps, "Plan")["status"], "waiting")
+steps, q, guessed = chain(log + [step("Build")])
+check("a step keeps the question", q, "Approve?")
+steps, q, guessed = chain(log + [step("", "")])
+check("an empty ask clears it", q, "")
+steps, q, guessed = chain(log + [step("", "Second?")])
+check("a new ask replaces it", q, "Second?")
+steps, q, guessed = chain(log + [init(True)])
+check("a resume clears the question", q, "")
+check("a resume keeps the step", by(steps, "Plan")["status"], "now")
+
+# Solo and back to a team.
+solo = "## Decisions\n- Size check: solo\n"
+steps, q, guessed = chain([init(), step("Plan", "Ok?")], brief=solo)
+check("solo shows no step now or planned", [s["status"] for s in steps if s["status"] in ("now", "planned", "waiting")], [])
+check("solo shows no question", q, "")
+team = solo + "- Size check: team\n"
+steps, q, guessed = chain([init(), step("Plan"), step("Build"), step("Plan")], [task("t1", "done")], brief=team)
+check("back to a team: Plan now", by(steps, "Plan")["status"], "now")
+steps, q, guessed = chain([init(), step("Plan"), add("t1")], [task("t1")], brief=team)
+check("back to a team: a task after the step ends Plan", by(steps, "Plan")["status"], "done")
+
+# Finished and stopped.
+fin = "## Decisions\n- Run: finished\n"
+steps, q, guessed = chain([init(), step("Plan"), add("t1"), step("Report", "Old?")], [task("t1", "done")], brief=fin)
+check("finished: nothing now or planned", [s["status"] for s in steps if s["status"] != "done"], [])
+check("finished: Report done", by(steps, "Report")["status"], "done")
+check("finished: no question", q, "")
+steps, q, guessed = chain([init(), step("Plan"), add("t1"), add("t2")], [task("t1", "done"), task("t2")], brief=fin)
+check("stopped run: Build note", by(steps, "Build")["note"], "stopped, 1 of 2 tasks")
+check("stopped run: no Report", "Report" in [s["name"] for s in steps], False)
+
+# Complexity review ends by its done line.
+cx = "## Decisions\n- Complexity pass: r done\n"
+steps, q, guessed = chain([init(), step("Complexity review")], [task("t1", "done")], brief=cx)
+check("complexity done: no step now", [s["name"] for s in steps if s["status"] == "now"], [])
+check("complexity done: Complexity review done", by(steps, "Complexity review")["status"], "done")
+check("complexity done: Pull request planned", by(steps, "Pull request")["status"], "planned")
+steps, q, guessed = chain([init(), step("Complexity review")], [task("t1", "done")],
+                          brief="- Complexity pass: r done\n- Complexity pass: s started\n")
+check("complexity open while a repo is started", by(steps, "Complexity review")["status"], "now")
+
+# No GitHub and poc.
+steps, q, guessed = chain([init(), step("Plan")], brief="- No PR: no GitHub remote\n")
+check("no GitHub: no PR steps", [n for n in [s["name"] for s in steps] if "P" == n[0] and "R" in n], [])
+steps, q, guessed = chain([init(), step("Smoke run")], kind="poc")
+check("poc steps", [s["name"] for s in steps],
+      ["Interview", "Goal and done list", "Plan", "Build", "Smoke run", "Retrospective", "Report"])
+
+# Guess for older runs.
+dod = "## Definition of Done\n- DoD-1: it works\n"
+steps, q, guessed = chain([init(), add("t1")], [task("t1")], brief=dod)
+check("older run with a DoD, no step event: guessed", guessed, True)
+
+# Coverage and DoD.
+t1, t2, t3 = task("t1", "done"), task("t2", "done"), task("t3")
+plan = "## Coverage\nDoD-1: t1. DoD-2: lead, Phase 5.\n"
+cov = dashboard.coverage(plan, [t1, t2, t3])
+check("coverage: linked", cov.get(1), {"tasks": ["t1"], "lead": False})
+check("coverage: lead", cov.get(2), {"tasks": [], "lead": True})
+check("coverage: absent", cov.get(3), None)
+cov = dashboard.coverage("## Coverage\n- DoD-13 to DoD-16: Phase 5. DoD-17: t2.\n- DoD-1, DoD-2: t1 to t3\n", [t1, t2, t3])
+check("coverage: DoD range", sorted(n for n in cov if n >= 13), [13, 14, 15, 16, 17])
+check("coverage: range of ids", cov[2]["tasks"], ["t1", "t2", "t3"])
+check("coverage: several items", cov[1]["tasks"], ["t1", "t2", "t3"])
+cov = dashboard.coverage("### Plan coverage\n1. DoD-4: t2\n", [t1, t2, t3])
+check("coverage: a heading with coverage in it", cov.get(4), {"tasks": ["t2"], "lead": False})
+
+brief = "## Definition of Done\n- DoD-1: built\n- DoD-2: by lead\n- DoD-3: nobody\n- DoD-4: dropped\n- DoD-5: open\n"
+plan = "## Coverage\nDoD-1: t1. DoD-2: lead. DoD-4: t4. DoD-5: t3.\n"
+items = dashboard.dod_items(brief, plan, {}, [t1, t3, task("t4", "dropped")])
+check("DoD statuses", [d["status"] for d in items], ["built", "lead", "unlinked", "open", "open"])
+
+# The plan accepts two heading levels.
+entries = dashboard.plan_entries("## t1: First\n- why: a\ncovers DoD-1\n### t2: Second\nbody\n")
+check("plan entries: both levels", sorted(entries), ["t1", "t2"])
+check("plan entries: covers", entries["t1"]["covers"], [1])
+
+# Torn last line and damaged folders.
+tmp = tempfile.mkdtemp()
+try:
+    team_dir = os.path.join(tmp, ".bf", "team")
+    for name, board in (("good", "{\"tasks\": []}"), ("bad", "{not json")):
+        os.makedirs(os.path.join(team_dir, name))
+        with open(os.path.join(team_dir, name, "board.json"), "w") as f:
+            f.write(board)
+    with open(os.path.join(team_dir, "good", "events.jsonl"), "w") as f:
+        f.write(json.dumps({"ts": "2026-01-01T00:00:00Z", "cmd": "init", "changes": {}}) + "\n{\"ts\": \"2026-01-0")
+    with open(os.path.join(team_dir, "current"), "w") as f:
+        f.write("good\n")
+    check("torn last line: other events count", len(dashboard.events(os.path.join(team_dir, "good"))), 1)
+    check("runs skips a damaged folder", [r["name"] for r in dashboard.runs(team_dir)], ["good"])
+    check("the default run is the current one", dashboard.state(team_dir, None)["run"], "good")
+finally:
+    import shutil
+    shutil.rmtree(tmp, ignore_errors=True)
+
+print("---- unit: %d failed" % failed)
+sys.exit(1 if failed else 0)
