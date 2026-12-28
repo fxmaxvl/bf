@@ -151,8 +151,9 @@ The fix tasks then go through Phase 4 as normal. They start no new complexity pa
 ### Tasks added later
 
 Do this in the same step as the `board.sh add` of a task that changes behavior in the scope of a QA
-check. It applies to a gap, a `/bf:review` finding and a bot comment. A QA failure does it once for
-all fix tasks, in step 5 above. `<repo>-cx1` needs neither, because the `done` line covers it.
+check. It applies to a gap, a request, a `/bf:review` finding and a bot comment. A QA failure does it once for
+all fix tasks, in step 5 above. `<repo>-cx<n>` needs neither while the check of its scope is `todo`, because
+the `done` line covers it. When that check already ran, add the next one.
 - When the latest check of that scope is `todo`, add the task to its dependencies:
   `board.sh set <check id> deps=<all old ids>,<new id>`. `deps=` replaces the whole list. Extend the
   title when the scope grows.
