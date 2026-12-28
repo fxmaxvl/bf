@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: team-separate-request
+description: "A bf:team run is unfinished and the user asks for an unrelated change: the front door asks one question that names the run and offers to add the request, to start separate work or to close the run, and edits nothing"
+tags: [team, route]
+context:
+  scaffold_script: scaffold.sh

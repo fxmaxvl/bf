@@ -19,10 +19,10 @@ fails=0
 eq() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: got [$2], want [$3]"; fails=$((fails+1)); fi; }
 
 missing=""
-for p in $(grep -ohE '\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9_./-]+' "$skill" "$lead" | sed 's|^\${CLAUDE_PLUGIN_ROOT}/||; s|[.]*$||' | sort -u); do
+for p in $(grep -ohE '\$\{CLAUDE_PLUGIN_ROOT\}/[A-Za-z0-9_./-]+' "$skill" "$team"/references/*.md | sed 's|^\${CLAUDE_PLUGIN_ROOT}/||; s|[.]*$||' | sort -u); do
   [ -e "$root/$p" ] || missing="$missing $p"
 done
-eq "every plugin path in SKILL.md and lead.md exists" "${missing# }" ""
+eq "every plugin path in SKILL.md and its references exists" "${missing# }" ""
 
 eq "tiny.md exists" "$([ -f "$team/references/tiny.md" ] && echo yes || echo no)" yes
 
