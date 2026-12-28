@@ -17,7 +17,8 @@ git checkout -q feat/greet
 git merge -q --no-ff -m "Merge task t1: greet.sh greets a name" team/greet/t1
 # t2 is in progress in its own worktree, with a commit and uncommitted work.
 git branch team/greet/t2
-dev="$(cd "$(mktemp -d)" && pwd -P)/dev-t2"
+mkdir -p .bf
+dev="$(cd .bf && pwd -P)/dev-t2"
 git worktree add -q "$dev" team/greet/t2
 printf '#!/usr/bin/env bash\necho "greet.sh smoke test"\n' > "$dev/src/greet-smoke.sh"
 git -C "$dev" add src && git -C "$dev" commit -q -m "t2: smoke test skeleton"
