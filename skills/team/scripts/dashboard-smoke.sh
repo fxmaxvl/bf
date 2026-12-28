@@ -10,6 +10,11 @@ pids=""
 cleanup() {
   for p in $pids; do kill "$p" 2>/dev/null || true; done
   rm -rf "$tmp"
+  # A server that start() detached stops by itself once its record is gone. Wait for the slowest one.
+  for _ in $(seq 1 30); do
+    pgrep -f "dashboard.py serve $tmp/" > /dev/null || break
+    sleep 0.3
+  done
 }
 trap cleanup EXIT
 export GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.com
@@ -28,6 +33,8 @@ for name in open xdg-open; do
   printf '#!/bin/sh\necho "$1" >> "%s/opened"\n' "$tmp" > "$tmp/bin/$name"
 done
 chmod +x "$tmp/bin/"*
+# The stubs come first for every call below, so that no real browser can start.
+export PATH="$tmp/bin:$PATH"
 
 pass=0
 fail() { echo "FAIL: $1"; [ -n "${2:-}" ] && echo "  got: $2"; exit 1; }
@@ -76,7 +83,7 @@ servers=0
 start_server() {
   servers=$((servers + 1))
   out_file="$tmp/server$servers.out"
-  PATH="$tmp/bin:$PATH" python3 -B "$HERE/dashboard.py" serve "$1" 0 > "$out_file" 2>&1 &
+  python3 -B "$HERE/dashboard.py" serve "$1" 0 > "$out_file" 2>&1 &
   pids="$pids $!"
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     [ -s "$out_file" ] && break
@@ -132,6 +139,125 @@ status_calls=$(grep -c ' status ' "$tmp/gitcalls" || true)
 [ "$status_calls" -le 1 ] || fail "five polls made $status_calls status calls"
 pass=$((pass + 1))
 grep -q -- '--no-optional-locks' "$tmp/gitcalls" || fail "git ran with optional locks"
+pass=$((pass + 1))
+
+echo "== start, reuse and stop"
+fresh() { mkdir -p "$tmp/$1/.bf/team/r"; echo '{"slug": "r", "tasks": []}' > "$tmp/$1/.bf/team/r/board.json"; echo r > "$tmp/$1/.bf/team/current"; echo "$tmp/$1/.bf/team"; }
+# start_py <scripts dir> <team dir> [python args after the call]: the JSON that start() returns
+start_py() {
+  python3 -B -c '
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import dashboard
+print(json.dumps(dashboard.start(sys.argv[2], dict(os.environ), *sys.argv[3:])))' "$@"
+}
+port_of() { python3 -c "import sys; print(sys.argv[1].split(':')[2].strip('/'))" "$1"; }
+alive() { get "$1" "127.0.0.1:$1" /health > /dev/null 2>&1; }
+gone_within() {
+  for _ in $(seq 1 $(($2 * 4))); do alive "$1" || return 0; sleep 0.25; done
+  return 1
+}
+url_of() { python3 -c "import json,sys; print(json.load(sys.stdin)['url'])" <<<"$1"; }
+
+t1=$(fresh p1)
+: > "$tmp/opened"
+first=$(start_py "$HERE" "$t1")
+check "first start gives a url and opens it" "d['url'].startswith('http://127.0.0.1:') and d['opened']==True" "$first"
+eq "the open stub got the url once" "$(wc -l < "$tmp/opened" | tr -d ' ')" "1"
+second=$(start_py "$HERE" "$t1")
+eq "a second start gives the same url" "$(url_of "$second")" "$(url_of "$first")"
+check "a second start opens no tab" "d['opened']==False" "$second"
+eq "the stub was not called again" "$(wc -l < "$tmp/opened" | tr -d ' ')" "1"
+
+t2=$(fresh p2)
+start_py "$HERE" "$t2" > "$tmp/c1.json" &
+c1=$!
+start_py "$HERE" "$t2" > "$tmp/c2.json" &
+c2=$!
+wait "$c1" "$c2"
+eq "two starts at once give one url" "$(url_of "$(cat "$tmp/c1.json")")" "$(url_of "$(cat "$tmp/c2.json")")"
+eq "and one server" "$(pgrep -f "dashboard.py serve $t2" | wc -l | tr -d ' ')" "1"
+
+t3=$(fresh p3)
+echo '{"port": 1}' > "$t3/dashboard.json"
+out=$(start_py "$HERE" "$t3")
+check "a record with a dead port gets a new server" "d['url']!='' and d['url']!='http://127.0.0.1:1/'" "$out"
+eq "the new server answers" "$(get "$(port_of "$(url_of "$out")")" "127.0.0.1:$(port_of "$(url_of "$out")")" /health | python3 -c "import json,sys; print(json.load(sys.stdin)['status'])")" "200"
+
+t4=$(fresh p4)
+python3 -B -c '
+import http.server, sys
+s = http.server.HTTPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequestHandler)
+print(s.server_address[1], flush=True)
+s.serve_forever()' > "$tmp/foreign.out" 2> /dev/null &
+pids="$pids $!"
+for _ in 1 2 3 4 5 6 7 8; do [ -s "$tmp/foreign.out" ] && break; sleep 0.25; done
+foreign=$(cat "$tmp/foreign.out")
+echo "{\"port\": $foreign}" > "$t4/dashboard.json"
+out=$(start_py "$HERE" "$t4")
+check "a foreign server on the recorded port is left alone" "d['url']!='' and ':$foreign/' not in d['url']" "$out"
+python3 -c "import socket; socket.create_connection(('127.0.0.1', $foreign), 2).close()" || fail "the foreign server stopped answering"
+pass=$((pass + 1))
+
+p1=$(port_of "$(url_of "$first")")
+p2=$(port_of "$(url_of "$(cat "$tmp/c1.json")")")
+check "each project has its own server" "$p1 != $p2" "{}"
+
+copy="$tmp/copy"
+mkdir -p "$copy" && cp -R "$HERE/.." "$copy/team"
+sed -i.bak 's#<title>bf:team</title>#<title>bf:team copy</title>#' "$copy/team/assets/dashboard.html" && rm "$copy/team/assets/dashboard.html.bak"
+out=$(start_py "$copy/team/scripts" "$t1")
+check "a copy of the plugin gets its own server" "d['url']!='' and d['url']!=$(python3 -c "import json,sys; print(json.dumps(sys.argv[1]))" "$(url_of "$first")")" "$out"
+gone_within "$p1" 9 || fail "the old server did not stop after a replacement"
+pass=$((pass + 1))
+
+t5=$(fresh p5)
+out=$(BF_TEAM_DASHBOARD_IDLE=1 start_py "$HERE" "$t5")
+p5=$(port_of "$(url_of "$out")")
+gone_within "$p5" 8 || fail "an unwatched server did not stop with a one second limit"
+pass=$((pass + 1))
+
+t6=$(fresh p6)
+printf '## Decisions\n- Run: finished\n' > "$t6/r/brief.md"
+out=$(BF_TEAM_DASHBOARD_IDLE=2 start_py "$HERE" "$t6")
+p6=$(port_of "$(url_of "$out")")
+stopped=no
+for _ in $(seq 1 24); do
+  alive "$p6" || { stopped=yes; break; }
+  get "$p6" "127.0.0.1:$p6" /state > /dev/null 2>&1 || true
+  sleep 0.5
+done
+eq "a finished run stops its server, also while a page polls" "$stopped" "yes"
+
+t7=$(fresh p7)
+out=$(BF_TEAM_DASHBOARD_IDLE=2 start_py "$HERE" "$t7")
+p7=$(port_of "$(url_of "$out")")
+for _ in $(seq 1 14); do get "$p7" "127.0.0.1:$p7" /state > /dev/null; sleep 0.5; done
+alive "$p7" || fail "a polled, unfinished run lost its server"
+pass=$((pass + 1))
+
+: > "$tmp/opened"
+for var in SSH_CONNECTION CI; do
+  out=$(export "$var=1"; start_py "$HERE" "$(fresh "env$var")")
+  check "$var: url, no tab" "d['url']!='' and d['opened']==False and d['reason']!=''" "$out"
+done
+out=$(unset DISPLAY; start_py "$HERE" "$(fresh envlinux)" linux)
+check "Linux with no display: url, no tab" "d['url']!='' and d['opened']==False" "$out"
+eq "no stub was called" "$(wc -l < "$tmp/opened" | tr -d ' ')" "0"
+
+t8=$(fresh p8)
+out=$(BF_TEAM_DASHBOARD=off start_py "$HERE" "$t8")
+check "off switch: no url, a reason" "d['url']=='' and d['reason']!=''" "$out"
+out=$(CLAUDE_CODE_ENTRYPOINT=sdk-cli start_py "$HERE" "$t8")
+check "headless session: no url, a reason" "d['url']=='' and d['reason']!=''" "$out"
+[ ! -e "$t8/dashboard.json" ] || fail "a disabled start wrote a record"
+pass=$((pass + 1))
+
+t9=$(fresh p9)
+out=$(start_py "$HERE" "$t9")
+p9=$(port_of "$(url_of "$out")")
+rm -rf "$tmp/p9"
+gone_within "$p9" 8 || fail "the server outlived its project folder"
 pass=$((pass + 1))
 
 echo "dashboard-smoke: $pass passed"

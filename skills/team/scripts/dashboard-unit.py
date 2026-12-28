@@ -192,5 +192,30 @@ finally:
     import shutil
     shutil.rmtree(tmp, ignore_errors=True)
 
+# Browser rules.
+def found(path):
+    return "/usr/bin/" + path
+
+
+def none_found(path):
+    return None
+
+
+check("macOS uses open", dashboard.browser_command({}, "darwin", found), ("open", ""))
+check("Linux with DISPLAY uses xdg-open", dashboard.browser_command({"DISPLAY": ":0"}, "linux", found), ("xdg-open", ""))
+check("Linux with WAYLAND_DISPLAY uses xdg-open", dashboard.browser_command({"WAYLAND_DISPLAY": "w"}, "linux", found), ("xdg-open", ""))
+check("Linux with no display opens nothing", dashboard.browser_command({}, "linux", found)[0], "")
+check("SSH_CONNECTION opens nothing", dashboard.browser_command({"SSH_CONNECTION": "a b c d"}, "darwin", found)[0], "")
+check("SSH_TTY opens nothing", dashboard.browser_command({"SSH_TTY": "/dev/pts/1"}, "darwin", found)[0], "")
+check("CI opens nothing", dashboard.browser_command({"CI": "true"}, "darwin", found)[0], "")
+check("a missing command opens nothing", dashboard.browser_command({}, "darwin", none_found)[0], "")
+check("every refusal gives a reason", bool(dashboard.browser_command({"CI": "1"}, "darwin", found)[1]), True)
+check("off switch", dashboard.disabled({"BF_TEAM_DASHBOARD": "off"})[0], True)
+check("headless session", dashboard.disabled({"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"})[0], True)
+check("interactive session", dashboard.disabled({"CLAUDE_CODE_ENTRYPOINT": "cli"}), (False, ""))
+check("idle limits from the env", dashboard.limits({"BF_TEAM_DASHBOARD_IDLE": "7"}), (7.0, 7.0))
+check("default idle limits", dashboard.limits({}), (14400.0, 1800.0))
+check("a bad idle value falls back", dashboard.limits({"BF_TEAM_DASHBOARD_IDLE": "x"}), (14400.0, 1800.0))
+
 print("---- unit: %d failed" % failed)
 sys.exit(1 if failed else 0)

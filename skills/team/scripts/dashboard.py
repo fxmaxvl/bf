@@ -2,9 +2,12 @@
 """Live page for bf:team runs. It reads the run folder and changes nothing in it.
 board.sh imports this module, so no code runs at import. Python 3.9, standard library only.
 Usage: dashboard.py serve <team_dir> [port]"""
+import fcntl
+import http.client
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -22,6 +25,8 @@ POC = ['Interview', 'Goal and done list', 'Plan', 'Build', 'Smoke run', 'Retrosp
 PR_STEPS = ('Pull request', 'PR review')
 EARLY = ('Interview', 'Goal and done list', 'Plan')
 LIVE_TTL = 10
+REOPEN_AFTER = 75
+IDLE_LIMIT, OVER_LIMIT = 14400.0, 1800.0
 PAGE = os.path.join(HERE, '..', 'assets', 'dashboard.html')
 CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
        "connect-src 'self'; frame-ancestors 'none'")
@@ -441,9 +446,174 @@ def make_server(team_dir, port):
     return server
 
 
+def disabled(env):
+    """(True, reason) when no server and no browser may start."""
+    if env.get('BF_TEAM_DASHBOARD') == 'off':
+        return True, 'turned off by BF_TEAM_DASHBOARD=off'
+    if env.get('CLAUDE_CODE_ENTRYPOINT', '').startswith('sdk'):
+        return True, 'headless session'
+    return False, ''
+
+
+def limits(env):
+    """(idle seconds, seconds a finished or solo run keeps its page). BF_TEAM_DASHBOARD_IDLE replaces both."""
+    try:
+        v = float(env['BF_TEAM_DASHBOARD_IDLE'])
+        return v, v
+    except (KeyError, ValueError):
+        return IDLE_LIMIT, OVER_LIMIT
+
+
+def browser_command(env, platform, which=shutil.which):
+    """(command name, '') or ('', reason). Opening a tab needs a desktop, and none on SSH or in CI."""
+    for name in ('SSH_CONNECTION', 'SSH_TTY', 'CI'):
+        if env.get(name):
+            return '', 'no browser: %s is set' % name
+    if platform == 'darwin':
+        cmd = 'open'
+    elif env.get('DISPLAY') or env.get('WAYLAND_DISPLAY'):
+        cmd = 'xdg-open'
+    else:
+        return '', 'no browser: no display'
+    if not which(cmd):
+        return '', 'no browser: %s is missing' % cmd
+    return cmd, ''
+
+
+def probe(port, timeout=1):
+    """The /health answer of whatever listens on port, or None."""
+    try:
+        c = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
+        try:
+            c.request('GET', '/health', headers={'Host': '127.0.0.1:%d' % port})
+            r = c.getresponse()
+            data = json.loads(r.read().decode())
+        finally:
+            c.close()
+        return data if r.status == 200 and isinstance(data, dict) else None
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+
+
+def _ours(health, team_dir):
+    return bool(health) and health.get('app') == 'bf-team-dashboard' \
+        and health.get('team_dir') == os.path.realpath(team_dir) \
+        and health.get('scripts') == os.path.realpath(HERE)
+
+
+def _recorded_port(team_dir):
+    info = load(os.path.join(team_dir, 'dashboard.json'))
+    port = info.get('port') if isinstance(info, dict) else None
+    return port if isinstance(port, int) and not isinstance(port, bool) else 0
+
+
+def _locked(path, seconds):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o644)
+    end = time.time() + seconds
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except OSError:
+            if time.time() > end:
+                os.close(fd)
+                return None
+            time.sleep(0.05)
+
+
+def start(team_dir, env, platform=sys.platform):
+    """Start the server for team_dir, or find the one that runs. Returns {url, opened, reason}. It never raises."""
+    out = {'url': '', 'opened': False, 'reason': ''}
+    try:
+        off, reason = disabled(env)
+        if off:
+            out['reason'] = reason
+            return out
+        if not os.path.isdir(team_dir):
+            out['reason'] = 'no run folder'
+            return out
+        fd = _locked(os.path.join(team_dir, 'dashboard.lock'), 6)
+        if fd is None:
+            out['reason'] = 'another start holds the lock'
+            return out
+        try:
+            health, started = probe(_recorded_port(team_dir)), False
+            if not _ours(health, team_dir):
+                started = True
+                subprocess.Popen([sys.executable, '-B', os.path.join(HERE, 'dashboard.py'), 'serve', team_dir],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 cwd='/', env=env, start_new_session=True)
+                health, end = None, time.time() + 3
+                while time.time() < end and not _ours(health, team_dir):
+                    time.sleep(0.05)
+                    port = _recorded_port(team_dir)
+                    health = probe(port) if port else None
+            if not _ours(health, team_dir):
+                out['reason'] = 'the page server did not answer in 3 seconds'
+                return out
+        finally:
+            os.close(fd)
+        out['url'] = 'http://127.0.0.1:%d/' % _recorded_port(team_dir)
+        cmd, why = browser_command(env, platform, lambda c: shutil.which(c, path=env.get('PATH')))
+        if not cmd:
+            out['reason'] = why
+        elif started or health.get('seen', 0) > REOPEN_AFTER:
+            subprocess.Popen([cmd, out['url']], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, env=env, start_new_session=True)
+            out['opened'] = True
+        else:
+            out['reason'] = 'the page is already open'
+    except Exception as e:  # start never breaks the caller
+        out['reason'] = 'could not start the page server: %s' % e
+    return out
+
+
+def watch(server, env):
+    """Stop the server when its record is gone or names another port, when nobody asks, or when the run is over."""
+    idle, over = limits(env)
+    interval = min(5.0, max(0.25, min(idle, over) / 2))
+    own = server.server_address[1]
+    over_since = None
+    while True:
+        time.sleep(interval)
+        now = time.time()
+        if _recorded_port(server.team_dir) != own or now - server.last_seen > idle:
+            break
+        cur = text(os.path.join(server.team_dir, 'current')).strip()
+        if cur and run_mode(text(os.path.join(server.team_dir, cur, 'brief.md'))) != 'team':
+            over_since = over_since or now
+            if now - over_since > over:
+                break
+        else:
+            over_since = None
+    server.shutdown()
+
+
+def record_port(team_dir, port):
+    tmp = os.path.join(team_dir, 'dashboard.json.%d.tmp' % os.getpid())
+    with open(tmp, 'w') as f:
+        json.dump({'port': port}, f)
+    os.replace(tmp, os.path.join(team_dir, 'dashboard.json'))
+
+
+def serve(team_dir, port):
+    """Bind the asked port, else the recorded one, else any free one. Then write the record and serve."""
+    server = None
+    for want in ([port] if port else [_recorded_port(team_dir), 0]):
+        try:
+            server = make_server(team_dir, want)
+            break
+        except OSError:
+            continue
+    if server is None:
+        sys.exit('no port')
+    record_port(team_dir, server.server_address[1])
+    print('http://127.0.0.1:%d/' % server.server_address[1], flush=True)
+    threading.Thread(target=watch, args=(server, dict(os.environ)), daemon=True).start()
+    server.serve_forever()
+
+
 if __name__ == '__main__':
     if len(sys.argv) < 3 or sys.argv[1] != 'serve':
         sys.exit('usage: dashboard.py serve <team_dir> [port]')
-    srv = make_server(os.path.abspath(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 0)
-    print('http://127.0.0.1:%d/' % srv.server_address[1], flush=True)
-    srv.serve_forever()
+    serve(os.path.abspath(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 0)
