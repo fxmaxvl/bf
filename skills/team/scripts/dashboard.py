@@ -475,7 +475,7 @@ def start(team_dir, env, platform=sys.platform):
             out['reason'] = reason
             return out
         if not os.path.isdir(team_dir):
-            out['reason'] = 'no run folder'
+            out['reason'] = 'no team folder'
             return out
         with open(os.path.join(team_dir, 'dashboard.lock'), 'a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)

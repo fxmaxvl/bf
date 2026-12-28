@@ -185,7 +185,7 @@
 #   changes  init: {resumed, kind}. add: the new task. set: {field: [old, new]}, and rework gives [n, n+k] for k repeats of rework=+1.
 #            recover: {worktree: [old, '']} when it cleared the recorded worktree, else {}.
 #            step: {step, question, session}. step is the name or '', question is null when --ask was absent,
-#            and session is CLAUDE_CODE_SESSION_ID or ''.
+#            and session is --from, else CLAUDE_CODE_SESSION_ID, else ''.
 #            branch: {branch: [old, new]}. merge: {status: [old, "done"]}. repo: {repo: name}.
 #   result   the object the command printed, for merge, recover, repo, cleanup and prune-harness. For merge, cleanup
 #            and prune-harness it carries harness_deleted (branch names) and harness_kept (branch and

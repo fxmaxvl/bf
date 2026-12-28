@@ -5,7 +5,7 @@ A POC run (`board.sh init --kind poc`) builds a proof of concept with the team. 
 work. Its hard rule holds for the whole run. No git: no branches, no worktrees, no commits, no PR.
 Reading repo state is fine. Where this file and the team phases differ, this file wins.
 
-The steps of the live page are `Goal and done list`, `Plan`, `Smoke run` and `Retrospective`. Record each with `board.sh step`, as the **Live page** paragraph of `lead.md` says.
+The steps to record in a poc run are `Goal and done list`, `Plan`, `Smoke run` and `Retrospective`. Record each with `board.sh step`, as the **Live page** paragraph of `lead.md` says.
 
 ## Phase 1: Interview
 
