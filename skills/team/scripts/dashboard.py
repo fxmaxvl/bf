@@ -3,11 +3,11 @@
 board.sh imports this module, so no code runs at import. Python 3.9, standard library only.
 Usage: dashboard.py serve <team_dir> [port]"""
 import fcntl
-import http.client
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -434,18 +434,23 @@ def browser_command(env, platform, which=shutil.which):
     return cmd, ''
 
 
-def probe(port, timeout=1):
-    """The /health answer of whatever listens on port, or None."""
+def probe(port, seconds=1, limit=16384):
+    """The /health answer of whatever listens on port, or None. It takes at most `seconds` and reads `limit` bytes."""
+    end = time.time() + seconds
     try:
-        c = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
-        try:
-            c.request('GET', '/health', headers={'Host': '127.0.0.1:%d' % port})
-            r = c.getresponse()
-            data = json.loads(r.read().decode())
-        finally:
-            c.close()
-        return data if r.status == 200 and isinstance(data, dict) else None
-    except (OSError, ValueError, http.client.HTTPException):
+        with socket.create_connection(('127.0.0.1', port), seconds) as c:
+            c.sendall(b'GET /health HTTP/1.0\r\nHost: 127.0.0.1:%d\r\n\r\n' % port)
+            data = b''
+            while len(data) < limit and end > time.time():
+                c.settimeout(end - time.time())
+                chunk = c.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+        head, _, body = data.partition(b'\r\n\r\n')
+        info = json.loads(body.decode())
+        return info if b' 200 ' in head.split(b'\r\n')[0] and isinstance(info, dict) else None
+    except (OSError, ValueError):
         return None
 
 

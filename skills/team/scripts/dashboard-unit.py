@@ -2,8 +2,11 @@
 import json
 import os
 import shutil
+import socket
 import sys
 import tempfile
+import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
@@ -277,6 +280,32 @@ check("a long sleep is not idle time", watched("", [0, 3600, 0]), False)
 check("a page that never asks still stops the server", watched("", [0, 0, 0, 0]), True)
 check("a long sleep is not time after the run ended", watched("- Run: finished\n", [0, 3600, 0]), False)
 check("a finished run still stops the server", watched("- Run: finished\n", [0, 0, 0, 0]), True)
+
+# A server that answers slowly cannot hold probe for long.
+def slow_server():
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+
+    def serve():
+        conn, _ = listener.accept()
+        try:
+            conn.recv(1024)
+            conn.sendall(b"HTTP/1.0 200 OK\r\n\r\n")
+            for _ in range(8):
+                time.sleep(0.5)
+                conn.sendall(b" ")
+        except OSError:
+            pass
+        conn.close()
+        listener.close()
+    threading.Thread(target=serve, daemon=True).start()
+    return listener.getsockname()[1]
+
+
+began = time.time()
+got = dashboard.probe(slow_server())
+check("probe gives up on a slow answer within about a second", (got, time.time() - began < 2), (None, True))
 
 # Browser rules.
 def found(path):
