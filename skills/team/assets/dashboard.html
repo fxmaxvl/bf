@@ -72,6 +72,7 @@ button{cursor:pointer}
 .cols ul{list-style:none;margin:0;padding:0}
 #dod li{display:grid;grid-template-columns:22px 1fr;gap:8px;padding:7px 0;border-top:1px solid var(--line)}
 #dod .built span{color:var(--done);font-weight:700}#dod .open span{color:var(--now);font-weight:700}#dod span{color:var(--soft)}
+#dod .none{display:block;color:var(--soft)}
 #dod small{color:var(--soft);font-size:13px}
 #log li{display:grid;grid-template-columns:104px 1fr;gap:10px;padding:5px 0;font-size:14px}
 #log time{color:var(--soft);font-variant-numeric:tabular-nums}
@@ -165,7 +166,7 @@ function dod(){
   const mark={built:'✓',open:'●',lead:'○',unlinked:'○'};
   $('dod').replaceChildren(...(S.dod.length?S.dod.map(d=>{const li=el('li',d.status),b=el('div','',d.text+' ');
     b.append(el('small','',d.status==='lead'?'The lead checks this.':d.status==='unlinked'?'No task is linked to this item in the plan.':(d.status==='built'?'Built in ':'Open: ')+d.tasks.join(', ')));
-    li.append(el('span','',mark[d.status]),b);return li}):[el('li','','The goal and the done list are not agreed yet.')]));
+    li.append(el('span','',mark[d.status]),b);return li}):[el('li','none','The goal and the done list are not agreed yet.')]));
 }
 function log(){
   const title=id=>S.tasks.find(t=>t.id===id)?.title||id;
