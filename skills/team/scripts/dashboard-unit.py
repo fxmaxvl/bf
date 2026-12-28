@@ -210,17 +210,19 @@ check("plan entries: covers", entries["t1"]["covers"], [1])
 tmp = tempfile.mkdtemp()
 try:
     team_dir = os.path.join(tmp, ".bf", "team")
-    for name, board in (("good", "{\"tasks\": []}"), ("bad", "{not json")):
+    for name, board in (("good", "{\"tasks\": []}"), ("bad", "{not json"), ("null", "{\"tasks\": null}")):
         os.makedirs(os.path.join(team_dir, name))
         with open(os.path.join(team_dir, name, "board.json"), "w") as f:
             f.write(board)
     with open(os.path.join(team_dir, "good", "events.jsonl"), "w") as f:
-        f.write(json.dumps({"ts": "2026-01-01T00:00:00Z", "cmd": "init", "changes": {}}) + "\n{\"ts\": \"2026-01-0")
+        f.write(json.dumps({"ts": "2026-01-01T00:00:00Z", "cmd": "init", "changes": {}}) + "\n")
+        f.write(json.dumps({"ts": 5, "cmd": "init", "changes": {}}) + "\n")
+        f.write(json.dumps({"ts": "2026-01-01T00:00:01Z", "cmd": "step", "changes": "x"}) + "\n{\"ts\": \"2026-01-0")
     with open(os.path.join(team_dir, "current"), "w") as f:
         f.write("good\n")
-    check("torn last line: other events count", len(dashboard.events(os.path.join(team_dir, "good"))), 1)
+    check("torn last line and damaged lines: the good event counts", len(dashboard.events(os.path.join(team_dir, "good"))), 1)
     check("runs skips a damaged folder", [r["name"] for r in dashboard.runs(team_dir)], ["good"])
-    check("the default run is the current one", dashboard.state(team_dir, None)["run"], "good")
+    check("state still works with a damaged folder and event lines", dashboard.state(team_dir, None)["run"], "good")
 finally:
     import shutil
     shutil.rmtree(tmp, ignore_errors=True)

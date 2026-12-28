@@ -80,7 +80,8 @@ def events(d):
             e = json.loads(line)
         except ValueError:
             continue
-        if isinstance(e, dict) and e.get('ts') and e.get('cmd'):
+        if isinstance(e, dict) and isinstance(e.get('ts'), str) and isinstance(e.get('cmd'), str) \
+                and isinstance(e.get('changes') or {}, dict):
             out.append(e)
     return out
 
@@ -91,7 +92,7 @@ def runs(team_dir):
         for name in os.listdir(team_dir):
             d = os.path.join(team_dir, name)
             board = load(os.path.join(d, 'board.json')) if os.path.isfile(os.path.join(d, 'board.json')) else None
-            if not isinstance(board, dict):
+            if not isinstance(board, dict) or not isinstance(board.get('tasks', []), list):
                 continue
             log = events(d)
             tasks = [t for t in board.get('tasks', []) if isinstance(t, dict)]
