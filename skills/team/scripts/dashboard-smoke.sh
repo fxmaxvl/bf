@@ -329,6 +329,9 @@ mkrepo "$repo3"
 out=$(cd "$repo3" && echo "idea" | bash "$bad/team/scripts/board.sh" init --slug broken)
 check "a broken dashboard.py does not break init" "d['slug']=='broken' and d['dashboard']['url']=='' and d['dashboard']['reason']!=''" "$out"
 
+out=$(cd "$repo3" && bash "$bad/team/scripts/board.sh" step Plan 2>&1 || true)
+check "a broken dashboard.py gives step the JSON error form" "d['error']=='dashboard_unreadable'" "$out"
+
 nogit="$tmp/nogit"
 mkdir -p "$nogit"
 out=$(cd "$nogit" && echo "idea" | bash "$BOARD" init --slug spike --kind poc)

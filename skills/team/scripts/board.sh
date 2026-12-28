@@ -506,7 +506,10 @@ def cmd_step(args):
     if (not name and 'ask' not in f) or len(name) > 40 or set(f) - {'ask', 'from'}:
         fail('bad_args', 'step <name, 1 to 40 characters> [--ask <question>] [--from <session>]')
     p, board = load()
-    import dashboard
+    try:
+        import dashboard
+    except Exception as e:
+        fail('dashboard_unreadable', str(e))
     question, asked_in = dashboard.open_question(dashboard.events(p['run_dir']))
     session = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
     ask = one(f['ask']) if 'ask' in f else None
