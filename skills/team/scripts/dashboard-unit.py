@@ -37,8 +37,8 @@ def task(tid, status="todo", mode="micro"):
     return {"id": tid, "title": tid, "mode": mode, "status": status}
 
 
-def chain(log, tasks=(), brief="", plan="", kind="feature"):
-    board = {"kind": kind, "tasks": list(tasks)}
+def chain(log, tasks=(), brief="", plan="", kind="feature", **extra):
+    board = dict(extra, kind=kind, tasks=list(tasks))
     log = [dict(e, ts="2026-01-01T00:00:%02dZ" % i) for i, e in enumerate(log)]
     return dashboard.lead_steps(board, brief, plan, list(tasks), log, "/nonexistent")
 
@@ -152,8 +152,12 @@ steps, q, guessed = chain([init(), step("Complexity review")], [task("t1", "done
 check("complexity open while a repo is started", by(steps, "Complexity review")["status"], "now")
 
 # No GitHub and poc.
-steps, q, guessed = chain([init(), step("Plan")], brief="- No PR: no GitHub remote\n")
-check("no GitHub: no PR steps", [n for n in [s["name"] for s in steps] if "P" == n[0] and "R" in n], [])
+steps, q, guessed = chain([init(), step("Plan")], has_github=False)
+check("no GitHub: no PR steps", [n for n in [s["name"] for s in steps] if n in ("Pull request", "PR review")], [])
+steps, q, guessed = chain([init(), step("Plan")], brief="- There is no PR comment left open\n", has_github=True)
+check("a brief line about a PR does not hide the PR steps", by(steps, "PR review")["status"], "planned")
+steps, q, guessed = chain([init(), step("Pull request")], has_github=False)
+check("no GitHub: a recorded PR step still shows", by(steps, "Pull request")["status"], "now")
 steps, q, guessed = chain([init(), step("Smoke run")], kind="poc")
 check("poc steps", [s["name"] for s in steps],
       ["Interview", "Goal and done list", "Plan", "Build", "Smoke run", "Retrospective", "Report"])

@@ -270,7 +270,7 @@ def lead_steps(board, brief, plan, tasks, log, run_dir):
     ended = ended or over or (cur == 'Complexity review' and _complexity_done(brief))
     code = [t for t in tasks if t.get('mode') in CODE_MODES and t.get('status') != 'dropped']
     done_n = len([t for t in code if t['status'] == 'done'])
-    no_pr = bool(re.search(r'^- .*\b(no PR|no GitHub)\b', brief, re.I | re.M))
+    no_pr = board.get('has_github') is False
     pos, first = order.index(cur), min(map(order.index, entered), default=0 if over else len(order))
     steps = []
     for i, name in enumerate(order):
