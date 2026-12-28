@@ -327,4 +327,41 @@ check "a poc run outside git gets a url" "d['kind']=='poc' and d['dashboard']['u
 out=$(cd "$nogit" && bash "$BOARD" step "Smoke run" --ask "Looks right?")
 check "step works in a poc run outside git" "d['step']=='Smoke run' and d['known']==True" "$out"
 
+echo "== hook"
+HOOK="$HERE/../../../hooks/team-question-clear.sh"
+asked() {
+  ( cd "$repo1" && CLAUDE_CODE_SESSION_ID=s1 bash "$BOARD" step Plan --ask "Approve?" > /dev/null )
+}
+question_now() {
+  python3 -c "import json,sys; print(json.load(sys.stdin)['body'])" <<<"$(get "$bport" "127.0.0.1:$bport" /state)" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['question'] + '|' + ','.join(s['name'] + '=' + s['status'] for s in d['steps'] if s['name']=='Plan'))"
+}
+run_hook() { ( cd "$repo1" && printf '%s' "$1" | bash "$HOOK" ); }
+
+asked
+eq "the question is open" "$(question_now)" "Approve?|Plan=waiting"
+out=$(run_hook '{"session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": "yes, go on"}')
+eq "the hook prints nothing" "$out" ""
+eq "an answer clears the question, and Plan is now" "$(question_now)" "|Plan=now"
+
+asked
+run_hook '{"session_id": "s1", "prompt": "<teammate-message teammate_id=\"x\">done</teammate-message>"}' > /dev/null
+eq "a teammate message keeps the question" "$(question_now)" "Approve?|Plan=waiting"
+run_hook '{"session_id": "s1", "prompt": "<task-notification>done</task-notification>"}' > /dev/null
+eq "a task notification keeps the question" "$(question_now)" "Approve?|Plan=waiting"
+run_hook '{"session_id": "other", "prompt": "yes"}' > /dev/null
+eq "another session keeps the question" "$(question_now)" "Approve?|Plan=waiting"
+run_hook '{"session_id": "s1", "hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_input": {}}' > /dev/null
+eq "an AskUserQuestion answer clears the question" "$(question_now)" "|Plan=now"
+
+empty="$tmp/norun"
+mkdir -p "$empty"
+out=$(cd "$empty" && printf '{"session_id": "s1", "prompt": "yes"}' | bash "$HOOK"; echo "rc=$?")
+eq "a folder with no run: exit 0 and no output" "$out" "rc=0"
+out=$(cd "$repo1" && printf 'not json' | bash "$HOOK"; echo "rc=$?")
+eq "input that is not JSON: exit 0 and no output" "$out" "rc=0"
+asked
+before=$(wc -l < "$events" | tr -d ' ')
+( cd "$repo1" && printf 'not json' | bash "$HOOK" )
+eq "input that is not JSON logs no event" "$(wc -l < "$events" | tr -d ' ')" "$before"
+
 echo "dashboard-smoke: $pass passed"
