@@ -249,94 +249,45 @@ def _complexity_done(brief):
 def lead_steps(board, brief, plan, tasks, log, run_dir):
     """(steps, question, guessed). The chain comes from the log, the board and the brief on each call."""
     mode = run_mode(brief)
+    over = mode != 'team'
+    question = '' if over else open_question(log)[0]
     order = list(POC if board.get('kind') == 'poc' else KNOWN)
-    cur, entered, ended_by_add, question, recorded = None, [], False, '', False
+    cur, ended, entered = 'Interview', False, []
     for e in log:
         ch = e.get('changes') or {}
-        if e['cmd'] == 'init':
-            question = ''
-            if not ch.get('resumed'):
-                cur, entered, ended_by_add = None, [], False
-        elif e['cmd'] == 'add' and ch.get('mode') in CODE_MODES:
-            ended_by_add = True
-        elif e['cmd'] == 'step':
-            name = ch.get('step')
-            if name:
-                if name not in order:
-                    order.insert((order.index(cur) if cur in order else len(order) - 1) + 1, name)
-                cur, ended_by_add, recorded = name, False, True
-                if name not in entered:
-                    entered.append(name)
-            if ch.get('question') is not None:
-                question = ch['question']
+        if e['cmd'] == 'add' and ch.get('mode') in CODE_MODES and cur in EARLY:
+            cur, ended = 'Plan', True
+        elif e['cmd'] == 'step' and ch.get('step'):
+            if ch['step'] not in order:
+                order.insert(order.index('Build' if ended else cur) + 1, ch['step'])
+            cur, ended = ch['step'], False
+            entered.append(cur)
+    if not entered and section(brief, 'Definition of Done'):
+        steps = derived_steps(brief, plan, tasks, run_dir)
+        return [s for s in steps if not over or s['status'] == 'done'], question, True
+    if mode == 'finished':
+        cur = 'Report'
+    ended = ended or over or (cur == 'Complexity review' and _complexity_done(brief))
     code = [t for t in tasks if t.get('mode') in CODE_MODES and t.get('status') != 'dropped']
     done_n = len([t for t in code if t['status'] == 'done'])
-    guessed = not recorded and bool(section(brief, 'Definition of Done'))
-    if guessed:
-        steps = derived_steps(brief, plan, tasks, run_dir)
-        if mode != 'team':
-            steps = [s for s in steps if s['status'] == 'done']
-        return steps, '' if mode != 'team' else question, True
-    over = mode != 'team'
-    if cur is None:
-        cur = 'Report' if mode == 'finished' else 'Interview'
-    ended = False
-    if not over and cur in EARLY + (None,) and ended_by_add:
-        ended, pos = True, max(order.index(cur), order.index('Plan'))
-    elif not over and cur == 'Complexity review' and _complexity_done(brief):
-        ended, pos = True, order.index(cur)
-    elif mode == 'finished':
-        pos = order.index('Report')
-    else:
-        pos = order.index(cur)
-    b = order.index('Build')
-    first = min(order.index(n) for n in entered) if entered else None
     no_pr = bool(re.search(r'^- .*\b(no PR|no GitHub)\b', brief, re.I | re.M))
-    stopped = over and any(t['status'] not in ('done', 'dropped') for t in code)
+    pos, first = order.index(cur), min(map(order.index, entered), default=0 if over else len(order))
     steps = []
     for i, name in enumerate(order):
         note = ''
-        if name == 'Build':
-            if code:
-                note = '%d of %d tasks' % (done_n, len(code))
-            opened = any(t['status'] not in ('done', 'dropped') for t in code)
-            if over:
-                if not code and not (first is not None and b < first):
-                    continue
-                if stopped:
-                    status, note = 'planned', 'stopped, ' + note
-                else:
-                    status = 'done'
-            elif opened or (cur == 'Build' and not ended):
-                status = 'now'
-            elif first is not None and b < first:
+        status = 'planned' if i > pos else 'done' if i < pos or ended else 'waiting' if question else 'now'
+        skipped = first < i < pos and name not in entered
+        if name == 'Build' and code:
+            note, skipped = '%d of %d tasks' % (done_n, len(code)), False
+            if done_n < len(code):
+                status, note = ('planned', 'stopped, ' + note) if over else ('now', note)
+            elif ended:
                 status = 'done'
-            elif done_n and (ended or pos >= b):
-                status = 'done'
-            else:
-                status = 'planned'
-            steps.append({'name': name, 'status': status, 'note': note})
+        elif skipped or (over and status == 'planned') or (name in PR_STEPS and no_pr and name not in entered) \
+                or (name == 'Report' and over and done_n < len(code)):
             continue
-        if name in PR_STEPS and no_pr and name not in entered:
-            continue
-        if over:
-            if i > pos or (name == 'Report' and stopped):
-                continue
-            if name not in entered and not (first is not None and i < first) and i != pos:
-                continue
-            status = 'done'
-        elif ended:
-            status = 'done' if i <= pos else 'planned'
-        elif i < pos:
-            if name not in entered and not (first is not None and i < first) and first is not None:
-                continue
-            status = 'done'
-        elif i == pos:
-            status = 'waiting' if question else 'now'
-        else:
-            status = 'planned'
         steps.append({'name': name, 'status': status, 'note': note})
-    return steps, '' if over else question, False
+    return steps, question, False
 
 
 def _task_item(t, entries, log, trees, feature, poc):

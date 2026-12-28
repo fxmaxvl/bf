@@ -91,6 +91,20 @@ names = [s["name"] for s in steps]
 check("extra step follows the step before it", names[names.index("PR review") + 1], "Paid evals")
 check("extra step is now", by(steps, "Paid evals")["status"], "now")
 
+# One rule for every step: planned after the current one, done before it, left out when it was skipped.
+cx_done = "- Complexity pass: r done\n"
+for label, brief in (("while it runs", ""), ("after it ends", cx_done)):
+    steps, q, guessed = chain([init(), step("Goal and done list"), step("Complexity review")], [task("t1", "done")], brief=brief)
+    check("a skipped step stays out " + label, "Plan" in [s["name"] for s in steps], False)
+steps, q, guessed = chain([init(), step("Paid evals")], [task("t1", "done")])
+check("an extra step recorded first leaves Report planned", (by(steps, "Report")["status"], by(steps, "Paid evals")["status"]), ("planned", "now"))
+steps, q, guessed = chain([init(), step("Build", "Which one?")], [task("t1", "done")])
+check("a question on Build with every task done waits", by(steps, "Build")["status"], "waiting")
+steps, q, guessed = chain([init(), step("Plan"), add("t1"), step("Checkpoint review")], [task("t1", "done")])
+names = [s["name"] for s in steps]
+check("a step recorded after the tasks stands after Build", names[names.index("Build") + 1], "Checkpoint review")
+check("and Build is done", by(steps, "Build")["status"], "done")
+
 # Questions.
 log = [init(), step("Plan", "Approve?")]
 steps, q, guessed = chain(log)
