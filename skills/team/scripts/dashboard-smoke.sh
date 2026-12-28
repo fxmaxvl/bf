@@ -260,4 +260,71 @@ rm -rf "$tmp/p9"
 gone_within "$p9" 8 || fail "the server outlived its project folder"
 pass=$((pass + 1))
 
+echo "== board.sh"
+BOARD="$HERE/board.sh"
+mkrepo() {
+  mkdir -p "$1"
+  ( cd "$1" && git init -q -b main && printf 'x\n' > x.txt && git add x.txt && git commit -qm init )
+}
+repo1="$tmp/b1"
+mkrepo "$repo1"
+t_start=$(date +%s)
+out=$(cd "$repo1" && echo "idea" | bash "$BOARD" init --slug demo)
+t_end=$(date +%s)
+check "init returns a url" "d['dashboard']['url'].startswith('http://127.0.0.1:')" "$out"
+[ $((t_end - t_start)) -lt 10 ] || fail "init took $((t_end - t_start)) seconds"
+pass=$((pass + 1))
+bport=$(port_of "$(python3 -c "import json,sys; print(json.load(sys.stdin)['dashboard']['url'])" <<<"$out")")
+alive "$bport" || fail "the page server from init does not answer"
+pass=$((pass + 1))
+events="$repo1/.bf/team/demo/events.jsonl"
+
+out=$(cd "$repo1" && bash "$BOARD" step Plan --ask "Approve?")
+check "step prints the name, the question and known" "d['step']=='Plan' and d['question']=='Approve?' and d['known']==True" "$out"
+state=$(body "$(get "$bport" "127.0.0.1:$bport" /state)")
+check "the page shows Plan waiting and the question" "d['question']=='Approve?' and [s['status'] for s in d['steps'] if s['name']=='Plan']==['waiting']" "$state"
+out=$(cd "$repo1" && bash "$BOARD" step "Paid evals")
+check "an unknown name is flagged" "d['known']==False and d['question']=='Approve?'" "$out"
+
+before=$(wc -l < "$events" | tr -d ' ')
+out=$(cd "$repo1" && bash "$BOARD" step || true)
+check "step with no name and no --ask fails" "d['error']=='bad_args'" "$out"
+eq "and logs nothing" "$(wc -l < "$events" | tr -d ' ')" "$before"
+out=$(cd "$repo1" && bash "$BOARD" step --ask "" --from other-session)
+check "a clear from another session keeps the question" "d['question']=='Approve?'" "$out"
+eq "and logs nothing" "$(wc -l < "$events" | tr -d ' ')" "$before"
+out=$(cd "$repo1" && CLAUDE_CODE_SESSION_ID=s1 bash "$BOARD" step Build --ask "Which one?")
+out=$(cd "$repo1" && bash "$BOARD" step --ask "" --from s1)
+check "a clear from the same session works" "d['question']==''" "$out"
+after=$(wc -l < "$events" | tr -d ' ')
+out=$(cd "$repo1" && bash "$BOARD" step --ask "")
+eq "a clear with no open question logs nothing" "$(wc -l < "$events" | tr -d ' ')" "$after"
+
+out=$(cd "$repo1" && bash "$BOARD" dashboard)
+eq "board.sh dashboard gives the same url" "$(python3 -c "import json,sys; print(json.load(sys.stdin)['dashboard']['url'])" <<<"$out")" "http://127.0.0.1:$bport/"
+eq "and logs nothing" "$(wc -l < "$events" | tr -d ' ')" "$after"
+
+repo2="$tmp/b2"
+mkrepo "$repo2"
+( cd "$repo2" && git checkout -q -b side )
+out=$(cd "$repo2" && echo "idea" | bash "$BOARD" init --slug choice)
+check "a branch choice question starts no page" "d.get('needs_branch_choice')==True and 'dashboard' not in d" "$out"
+[ ! -e "$repo2/.bf/team/dashboard.json" ] || fail "a branch choice started a server"
+pass=$((pass + 1))
+
+bad="$tmp/bad"
+mkdir -p "$bad" && cp -R "$HERE/.." "$bad/team"
+printf 'def (:\n' > "$bad/team/scripts/dashboard.py"
+repo3="$tmp/b3"
+mkrepo "$repo3"
+out=$(cd "$repo3" && echo "idea" | bash "$bad/team/scripts/board.sh" init --slug broken)
+check "a broken dashboard.py does not break init" "d['slug']=='broken' and d['dashboard']['url']=='' and d['dashboard']['reason']!=''" "$out"
+
+nogit="$tmp/nogit"
+mkdir -p "$nogit"
+out=$(cd "$nogit" && echo "idea" | bash "$BOARD" init --slug spike --kind poc)
+check "a poc run outside git gets a url" "d['kind']=='poc' and d['dashboard']['url']!=''" "$out"
+out=$(cd "$nogit" && bash "$BOARD" step "Smoke run" --ask "Looks right?")
+check "step works in a poc run outside git" "d['step']=='Smoke run' and d['known']==True" "$out"
+
 echo "dashboard-smoke: $pass passed"

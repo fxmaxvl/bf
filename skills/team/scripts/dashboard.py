@@ -228,6 +228,18 @@ def derived_steps(brief, plan, tasks, d):
             for n, done, now, note in flags]
 
 
+def open_question(log):
+    """(question, session that asked it) after the whole log. A fresh or resumed init clears it."""
+    question, session = '', ''
+    for e in log:
+        ch = e.get('changes') or {}
+        if e['cmd'] == 'init':
+            question, session = '', ''
+        elif e['cmd'] == 'step' and ch.get('question') is not None:
+            question, session = ch['question'], ch.get('session') or ''
+    return question, session
+
+
 def _complexity_done(brief):
     started = set(re.findall(r'Complexity pass: (\S+) started', brief))
     done = set(re.findall(r'Complexity pass: (\S+) done', brief))

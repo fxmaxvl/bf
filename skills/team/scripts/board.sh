@@ -25,6 +25,20 @@
 #                                              # recorded lead worktree, only that one and only when its directory is gone.
 #                                              # Git would otherwise list it as the holder of the feature branch.
 #   board.sh paths
+#   board.sh step [<name>] [--ask <question>] [--from <session>]
+#                                              # records the lead's current step and the open question, for the live page.
+#                                              # A name (1 to 40 characters) makes that step the current one. --ask sets the
+#                                              # open question, and --ask '' clears it. A step with no --ask keeps the open
+#                                              # question. A call with neither a name nor --ask fails with bad_args. Line
+#                                              # breaks in the name and the question become spaces. With --from <session>,
+#                                              # --ask '' clears only a question that no other session set. A clear with no
+#                                              # open question logs nothing. Output: {step, question, known}. known is false
+#                                              # for a name that is not on the lists of the page, so a misspelling shows.
+#                                              # It uses no git, so it works in a poc run outside a repo.
+#   board.sh dashboard                          # starts or finds the live page of the team folder and prints
+#                                              # {dashboard: {url, opened, reason}}. init does the same after it saved and
+#                                              # logged. A failure gives an empty url and a reason, and the exit code stays 0.
+#                                              # BF_TEAM_DASHBOARD=off, or a headless session, starts nothing. It logs nothing.
 #   board.sh repo <name> --path <local checkout>   # another target repo: a lead worktree on feat/<slug> in the run folder,
 #                                              # cut from that repo's default branch. Error no_default_branch: the repo
 #                                              # has no origin/HEAD, main or master.
@@ -166,10 +180,12 @@
 # return before changing anything log nothing: init asking for a branch choice, repo with created false,
 # a merge conflict, a blocked merge, a merge refused for a rescue commit, a recover that changes nothing. Every line has these keys, null where unused:
 #   ts       UTC time, ISO 8601 with a Z suffix
-#   cmd      init, add, set, branch, merge, recover, repo, cleanup or prune-harness
+#   cmd      init, add, set, branch, merge, recover, repo, step, cleanup or prune-harness
 #   id       the task id, or null
 #   changes  init: {resumed, kind}. add: the new task. set: {field: [old, new]}, and rework gives [n, n+k] for k repeats of rework=+1.
 #            recover: {worktree: [old, '']} when it cleared the recorded worktree, else {}.
+#            step: {step, question, session}. step is the name or '', question is null when --ask was absent,
+#            and session is CLAUDE_CODE_SESSION_ID or ''.
 #            branch: {branch: [old, new]}. merge: {status: [old, "done"]}. repo: {repo: name}.
 #   result   the object the command printed, for merge, recover, repo, cleanup and prune-harness. For merge, cleanup
 #            and prune-harness it carries harness_deleted (branch names) and harness_kept (branch and
@@ -391,7 +407,7 @@ def init_poc(p, slug, resumed):
     board = json.load(open(p['board'])) if resumed else new_board(slug, 'poc', '', '', False)
     write_run(p, slug, board)
     log_event(p, 'init', changes={'resumed': resumed, 'kind': 'poc'})
-    emit(dict(p, slug=slug, kind='poc', resumed=resumed, counts=summary(board)))
+    emit(dict(p, slug=slug, kind='poc', resumed=resumed, counts=summary(board), dashboard=live_page()))
 
 
 def no_git_for_poc(board):
@@ -465,7 +481,43 @@ def cmd_init(args):
     log_event(p, 'init', changes={'resumed': resumed, 'kind': 'feature'})
     emit(dict(p, slug=slug, kind='feature', resumed=resumed, feature_branch=feature,
               default_branch=board['default_branch'], has_github=board['has_github'],
-              created_branch=created_branch, dirty=dirty, counts=summary(board)))
+              created_branch=created_branch, dirty=dirty, counts=summary(board), dashboard=live_page()))
+
+
+def live_page():
+    """Start or find the live page. A fault here must never break the command that called it."""
+    try:
+        import dashboard
+        return dashboard.start(TEAM_DIR, dict(os.environ))
+    except Exception as e:
+        return {'url': '', 'opened': False, 'reason': 'could not start the page server: %s' % e}
+
+
+def cmd_dashboard(args):
+    load()
+    emit({'dashboard': live_page()})
+
+
+def cmd_step(args):
+    name = args[0] if args and not args[0].startswith('--') else ''
+    f = flags(args[1:] if name else args)
+    one = lambda v: re.sub(r'[\r\n]+', ' ', v).strip()
+    name = one(name)
+    if (not name and 'ask' not in f) or len(name) > 40 or set(f) - {'ask', 'from'}:
+        fail('bad_args', 'step <name, 1 to 40 characters> [--ask <question>] [--from <session>]')
+    p, board = load()
+    import dashboard
+    question, asked_in = dashboard.open_question(dashboard.events(p['run_dir']))
+    session = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
+    ask = one(f['ask']) if 'ask' in f else None
+    if ask == '' and not name:
+        other = f.get('from') and asked_in and f['from'] != asked_in
+        if not question or other:
+            emit({'step': '', 'question': question, 'known': True})
+            return
+    log_event(p, 'step', changes={'step': name, 'question': ask, 'session': f.get('from') or session})
+    known = not name or name in dashboard.KNOWN or name in dashboard.POC
+    emit({'step': name, 'question': question if ask is None else ask, 'known': known})
 
 
 def cmd_paths(args):
@@ -1228,7 +1280,7 @@ def cmd_prune_harness(args):
     emit(out)
 
 
-COMMANDS = {'init': cmd_init, 'paths': cmd_paths, 'add': cmd_add, 'set': cmd_set, 'ready': cmd_ready,
+COMMANDS = {'init': cmd_init, 'paths': cmd_paths, 'step': cmd_step, 'dashboard': cmd_dashboard, 'add': cmd_add, 'set': cmd_set, 'ready': cmd_ready,
             'branch': cmd_branch, 'repo': cmd_repo, 'diff': cmd_diff, 'merge': cmd_merge, 'recover': cmd_recover, 'status': cmd_status, 'cleanup': cmd_cleanup,
             'prune-harness': cmd_prune_harness}
 argv = sys.argv[1:]

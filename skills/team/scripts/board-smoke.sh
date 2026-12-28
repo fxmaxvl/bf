@@ -7,6 +7,7 @@ tmp=$(mktemp -d)
 trap 'chmod -R u+rwx "$tmp/unreadable" 2>/dev/null || true; rm -rf "$tmp"' EXIT  # the unreadable-parent case must not block cleanup
 export GIT_AUTHOR_NAME=smoke GIT_AUTHOR_EMAIL=smoke@example.com
 export GIT_COMMITTER_NAME=smoke GIT_COMMITTER_EMAIL=smoke@example.com
+export BF_TEAM_DASHBOARD=off
 
 pass=0
 check() {
