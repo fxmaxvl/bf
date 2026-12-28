@@ -158,6 +158,17 @@ steps, q, guessed = chain([init(), step("Smoke run")], kind="poc")
 check("poc steps", [s["name"] for s in steps],
       ["Interview", "Goal and done list", "Plan", "Build", "Smoke run", "Retrospective", "Report"])
 
+pt = lambda status="done": task("p1", status, "poc")
+steps, q, guessed = chain([init(), step("Plan"), add("p1", "poc")], [pt("in_progress")], kind="poc")
+check("poc task running: Plan done, Build now", (by(steps, "Plan")["status"], by(steps, "Build")["status"], by(steps, "Build")["note"]), ("done", "now", "0 of 1 tasks"))
+steps, q, guessed = chain([init(), step("Plan"), add("p1", "poc"), step("Smoke run")], [pt()], kind="poc")
+check("poc smoke run: Build done, Smoke run now", [dict(view(steps)).get(n) for n in ("Build", "Smoke run")], ["done", "now"])
+poc_log = [init(), step("Plan"), add("p1", "poc")]
+steps, q, guessed = chain(poc_log, [pt()], brief=fin, kind="poc")
+check("poc finished: Build and Report done", [dict(view(steps)).get(n) for n in ("Build", "Report")], ["done", "done"])
+steps, q, guessed = chain(poc_log, [pt("in_progress")], brief=fin, kind="poc")
+check("poc finished with an open task: stopped, no Report", ([s["note"] for s in steps if s["name"] == "Build"], "Report" in [s["name"] for s in steps]), (["stopped, 0 of 1 tasks"], False))
+
 # Guess for older runs.
 dod = "## Definition of Done\n- DoD-1: it works\n"
 steps, q, guessed = chain([init(), add("t1")], [task("t1")], brief=dod)

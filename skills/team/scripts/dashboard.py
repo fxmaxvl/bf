@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CODE_MODES = ('micro', 'quick', 'bug-fix')
+CODE_MODES = ('micro', 'quick', 'bug-fix', 'poc')
 ACTIVE = ('in_progress', 'review', 'rework')
 KNOWN = ['Interview', 'Goal and done list', 'Plan', 'Build', 'Complexity review', 'Pull request',
          'PR review', 'Retrospective', 'Report']
