@@ -92,7 +92,7 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
 
    | # | State | Resume at |
    |---|---|---|
-   | 0 | `brief` has a `- Run: finished` line, a `- Size check: solo` line, or `- Size check: /bf:quick` from an older run | There is no team run to resume. When the user asked for a team on a run with the size check line, follow **Back to a team** in Phase 3. Otherwise go to **Resume** in the front door, step 2 |
+   | 0 | `brief` has a marker of a run with no team (the list in **Resume** step 1 of the front door) | There is no team run to resume. When the user asked for a team on such a run that is not finished, follow **Back to a team** in Phase 3. Otherwise go to **Resume** in the front door, step 2 |
    | 1 | `brief` has no `## Definition of Done` | Phase 1. Handle open role tasks and the unanswered questions in saved role reports, then finish the interview and the playback |
    | 2 | `brief` has an `R<n>` under `## Requests` with no result | Finish it as in **Requests during the run** (Phase 4), then read this table again |
    | 3 | `plan` is not written | Phase 3. Handle open role tasks first |
@@ -224,26 +224,22 @@ open it in Phase 5.
 ## Phase 3: Plan
 
 **Size check.** Do this before you write `plan`, in a `feature` run only. Draft the task split, then
-compare it with these three points:
-- The work is in one repo.
-- It fits one reviewable PR, about 600 changed lines or fewer.
-- It has no real parallel split: fewer than two independent chains hold about 100 changed lines or
-  more each. A chain is a set of tasks that wait for each other. A task that waits for none, and that no
-  task waits for, is a chain of one.
+compare it with the size table in the front door. A chain is a set of tasks that wait for each
+other. A task that waits for none, and that no task waits for, is a chain of one.
 
-When one does not hold, go on. Also go on when `brief` has a `- Size check: team` line, because the user
-chose the team. Ask nothing in both cases.
+When the table says `team`, go on. Also go on when `brief` has a `- Size check: team` line, because the
+user chose the team. Ask nothing in both cases.
 
-When all three hold and there is no such line, a team costs more time than it saves. Move to `solo`
-and ask nothing:
+When the table says `tiny` or `solo` and there is no such line, a team costs more time than it saves. Move to
+`solo` and ask nothing:
 1. Tell the user that the work moves to `solo`, with your numbers.
 2. Add `- Size check: solo` under `## Decisions` in `brief`.
-3. Follow **Solo** in the front door, with the goal and the DoD as the request. Tell the user which
-   process items of the DoD the playbook does not cover. Stay on `<feature_branch>`, and answer the
+3. Follow **Solo** in the front door, with the goal and the DoD as the request. Its step 5 adds
+   `- Run: finished` when the work ends. Tell the user which process items of the DoD the playbook does not cover. Stay on `<feature_branch>`, and answer the
    playbook's branch question that way. Now this session writes the code. There is no Retrospective
    and no Report, because the team built nothing.
 
-**Back to a team.** When the user later asks for a team on such a run, or agrees to a step up, change
+**Back to a team.** When the user later asks for a team on such a run that is not finished, or agrees to a step up, change
 the line to `team`. The solo run may have built part of the work, so take stock of the branch as in
 **Continuing earlier work** (Phase 1), and plan only the gap. When no gap is left, write that in
 `plan`, register no task, and run Phase 4.5 and then Phase 5.

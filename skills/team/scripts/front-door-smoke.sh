@@ -44,7 +44,8 @@ eq "SKILL.md has 150 lines or fewer" "$([ "$(wc -l < "$skill" | tr -d ' ')" -le 
 eq "lead.md is named only in the Team section" \
   "$(awk '/^## /{s=$0} /lead\.md/ && s!="## Team"' "$skill")|$(grep -c 'lead\.md' "$skill" | sed 's/^0$/none/; s/^[1-9].*/some/')" "|some"
 
-eq "lead.md has the resume row for a solo run" "$(grep -cE '^ *\| 0 \|.*Size check: solo' "$lead" | sed 's/^0$/none/; s/^[1-9].*/yes/')" yes
+eq "lead.md has the resume row for a solo run" "$(grep -cE '^ *\| 0 \|.*\*\*Resume\*\* step 1' "$lead" | sed 's/^0$/none/; s/^[1-9].*/yes/')" yes
+eq "lead.md row 0 does not list the markers that Resume step 1 owns" "$(grep -E '^ *\| 0 \|' "$lead" | grep -c 'Run: finished\|Size check')" 0
 eq "lead.md has the Phase 3 step for a solo run" "$(grep -cE '^[0-9]+\. Add `- Size check: solo`' "$lead" | sed 's/^0$/none/; s/^[1-9].*/yes/')" yes
 
 eq "role-briefs.md has no SKILL.md pointer to a lead step" "$(grep -cE 'in `SKILL\.md`|^`SKILL\.md` says' "$roles")" 0
