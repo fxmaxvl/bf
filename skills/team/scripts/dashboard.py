@@ -466,20 +466,6 @@ def _recorded_port(team_dir):
     return port if isinstance(port, int) and not isinstance(port, bool) else 0
 
 
-def _locked(path, seconds):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o644)
-    end = time.time() + seconds
-    while True:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return fd
-        except OSError:
-            if time.time() > end:
-                os.close(fd)
-                return None
-            time.sleep(0.05)
-
-
 def start(team_dir, env, platform=sys.platform):
     """Start the server for team_dir, or find the one that runs. Returns {url, opened, reason}. It never raises."""
     out = {'url': '', 'opened': False, 'reason': ''}
@@ -491,11 +477,8 @@ def start(team_dir, env, platform=sys.platform):
         if not os.path.isdir(team_dir):
             out['reason'] = 'no run folder'
             return out
-        fd = _locked(os.path.join(team_dir, 'dashboard.lock'), 6)
-        if fd is None:
-            out['reason'] = 'another start holds the lock'
-            return out
-        try:
+        with open(os.path.join(team_dir, 'dashboard.lock'), 'a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
             health, started = probe(_recorded_port(team_dir)), False
             if not _ours(health, team_dir):
                 started = True
@@ -510,8 +493,6 @@ def start(team_dir, env, platform=sys.platform):
             if not _ours(health, team_dir):
                 out['reason'] = 'the page server did not answer in 3 seconds'
                 return out
-        finally:
-            os.close(fd)
         out['url'] = 'http://127.0.0.1:%d/' % _recorded_port(team_dir)
         cmd, why = browser_command(env, platform, lambda c: shutil.which(c, path=env.get('PATH')))
         if not cmd:
