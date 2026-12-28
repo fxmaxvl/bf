@@ -8,7 +8,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 tmp=$(mktemp -d)
 pids=""
 cleanup() {
-  for p in $pids; do kill "$p" 2>/dev/null || true; done
+  for p in $pids; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done
   rm -rf "$tmp"
   # A server that start() detached stops by itself once its record is gone. Wait for the slowest one.
   for _ in $(seq 1 30); do
@@ -157,17 +157,23 @@ gone_within() {
   for _ in $(seq 1 $(($2 * 4))); do alive "$1" || return 0; sleep 0.25; done
   return 1
 }
+# The stub runs detached, so give it a moment before counting what it wrote.
+opened_count() {
+  for _ in 1 2 3 4 5 6 7 8; do [ -s "$tmp/opened" ] && break; sleep 0.25; done
+  sleep 0.5
+  wc -l < "$tmp/opened" | tr -d ' '
+}
 url_of() { python3 -c "import json,sys; print(json.load(sys.stdin)['url'])" <<<"$1"; }
 
 t1=$(fresh p1)
 : > "$tmp/opened"
 first=$(start_py "$HERE" "$t1")
 check "first start gives a url and opens it" "d['url'].startswith('http://127.0.0.1:') and d['opened']==True" "$first"
-eq "the open stub got the url once" "$(wc -l < "$tmp/opened" | tr -d ' ')" "1"
+eq "the open stub got the url once" "$(opened_count)" "1"
 second=$(start_py "$HERE" "$t1")
 eq "a second start gives the same url" "$(url_of "$second")" "$(url_of "$first")"
 check "a second start opens no tab" "d['opened']==False" "$second"
-eq "the stub was not called again" "$(wc -l < "$tmp/opened" | tr -d ' ')" "1"
+eq "the stub was not called again" "$(opened_count)" "1"
 
 t2=$(fresh p2)
 start_py "$HERE" "$t2" > "$tmp/c1.json" &
@@ -243,6 +249,7 @@ for var in SSH_CONNECTION CI; do
 done
 out=$(unset DISPLAY; start_py "$HERE" "$(fresh envlinux)" linux)
 check "Linux with no display: url, no tab" "d['url']!='' and d['opened']==False" "$out"
+sleep 1
 eq "no stub was called" "$(wc -l < "$tmp/opened" | tr -d ' ')" "0"
 
 t8=$(fresh p8)
