@@ -6,9 +6,12 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CODE_MODES = ('micro', 'quick', 'bug-fix')
@@ -19,6 +22,9 @@ POC = ['Interview', 'Goal and done list', 'Plan', 'Build', 'Smoke run', 'Retrosp
 PR_STEPS = ('Pull request', 'PR review')
 EARLY = ('Interview', 'Goal and done list', 'Plan')
 LIVE_TTL = 10
+PAGE = os.path.join(HERE, '..', 'assets', 'dashboard.html')
+CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+       "connect-src 'self'; frame-ancestors 'none'")
 STATE_LOCK = threading.Lock()
 _live_cache = {}
 
@@ -387,3 +393,57 @@ def _state(team_dir, name):
             'dod': dod_items(brief, plan, entries, raw), 'steps': steps, 'guessed': guessed,
             'question': question, 'finished': run_mode(brief) == 'finished', 'runs': known,
             'log': out_log[-60:], 'now': datetime.now(timezone.utc).isoformat()}
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = False
+    daemon_threads = True
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        # Only this machine may read it, also through a browser that another site tricks.
+        port = self.server.server_address[1]
+        if self.headers.get('Host') not in ('127.0.0.1:%d' % port, 'localhost:%d' % port):
+            return self.reply(403, 'text/plain', b'forbidden')
+        url = urlparse(self.path)
+        if url.path == '/':
+            return self.reply(200, 'text/html; charset=utf-8', self.server.page.encode())
+        if url.path == '/state':
+            self.server.last_seen = time.time()
+            want = parse_qs(url.query).get('run', [''])[0]
+            return self.reply(200, 'application/json', json.dumps(state(self.server.team_dir, want)).encode())
+        if url.path == '/health':
+            body = {'app': 'bf-team-dashboard', 'team_dir': os.path.realpath(self.server.team_dir),
+                    'scripts': os.path.realpath(HERE), 'seen': int(time.time() - self.server.last_seen)}
+            return self.reply(200, 'application/json', json.dumps(body).encode())
+        self.reply(404, 'text/plain', b'not found')
+
+    def reply(self, code, kind, body):
+        self.send_response(code)
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Security-Policy', CSP)
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def make_server(team_dir, port):
+    server = Server(('127.0.0.1', port), Handler)
+    server.team_dir = team_dir
+    server.page = text(PAGE)
+    server.last_seen = time.time()
+    return server
+
+
+if __name__ == '__main__':
+    if len(sys.argv) < 3 or sys.argv[1] != 'serve':
+        sys.exit('usage: dashboard.py serve <team_dir> [port]')
+    srv = make_server(os.path.abspath(sys.argv[2]), int(sys.argv[3]) if len(sys.argv) > 3 else 0)
+    print('http://127.0.0.1:%d/' % srv.server_address[1], flush=True)
+    srv.serve_forever()
