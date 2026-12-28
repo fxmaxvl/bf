@@ -112,12 +112,12 @@ Remember whether the user or the front door chose the size, because the lead's s
    - its `brief` has a `- Run: finished` line
 
    When that run is not finished, the checkout is not on its `feature_branch` (or it has none) and
-   `state-ops.sh` returns a run that is not `done`, this is interrupted separate work: step 4 of **Separate
-   work** applies when it ends. For **Team**, first ask which one to resume: separate work goes to step 2.
-2. Run `state-ops.sh`. When it returns no unfinished run and the `brief` has an `- Archived state:` line,
-   follow step 4 of **Separate work**, then run it again. When the user named a run, step 1 asked nothing,
-   and the `idea` of the state is other work, ask one question: which one to resume. When it returns a run
-   whose `phase` is not `done`, follow **Solo** from step 3 with the request that came along, if any, and the
+   `state-ops.sh` returns other work that is not `done`, step 4 of **Separate work** applies when that work
+   ends. For **Team**, first ask which one to resume: separate work goes to step 2.
+2. Run `state-ops.sh`. When the user named a run, step 1 asked nothing, and the `idea` of the state is other
+   work, ask one question: which one to resume. When the run has an `- Archived state:` line, and the user
+   picks it or no unfinished state is there, follow step 4 of **Separate work** and run it again. When it
+   returns an unfinished run, follow **Solo** from step 3 with the request that came along, if any, and the
    playbook of its `mode`: `micro`, `quick`, or `feature` for `full`. For another `mode`, see **Edge Cases**.
 3. When step 1 found a run with the solo marker and no `- Run: finished` line, go on with it as `solo` on its
    `feature_branch`. The request is the goal and the definition of done from its `brief`, plus the request
