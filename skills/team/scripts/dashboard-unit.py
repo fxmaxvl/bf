@@ -131,6 +131,10 @@ check("back to a team: Plan now", by(steps, "Plan")["status"], "now")
 steps, q, guessed = chain([init(), step("Plan"), add("t1")], [task("t1")], brief=team)
 check("back to a team: a task after the step ends Plan", by(steps, "Plan")["status"], "done")
 
+check("a size line that starts with team is not solo", dashboard.run_mode("- Size check: team. Too big for solo.\n"), "team")
+check("a size line that starts with solo is solo", dashboard.run_mode("- Size check: solo, one file\n"), "solo")
+check("a size line that starts with /bf: is solo", dashboard.run_mode("- Size check: /bf:quick\n"), "solo")
+
 # Finished and stopped.
 fin = "## Decisions\n- Run: finished\n"
 steps, q, guessed = chain([init(), step("Plan"), add("t1"), step("Report", "Old?")], [task("t1", "done")], brief=fin)

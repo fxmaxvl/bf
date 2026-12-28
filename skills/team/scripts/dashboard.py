@@ -68,7 +68,7 @@ def run_mode(brief):
     if re.search(r'^- Run: finished', brief, re.M):
         return 'finished'
     sizes = re.findall(r'^- Size check: ([^\n]*)', brief, re.M)
-    if sizes and re.search(r'\bsolo\b|/bf:', sizes[-1]):
+    if sizes and re.match(r'solo\b|/bf:', sizes[-1]):
         return 'solo'
     return 'team'
 
