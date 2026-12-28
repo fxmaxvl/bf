@@ -64,8 +64,8 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
    Everything below that says "the plan-gate line" means this line.
    **Size line.** On a fresh run where the user chose the size (`--size team`, `--review-plan`, plain
    words, or yes to a step up), also add `- Size check: team` under `## Decisions` in `brief`.
-   After a step up, run init with `--branch current`, and for separate work with `--branch new`. Both
-   skip the branch question.
+   After a step up, run init with `--branch current`. For separate work, run it with `--branch new` only
+   when step 2 of **Separate work** says so. Both skip the branch question.
    When it returns `needs_branch_choice`, you are on `<current_branch>`, not the default branch. Ask
    one question: build on `<current_branch>`, or cut `feat/<slug>` from `<default_branch>`. Then run
    init again with `--branch current` or `--branch new`. `new` cuts from `origin/<default_branch>`

@@ -1,7 +1,8 @@
 # Size tiny
 
 The whole change fits in one message. This session does the work itself, with one reviewer and one
-question to the user. Create no board, brief, build state, session log or worktree. When the work ends, follow **Solo** step 5 in the front door.
+question to the user. Create no board, brief, build state, session log or worktree. When the work ends,
+follow **Solo** step 5 in the front door.
 
 Go to **Step up** in the front door, and keep the edits, as soon as one of these is true: the change no
 longer fits in one message, the cause is not what it seemed, the fix after the review would be larger
@@ -79,25 +80,29 @@ Say it and go on. Ask first only when the user chose `tiny`. Before the playbook
 ## Separate work
 
 The user chose separate work beside an unfinished run in **Route** step 2 of the front door. Every size
-follows this before its first edit or init. A new POC uses no git: it skips steps 1 and 2, takes from
-step 3 only the message and the `- Separate from:` line (with no branch), and from step 4 only the
-`current` write and the return command.
+follows this before its first edit or init. Steps 1 and 2 apply only when the checkout is on the
+`feature_branch` of the other run. From any other branch, also the default branch, skip them and go on as
+if that run did not exist: section 6, the playbook or init handles the branch as usual. A new POC uses no
+git and skips them too.
 
-1. When the checkout is on the `feature_branch` of the other run, the work starts from the default
-   branch. When `git status --porcelain --untracked-files=no` lists edits, ask one question first: commit
-   them on this branch, stash them, or stop. Never move them without that answer. Name the slug in the
-   message of the stash, because other sessions share the stash list.
-2. `tiny` and `solo`: run `git checkout --no-track -b feat/<slug> <base>`, with a slug that no branch
-   has. Answer the playbook's branch question with "continue here". This command prints `<base>`:
+1. The work starts from the default branch. When `git status --porcelain --untracked-files=no` lists
+   edits, ask one question first: commit them on this branch, stash them, or stop. Never move them without
+   that answer. Name the slug in the message of the stash, because other sessions share the stash list.
+2. Use a slug for which no branch `feat/<slug>` exists. For `team`, run init with `--branch new`, which
+   would check out an existing one. For `tiny` and `solo`, run
+   `git checkout --no-track -b feat/<slug> <base>`, and answer the playbook's branch question with
+   "continue here". This command prints `<base>`:
    `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/changed-packages.sh" --print-base`
 3. `team`: init replaces the current run. Unless the user closed that run, say so before init, with the
-   command that returns to it: `/bf:team resume <its slug>`. Use a slug for which no branch `feat/<slug>`
-   exists, because `--branch new` checks out an existing one. Use `--branch new`, and add
-   `- Separate from: <its slug> on <branch>` under `## Decisions` of the new `brief`, with the branch
-   that the session was on before the separate work started, also after a step up.
-4. When the work ends but is not committed, ask one question first: commit it on its own branch, or stay
-   there. Then check out the first branch again. After a restart, it is in the `- Separate from:` line,
-   or else in the `checkout: moving from <branch> to feat/<slug>` entry of `git reflog`. Restore the
-   stash of step 1. When the other run is not finished, write its slug to the file `current`, as
-   **Resume** step 1 of the front door does, and name `/bf:team resume <its slug>`. Tell the user where
-   the session is now.
+   command that returns to it: `/bf:team resume <its slug>`. Add `- Separate from: <its slug>` under
+   `## Decisions` of the new `brief`. When step 2 left a branch, also before a step up, end the line with
+   ` on <that branch>`.
+4. When the work ends and step 2 left a branch, go back to that branch and restore the stash of step 1.
+   Before that, when the work is not committed, ask one question: commit it on its own branch, or stay
+   there.
+   After a restart, the branch is in the `- Separate from:` line, or else in a
+   `checkout: moving from <branch> to feat/<slug>` entry of `git reflog`, where `<branch>` is the
+   `feature_branch` of the other run. With neither, check out nothing.
+   In every case, when the other run is not finished, write its slug to the file `current`, as **Resume**
+   step 1 of the front door does, and name `/bf:team resume <its slug>`. Tell the user where the session
+   is now.
