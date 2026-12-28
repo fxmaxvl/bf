@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: team-mid-run-request
+description: "A bf:team run has one merged task and one todo task, and the user adds a request that changes both: the lead keeps the merged task done, adds a task that redoes it forward, and updates the todo task instead of duplicating it"
+tags: [team]
+context:
+  scaffold_script: scaffold.sh

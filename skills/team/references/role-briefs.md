@@ -13,12 +13,12 @@ Every role starts with these steps, in this order.
    line goes under `## Decisions` in `brief`. Later it goes under `## Roles` in `plan`. A QA check
    after the first one needs no line.
 2. Register the task with `board.sh add`, unless it is on the board. Always pass `--model`, with the
-   model from the role table in `SKILL.md`.
+   model from the role table in `lead.md`.
 3. Fill the template. For a QA check, first make the **Checkout** below.
 4. In a git repo, save the state of your checkout. When `<id>.before` exists, an earlier agent ran, so
    do the comparison in step 2 of **Review a role** first:
    `bash -c 'cd "<lead checkout>" && { git status --porcelain && git branch --show-current && git rev-parse HEAD; } > "<reports_dir>/<id>.before"'`
-5. Spawn the agent and set its status, as steps 3 and 4 of **Dispatch** in `SKILL.md` say. Never pass
+5. Spawn the agent and set its status, as steps 3 and 4 of **Dispatch** in `lead.md` say. Never pass
    `isolation`, because a role starts in your checkout.
 
 The interview goes on while a role works. A role that joins before the playback, or between approval
@@ -52,9 +52,9 @@ and plan, finishes before the playback or before `plan` is final.
 6. Accept with `board.sh set <id> status=done`, then stop the agent. Never call `board.sh merge` for
    a role.
 
-Rework follows **Rework** in `SKILL.md`, with no light or full label and no `/bf:micro` command.
+Rework follows **Rework** in `lead.md`, with no light or full label and no `/bf:micro` command.
 
-A `QUESTION` from a role follows **Questions** in `SKILL.md`. Before the playback no scope is approved,
+A `QUESTION` from a role follows **Questions** in `lead.md`. Before the playback no scope is approved,
 so a product question goes to the user as part of the interview. Pass an unclear handoff to the other
 agent as one question, and return the answer. When that agent has stopped, answer from its saved report.
 
@@ -88,7 +88,7 @@ the role had reported. For a QA check, say in the `Roles:` line of the final rep
 ## QA check
 
 A QA check is a Phase 4 task with no phase of its own. It waits for the complexity pass, as
-`SKILL.md` says.
+`lead.md` says.
 
 ### Register
 
@@ -151,8 +151,9 @@ The fix tasks then go through Phase 4 as normal. They start no new complexity pa
 ### Tasks added later
 
 Do this in the same step as the `board.sh add` of a task that changes behavior in the scope of a QA
-check. It applies to a gap, a `/bf:review` finding and a bot comment. A QA failure does it once for
-all fix tasks, in step 5 above. `<repo>-cx1` needs neither, because the `done` line covers it.
+check. It applies to a gap, a request, a `/bf:review` finding and a bot comment. A QA failure does it once for
+all fix tasks, in step 5 above. `<repo>-cx<n>` needs neither while the check of its scope is `todo`, because
+the `done` line covers it. When that check already ran, add the next one.
 - When the latest check of that scope is `todo`, add the task to its dependencies:
   `board.sh set <check id> deps=<all old ids>,<new id>`. `deps=` replaces the whole list. Extend the
   title when the scope grows.
