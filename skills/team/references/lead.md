@@ -47,7 +47,8 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
    user to fix the permissions.
    When the kind is `poc`, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now.
    Otherwise strip `--review-plan` from the request, pick a short kebab-case slug from the rest that no
-   finished run in `.bf/team/` has, and pick the run kind:
+   run in the `.bf/team/` of the main checkout (`~/.bf/team/` outside git) has, finished or not, because
+   init resumes a run with the same slug. Pick the run kind:
    - `poc`: the input asks for a POC, a prototype or a spike, or for work with no commit and no PR.
      Read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/poc-run.md` now. It changes every phase below.
    - `feature`: everything else, including continuing earlier work.
@@ -63,7 +64,8 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
    Everything below that says "the plan-gate line" means this line.
    **Size line.** On a fresh run where the user chose the size (`--size team`, `--review-plan`, plain
    words, or yes to a step up), also add `- Size check: team` under `## Decisions` in `brief`.
-   After a step up, run init with `--branch current` and skip the branch question.
+   After a step up, run init with `--branch current`, and for separate work with `--branch new`. Both
+   skip the branch question.
    When it returns `needs_branch_choice`, you are on `<current_branch>`, not the default branch. Ask
    one question: build on `<current_branch>`, or cut `feat/<slug>` from `<default_branch>`. Then run
    init again with `--branch current` or `--branch new`. `new` cuts from `origin/<default_branch>`
@@ -85,14 +87,15 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
    When the user continues without them, those files are the user's. Phase 5 pushes with `--push-only`,
    which never stages or commits them.
 7. When the front door sent a request along with a resume, save it as the next `R<n>` before you read the
-   table. When `brief` has no `## Definition of Done`, it is part of the interview instead.
+   table. A request for a smaller size follows **Requests during the run**, step 1. When `brief` has no
+   `## Definition of Done`, it is part of the interview instead.
    When `resumed` is true, read `brief`, `plan` and `board.sh status`. When the board has a role task, or
    `brief` or `plan` has a `- Role:` line, read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/role-briefs.md` too. A `plan` with no `## Roles`
    section means developers only. Resume at the first row that matches:
 
    | # | State | Resume at |
    |---|---|---|
-   | 0 | `brief` has a marker of a run with no team (the list in **Resume** step 1 of the front door) | There is no team run to resume. When the user asked for a team on such a run that is not finished, follow **Back to a team** in Phase 3. Otherwise go to **Resume** in the front door, step 2 |
+   | 0 | `brief` has a line from the list in **Resume** step 1 of the front door | There is no team run to resume. When the user asked for a team on such a run that is not finished, follow **Back to a team** in Phase 3. Otherwise go to **Resume** in the front door, step 2 |
    | 1 | `brief` has no `## Definition of Done` | Phase 1. Handle open role tasks and the unanswered questions in saved role reports, then finish the interview and the playback |
    | 2 | `brief` has an `R<n>` under `## Requests` with no result | Finish it as in **Requests during the run** (Phase 4), then read this table again |
    | 3 | `plan` is not written | Phase 3. Handle open role tasks first |
@@ -107,6 +110,23 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
    (`<reports_dir>/<id>.md`) and the diff. When the report was never saved, review from the diff and
    the skill's session log in the task's worktree. Only when the review needs a `WHY` answer or a
    rework, run **Re-spawn** for that task. An open role task follows **Re-spawn a role** in `role-briefs.md`.
+
+**Step up to a team.** Do these five steps before **On Invocation**, when the front door sent you here
+from `tiny` or `solo`:
+1. On the default branch, create and check out `feat/<slug>`, also when there are no edits yet. This
+   command prints the default branch, with an `origin/` prefix that you drop:
+   `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/changed-packages.sh" --print-base`
+2. Commit the work so far, if any, by explicit path: `git add -- <paths>`, then
+   `git commit -m "<msg>" -- <paths>`. When one of these files held the user's own changes, ask first
+   whether the commit may include them.
+3. After `micro`, `quick` or `feature`, run `state-ops.sh --archive`. It prints the new state path, and
+   the session log is beside it. `tiny` and `bug-fix` have no state to archive.
+4. Tell the user the branch, the log path and the command `/bf:team --size team <request>`, so that a
+   stop before init loses nothing.
+5. Go on with **On Invocation**, with `--branch current` at init and **Continuing earlier work** (Phase
+   1). Put the findings into the run's `brief`. When a team run moved this work to `solo`, resume that
+   run and follow its **Back to a team**. When the work is separate work, step 3 of **Separate work** in
+   `${CLAUDE_PLUGIN_ROOT}/skills/team/references/tiny.md` applies, but with `--branch current`.
 
 **Re-spawn.** For a role task, follow **Re-spawn a role** in `role-briefs.md`, and never call
 `board.sh recover`. The rest is for a developer task: on resume, for a silent developer, and for a
@@ -239,10 +259,56 @@ When the table says `tiny` or `solo` and there is no such line, a team costs mor
    playbook's branch question that way. Now this session writes the code. There is no Retrospective
    and no Report, because the team built nothing.
 
-**Back to a team.** When the user later asks for a team on such a run that is not finished, or agrees to a step up, change
-the line to `team`. The solo run may have built part of the work, so take stock of the branch as in
-**Continuing earlier work** (Phase 1), and plan only the gap. When no gap is left, write that in
-`plan`, register no task, and run Phase 4.5 and then Phase 5.
+**To a smaller size.** The user wants a started team to become `solo` or `tiny`. Developer work is on
+task branches and in other worktrees, so bring it into view first:
+1. Stop each running agent with `TaskStop`.
+2. For each `in_progress`, `review` or `rework` code task of the session repo, run
+   `board.sh recover <id>`. It saves uncommitted files as a commit on the task branch. When it is
+   `blocked`, fix the cause as in **Re-spawn**, or leave the work in `old_worktree`. `left_out` stays
+   there too. On `no_old_worktree`, the developer may have edits in a worktree that never checked out the
+   task branch: look in `git worktree list`. For an other-repo task, find the checkout and the branch as
+   **Re-spawn** does.
+3. A task has unmerged work when `git log --oneline <feature_branch>..<task branch>` prints a commit, or
+   when its work stays in a checkout. Show the user each such task with its branch or path. When a
+   session-repo branch has work, ask one question: bring it into `<feature_branch>`, or leave it on its
+   branches.
+4. To bring it in, check that `root` is on `<feature_branch>`, then run this for one task after the
+   other:
+   `git -C "<root>" diff --binary <feature_branch>...<task branch> | git -C "<root>" apply --3way`
+   The work arrives as staged edits with no commit. `git merge --squash` refuses the second task, and
+   `board.sh merge` refuses a rescue commit. After a conflict, resolve the files and `git add` them
+   before the next task. "does not match index" means that the user has edits in that file and nothing
+   changed: ask one question.
+5. For each open task, also a `todo` one, run `board.sh set <id> status=dropped worktree=`. Add the
+   reason, the branch or the path, and "brought in" or "left there" under `## Decisions`. The empty
+   `worktree` matters, because `cleanup` removes the recorded worktree of a dropped task.
+6. `cleanup` also removes the lead worktree of each other repo. Before it, record the path and the
+   `feature_branch` of each such repo under `## Decisions`, because the merged work stays only on that
+   branch. Set the size line to `- Size check: solo`, also for `tiny`, and run `board.sh cleanup`. It
+   keeps the branch of each dropped task. Tell the user which branches, paths and other repos still hold
+   work. The recorded path of another repo is the own checkout of the user, which can be on another
+   branch. After `cleanup`, for each such repo that still needs work, run
+   `git -C "<path>" worktree add "<run_dir>/solo/<name>" <feature_branch>`. Pass that worktree, not the
+   recorded path, as the checkout to continue in. Then go back to **Route** step 6. The request is the
+   open part of the goal and the DoD, with those paths and branches. Stay on `<feature_branch>`. When the
+   playbook asks about uncommitted changes, keep the work that you brought in.
+
+In a `poc` run there is no git: do steps 1 and 5. In step 6 do only the size line, the cleanup and the
+message to the user that the files stay in `poc_dir`. Then finish the POC in `poc_dir` with
+`${CLAUDE_PLUGIN_ROOT}/skills/poc/SKILL.md`, because the other playbooks commit. Add `- Run: finished`
+when the POC ends.
+
+**Back to a team.** When the user later asks for a team on a run with the solo marker that is not
+finished, or agrees to a step up, change the line to `- Size check: team`. The solo run may have built
+part of the work, so take stock of the branch as in **Continuing earlier work** (Phase 1), and of each
+branch or path that `## Decisions` names as "left there". For each other repo that `## Decisions`
+records, run `board.sh repo <name> --path <path>` again, because `cleanup` removed its worktree. Before
+it, run `git -C "<path>" worktree remove "<run_dir>/solo/<name>"`, because git refuses a second worktree
+on the same branch. Skip that command when there is no such worktree. Plan only the gap. A dropped task
+stays dropped. Its open work becomes a new task with a new id, whose brief names the old branch and gives
+the command of step 4 above with the worktree of the developer in place of `<root>`, because
+`board.sh merge` refuses a rescue commit. When no gap is left, write that in `plan`, register no task,
+and run Phase 4.5 and then Phase 5.
 
 Write `plan`: the approach in a few lines, then one entry per task. Each entry has the id, title,
 repo, mode, model, dependencies, acceptance criteria, files and the functions it changes, and the gate budget of a `micro` or `quick` task. When a
@@ -451,7 +517,8 @@ comment, update the checks in the same step, as **Tasks added later** in `role-b
 `- Run: finished` line. An earlier one is part of the interview. The other developers keep working.
 Handle several requests together, so that the plan changes once.
 1. **Save.** Add `- R<n>: <request>` under `## Requests` in `brief`. A plain question gets an answer and
-   changes nothing, so do not save it.
+   changes nothing, so do not save it. A request to go on without the team, or with a smaller size, is
+   not saved: follow **To a smaller size** (Phase 3).
 2. **Challenge.** Test it against the goal, the DoD, earlier decisions and the code. Name a conflict, a
    cheaper way, or work that it makes useless. A request with a different goal is a `separate run`: offer
    it after the report, and name it in the report's `Open:` line.
@@ -571,7 +638,8 @@ worktrees. Show the list with the ignored paths of each (`ignored`, and `ignored
 than the list). Ask the user one question: which of them to remove. A remove deletes those ignored
 files. Write the approved paths, one per line, with the Write tool to `.bf/tmp/prune-approved.txt`
 under the run's project root. Then run `board.sh prune-harness --apply < <that file>`. It changes only
-the paths in that file. Then report to the user:
+the paths in that file. When `brief` has a `- Separate from:` line, now follow step 4 of **Separate
+work** in `${CLAUDE_PLUGIN_ROOT}/skills/team/references/tiny.md`. Then report to the user:
 
 ```
 ── bf:team | Done ──────────────────────────────────────
@@ -604,6 +672,7 @@ Print the `Roles:` line only when a role joined.
 | Developer reports its toplevel is the lead's checkout (code tasks only) | The spawn lost `isolation: "worktree"`. Stop it, and re-spawn with the flag. |
 | `board.sh prune-harness` lists worktrees under `.claude/worktrees/` from earlier runs or sessions | Show the removable list with each entry's ignored paths and ask which to remove. Write the approved paths, one per line, with the Write tool to `.bf/tmp/prune-approved.txt` and run `board.sh prune-harness --apply < <that file>`. An entry with `missing: true` has no directory left. `--apply` drops its registration and deletes its branch with `branch -d`. Leave every entry in `kept` alone. Its reason says why: `not_harness` (an approved path that is not a harness worktree this command may touch: gone from git's list, the main checkout, or the worktree it runs in), `recent` (newer than the age limit), `dirty` (changes outside `.bf/`), `unique_commits` (no other branch holds its HEAD), `on_board` (the board records it), `remove_failed` (git could not remove it) or `not_approved` (removable, but not on your list). A `remove_failed` entry needs a look before anything else is removed. |
 | `board.sh merge` reports `blocked` | Not a conflict and not rework. Follow the `blocked` step under **Accept**. |
+| `board.sh merge` returns `wrong_branch` | The lead's checkout left `<feature_branch>`, for example for separate work in another session. Nothing changed. Ask the user one question before you check it out again. |
 | `board.sh merge` reports `reason` `rescue_commit` | The branch holds the commit of `board.sh recover`. Send it back to its developer to undo it. See **Accept**. |
 | `board.sh paths` or another command returns `lead_checkout_missing` or `lead_checkout_unreadable` | Follow the resume step (step 5). Ask the user before you run init to adopt. |
 | `board.sh init` returns `wrong_checkout` | Follow the `root` note after init (step 5). |

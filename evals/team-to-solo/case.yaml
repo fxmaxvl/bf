@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: team-to-solo
+description: "A bf:team run has one merged task and one in_progress task with uncommitted edits in its own worktree, and the user asks to finish it without the team: the lead names the unmerged work with its branch, brings it in as edits on the feature branch, and drops the task"
+tags: [team, route]
+context:
+  scaffold_script: scaffold.sh

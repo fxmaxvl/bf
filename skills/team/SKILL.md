@@ -26,15 +26,16 @@ there, so put `${CLAUDE_PLUGIN_ROOT}` in its place, also in commands.
 
 ## Route
 
-1. When the request is empty, or only asks to resume, go to **Resume**.
-2. Run `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/board.sh" paths`. When it returns a run that
-   **Resume** step 1 would hand to **Team**, that run is unfinished. When the request clearly belongs to it,
-   say so, follow **Team** to resume that run, and pass it the request. Otherwise ask one question: add it to
-   that run, which does the same, or start separate work. When `board.sh status` shows at least one task and
-   every task done or dropped, add a third choice: that run is finished. On that choice, add `- Run: finished`
-   under `## Decisions` of its `brief` and go on with the request as separate work. Never add the line
-   without that choice, because a run can still be in Phase 5. When this session already leads that run, do
-   not resume it, only pass it the request. On any error, go on.
+1. When the request is empty, or only asks to resume, also a run by name (`resume <slug>`), go to **Resume**.
+2. Run `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/board.sh" paths`. On any error, go on. A run it
+   returns is unfinished when its `brief` has no `- Run: finished` line, with or without the solo marker.
+   When this session already leads it, only pass it the request. When the request clearly belongs to it,
+   say so, go on with that run as in **Resume**, and pass it the request. Otherwise name its
+   `feature_branch` and its open tasks (`board.sh status`), and ask one question with three choices:
+   - add the request to that run, which does the same
+   - start separate work beside it, as in **Separate work**
+   - close that run, then start separate work. Only on this choice, add `- Run: finished` under
+     `## Decisions` of its `brief`, because a run can still be in Phase 5. Its branches and worktrees stay.
 3. Take an explicit size as it is: `--size tiny|solo|team`, or the same choice in plain words. These
    always mean `team`: `--review-plan`, "run this as a team", "team lead with developers", "split this
    across agents", "swarm this feature", "continue this branch as a team", "build a POC with a team".
@@ -51,15 +52,20 @@ there, so put `${CLAUDE_PLUGIN_ROOT}` in its place, also in commands.
    `Fix, solo: one likely cause in one repo. Say "tiny" or "team" to change it.`
    Ask one question in its place only when the kind or the size is really unclear.
 6. Go to the section of that size. When the user asks for a larger size later, go to **Step up** and skip
-   its question. For a smaller size, keep the edits and go to that section. Before that, stop the agents of a
-   started team and set `- Size check: solo` in its `brief`, and archive an unfinished build state with
-   `state-ops.sh --archive`.
+   its question. For a smaller size, keep the edits. When a team run was started, first follow **To a
+   smaller size** in the instructions that **Team** names. Then archive an unfinished build state with
+   `state-ops.sh --archive`, and go to the section of the new size.
 
 In `tiny` and `solo`, apply a request that comes during the work at the next step boundary, update the
 playbook's plan when there is one, and compare the size again. When it grew, go to **Step up**.
 
 `tiny` and `solo` run no `board.sh init`, model check, landscape survey or brief, and create no
 developer worktree.
+
+## Separate work
+
+Follow `${CLAUDE_PLUGIN_ROOT}/skills/team/references/tiny.md` under **Separate work**, before the first edit or
+init, when the user chose separate work in **Route** step 2.
 
 ## Tiny
 
@@ -77,13 +83,15 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/tiny.md` and follow it.
    | Unclear idea | `${CLAUDE_PLUGIN_ROOT}/skills/feature/SKILL.md` |
 
 2. Before `micro`, check for `.bf/sessions/build-state.json`, because `micro` would resume it. When its
-   `phase` is `done`, archive it with `state-ops.sh --archive`. Otherwise ask one question: resume that run, or archive it.
+   `phase` is `done`, archive it with `state-ops.sh --archive`. Otherwise ask one question: resume that run
+   (**Resume** step 2), or archive it. For another `mode`, see **Edge Cases**.
 3. Read the playbook and follow it in full, with its own gates. `bug-fix` ends without a commit.
 4. Compare the work with the size table after the plan (`quick`, `feature`), after the root cause
    (`bug-fix`) or after the execute phase (`micro`). When it is now `team`, go to **Step up**.
-5. When this work continues a run whose `brief` has its size check line (**Resume** step 1), add
-   `- Run: finished` under `## Decisions` of that `brief` when the work ends, also after `tiny`. Work for
-   another request does not.
+5. When this work continues a run whose `brief` has the solo marker (**Resume** step 1), add
+   `- Run: finished` under `## Decisions` of that `brief` when the work ends, also after `tiny`. When that
+   `brief` has a `- Separate from:` line, step 4 of **Separate work** follows. Work for another request
+   adds no line.
 
 `state-ops.sh` means `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh"`.
 
@@ -94,44 +102,40 @@ Remember whether the user or the front door chose the size, because the lead's s
 
 ## Resume
 
-1. Run `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/board.sh" paths`. On `no_run`, go to step 2.
-   On any other error, follow **Team**, whose resume step handles it. When it returns a run, follow
-   **Team**, except in two cases that go to step 2:
-   - its `brief` has a `- Size check: solo` or `- Size check: /bf:quick` line, so no team was started
+1. When the request names a run, check that `<slug>/board.json` exists in the folder of the runs (`.bf/team/`
+   in the main checkout, `~/.bf/team/` outside git). When it does not, list the runs and ask which one. Then
+   write the slug to the file `current` there, which makes it the current run. Run `board.sh paths` as in
+   **Route** step 2. On `no_run`, go to step 2. On any other error, follow **Team**, whose resume step
+   handles it. When it returns a run, follow **Team**, except in two cases that go to step 2:
+   - its `brief` has the **solo marker**, a `- Size check: solo` or `- Size check: /bf:quick` line: this
+     session does the work, without a team
    - its `brief` has a `- Run: finished` line
-2. Run `state-ops.sh`. When it returns a run whose `phase` is not `done`, follow **Solo** from step 3 with an
-   empty request and the playbook of its `mode`: `micro`, `quick`, or `feature` for `full`.
-3. Otherwise ask one question: what is the request? When step 1 found a run with the size check line and
-   no `- Run: finished` line, name it and offer to go on with it as `solo`, with the goal and the definition of done from its `brief` as
-   the request. More work on a finished run is a new request.
 
-When the user asks for a team on a run with the size check line and no `- Run: finished` line, follow
-**Team** and resume it.
+   When the run is for **Team** but the checkout is not on its `feature_branch` (or it has none) and
+   `state-ops.sh` returns a run that is not `done`, separate work was interrupted: ask one question, which
+   to resume. "Separate work" goes to step 2, and step 4 of **Separate work** applies when it ends. The
+   other answer follows **Team**.
+2. Run `state-ops.sh`. When the user named a run, step 1 asked nothing, and the `idea` of the state is
+   other work, ask one question: which one to resume. When it returns a run whose `phase` is not `done`,
+   follow **Solo** from step 3 with the request that came along, if any, and the playbook of its `mode`:
+   `micro`, `quick`, or `feature` for `full`. For another `mode`, see **Edge Cases**.
+3. When step 1 found a run with the solo marker and no `- Run: finished` line, go on with it as `solo` on its
+   `feature_branch`. The request is the goal and the definition of done from its `brief`, plus the request
+   that came along. When none came, name the run and offer this first. A run of kind `poc` goes on with
+   `${CLAUDE_PLUGIN_ROOT}/skills/poc/SKILL.md` in its `poc_dir` instead, and gets the same `- Run: finished`
+   line at its end. Otherwise ask one question: what is the request? More work on a finished run is a new one.
+
+When the user asks for a team on a run with the solo marker and no `- Run: finished` line, follow **Team**
+and resume it.
 
 ## Step up
 
 Stop, say in one line what changed, and keep the edits and the findings. Never step up silently.
 
-**`tiny` to `solo`.** Say it and go on. Ask first only when the user chose `tiny`. Before the playbook starts:
-1. When the user has changes of their own, ask whether to stash those files, except a file that `tiny` also
-   edited. Do it now, because `git stash` fails after step 2.
-2. Run `git add -N -- <new files>` for the files that `tiny` created. The playbook leaves files that are
-   untracked at its start out of the change.
-3. Add the findings to the request. When the playbook asks about uncommitted changes, answer "keep them in
-   scope".
+**`tiny` to `solo`.** Follow **Step up to solo** in `${CLAUDE_PLUGIN_ROOT}/skills/team/references/tiny.md`.
 
-**To `team`.** Ask one question, because a team costs much more. On no, go on in the current size and do not ask again. On yes:
-1. On the default branch (`bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/changed-packages.sh" --print-base`, without `origin/`),
-   create and check out `feat/<slug>`, also when there are no edits yet.
-2. Commit the work so far, if any, by explicit path: `git add -- <paths>`, then `git commit -m "<msg>" -- <paths>`.
-   When one of these files held the user's own changes, ask first whether the commit may include them.
-3. After `micro`, `quick` or `feature`, run `state-ops.sh --archive`. It prints the new state path, and the
-   session log is beside it. `tiny` and `bug-fix` have no state to archive.
-4. Tell the user the branch, the log path and the command `/bf:team --size team <request>`, so that a stop
-   before init loses nothing.
-5. Follow **Team** with `--branch current` at init and its **Continuing earlier work**. Put the
-   findings into the run's `brief`. When a team run moved this work to `solo`, resume that run and
-   follow its **Back to a team**.
+**To `team`.** Ask one question, because a team costs much more. On no, go on in the current size and do not
+ask again. On yes: follow **Team**, and start with its **Step up to a team**.
 
 ## Edge Cases & Errors
 
@@ -139,6 +143,7 @@ Stop, say in one line what changed, and keep the edits and the findings. Never s
 |-----------|----------|
 | `--size` has an unknown value, or `--size tiny` or `solo` comes with `--review-plan`, a team phrase or a POC | Ask one question: which size. |
 | The request names another bf skill | Run that skill and stop here. |
+| The `mode` of the state is not `micro`, `quick` or `full` (`/bf:review` writes `review`) | Never resume it. Ask one question: archive it, or stop. |
 | `state-ops.sh` reports `"corrupt": true` | Say that the state is unreadable. Ask one question: archive it, or stop. |
 
 The request:
