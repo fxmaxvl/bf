@@ -527,10 +527,14 @@ def watch(server, env):
     idle, over = limits(env)
     interval = min(5.0, max(0.25, min(idle, over) / 2))
     own = server.server_address[1]
-    over_since = None
+    over_since, before = None, time.time()
     while True:
         time.sleep(interval)
         now = time.time()
+        slept = now - before > 3 * interval
+        before = now
+        if slept:  # the computer slept: both limits start again, so an open tab can poll first
+            server.last_seen, over_since = now, over_since and now
         if _recorded_port(server.team_dir) != own or now - server.last_seen > idle:
             break
         cur = text(os.path.join(server.team_dir, 'current')).strip()

@@ -1,6 +1,7 @@
 """Unit cases for the pure functions of dashboard.py. dashboard-smoke.sh runs this file."""
 import json
 import os
+import shutil
 import sys
 import tempfile
 
@@ -224,8 +225,58 @@ try:
     check("runs skips a damaged folder", [r["name"] for r in dashboard.runs(team_dir)], ["good"])
     check("state still works with a damaged folder and event lines", dashboard.state(team_dir, None)["run"], "good")
 finally:
-    import shutil
     shutil.rmtree(tmp, ignore_errors=True)
+
+# A computer sleep is not idle time and not time after the run ended.
+class Stop(Exception):
+    pass
+
+
+class Clock:
+    def __init__(self, jumps):
+        self.now, self.jumps = 1000.0, jumps
+
+    def time(self):
+        return self.now
+
+    def sleep(self, seconds):
+        if not self.jumps:
+            raise Stop()
+        self.now += self.jumps.pop(0) or seconds
+
+
+class Server:
+    def __init__(self, team_dir):
+        self.team_dir, self.server_address, self.last_seen, self.stopped = team_dir, (None, 7), 1000.0, False
+
+    def shutdown(self):
+        self.stopped = True
+
+
+def watched(brief, jumps):
+    tmp = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmp, "r"))
+        for name, body in (("dashboard.json", '{"port": 7}'), ("current", "r"), ("r/brief.md", brief)):
+            with open(os.path.join(tmp, name), "w") as f:
+                f.write(body)
+        server, real = Server(tmp), dashboard.time
+        dashboard.time = Clock(jumps)
+        try:
+            dashboard.watch(server, {"BF_TEAM_DASHBOARD_IDLE": "10"})
+        except Stop:
+            pass
+        finally:
+            dashboard.time = real
+        return server.stopped
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+check("a long sleep is not idle time", watched("", [0, 3600, 0]), False)
+check("a page that never asks still stops the server", watched("", [0, 0, 0, 0]), True)
+check("a long sleep is not time after the run ended", watched("- Run: finished\n", [0, 3600, 0]), False)
+check("a finished run still stops the server", watched("- Run: finished\n", [0, 0, 0, 0]), True)
 
 # Browser rules.
 def found(path):
