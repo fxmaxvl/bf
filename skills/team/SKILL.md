@@ -45,7 +45,7 @@ there, so put `${CLAUDE_PLUGIN_ROOT}` in its place, also in commands.
    |---|---|
    | `tiny` | The whole change fits in one message |
    | `solo` | One repo, one PR, no real parallel split |
-   | `team` | Two or more independent chains of about 100 changed lines each, several repos, or more than one reviewable PR. Also every POC |
+   | `team` | Two or more independent chains of about 100 changed lines each, several repos, or more than one reviewable PR (over about 600 changed lines). Also every POC |
 
 5. Before any edit, print one line with kind, size and reason, and go on without waiting:
    `Fix, solo: one likely cause in one repo. Say "tiny" or "team" to change it.`
@@ -81,6 +81,9 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/tiny.md` and follow it.
 3. Read the playbook and follow it in full, with its own gates. `bug-fix` ends without a commit.
 4. Compare the work with the size table after the plan (`quick`, `feature`), after the root cause
    (`bug-fix`) or after the execute phase (`micro`). When it is now `team`, go to **Step up**.
+5. When this work continues a run whose `brief` has its size check line (**Resume** step 1), add
+   `- Run: finished` under `## Decisions` of that `brief` when the work ends, also after `tiny`. Work for
+   another request does not.
 
 `state-ops.sh` means `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh"`.
 
@@ -98,11 +101,12 @@ Remember whether the user or the front door chose the size, because the lead's s
    - its `brief` has a `- Run: finished` line
 2. Run `state-ops.sh`. When it returns a run whose `phase` is not `done`, follow **Solo** from step 3 with an
    empty request and the playbook of its `mode`: `micro`, `quick`, or `feature` for `full`.
-3. Otherwise ask one question: what is the request? When step 1 found a run with the size check line, name
-   it and offer to go on with it as `solo`, with the goal and the definition of done from its `brief` as
+3. Otherwise ask one question: what is the request? When step 1 found a run with the size check line and
+   no `- Run: finished` line, name it and offer to go on with it as `solo`, with the goal and the definition of done from its `brief` as
    the request. More work on a finished run is a new request.
 
-When the user asks for a team on a run with the size check line, follow **Team** and resume it.
+When the user asks for a team on a run with the size check line and no `- Run: finished` line, follow
+**Team** and resume it.
 
 ## Step up
 
@@ -117,7 +121,8 @@ Stop, say in one line what changed, and keep the edits and the findings. Never s
    scope".
 
 **To `team`.** Ask one question, because a team costs much more. On no, go on in the current size and do not ask again. On yes:
-1. On the default branch, create and check out `feat/<slug>`, also when there are no edits yet.
+1. On the default branch (`bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/changed-packages.sh" --print-base`, without `origin/`),
+   create and check out `feat/<slug>`, also when there are no edits yet.
 2. Commit the work so far, if any, by explicit path: `git add -- <paths>`, then `git commit -m "<msg>" -- <paths>`.
    When one of these files held the user's own changes, ask first whether the commit may include them.
 3. After `micro`, `quick` or `feature`, run `state-ops.sh --archive`. It prints the new state path, and the

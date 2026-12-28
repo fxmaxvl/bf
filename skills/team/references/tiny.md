@@ -1,7 +1,7 @@
 # Size tiny
 
 The whole change fits in one message. This session does the work itself, with one reviewer and one
-question to the user. Create no board, brief, build state, session log or worktree.
+question to the user. Create no board, brief, build state, session log or worktree. When the work ends, follow **Solo** step 5 in the front door.
 
 Go to **Step up** in the front door, and keep the edits, as soon as one of these is true: the change no
 longer fits in one message, the cause is not what it seemed, the fix after the review would be larger
@@ -52,8 +52,8 @@ the commit may include them. On "no", leave the change uncommitted.
 
 Skip this step if the user chose to leave the change uncommitted.
 
-1. Find the default branch with `git symbolic-ref --short refs/remotes/origin/HEAD` (drop the
-   `origin/` prefix), else use `main` or `master`. On it, run `git checkout -b feat/<slug>`, or
+1. Find the default branch with `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/changed-packages.sh" --print-base`
+   (drop the `origin/` prefix). On it, run `git checkout -b feat/<slug>`, or
    `fix/<slug>` when the `git` convention says so. Uncommitted changes come along. Never commit on the
    default branch.
 2. Stage only the files of this change: `git add -- <paths>`. Commit with `git commit -m "<msg>" -- <paths>`
