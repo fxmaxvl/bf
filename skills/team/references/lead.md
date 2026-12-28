@@ -255,9 +255,9 @@ When the table says `tiny` or `solo` and there is no such line, a team costs mor
 1. Tell the user that the work moves to `solo`, with your numbers.
 2. Add `- Size check: solo` under `## Decisions` in `brief`.
 3. Follow **Solo** in the front door, with the goal and the DoD as the request. Its step 5 adds
-   `- Run: finished` when the work ends. Tell the user which process items of the DoD the playbook does not cover. Stay on `<feature_branch>`, and answer the
-   playbook's branch question that way. Now this session writes the code. There is no Retrospective
-   and no Report, because the team built nothing.
+   `- Run: finished` when the work ends. Tell the user which process items of the DoD the playbook does
+   not cover. Stay on `<feature_branch>`, and answer the playbook's branch question that way. Now this
+   session writes the code. There is no Retrospective and no Report, because the team built nothing.
 
 **To a smaller size.** The user wants a started team to become `solo` or `tiny`. Developer work is on
 task branches and in other worktrees, so bring it into view first:
@@ -271,10 +271,12 @@ task branches and in other worktrees, so bring it into view first:
 3. A task has unmerged work when `git log --oneline <feature_branch>..<task branch>` prints a commit, or
    when its work stays in a checkout. Show the user each such task with its branch or path. When a
    session-repo branch has work, ask one question: bring it into `<feature_branch>`, or leave it on its
-   branches.
+   branches. Also when nothing is brought in: when the user has uncommitted edits in `root`, ask one
+   question before step 4, stash them or include them, because the playbook commits every tracked edit.
+   Note a stash under `## Decisions`, and tell the user about it when the work ends.
 4. To bring it in, check that `root` is on `<feature_branch>`, then run this for one task after the
    other:
-   `git -C "<root>" diff --binary <feature_branch>...<task branch> | git -C "<root>" apply --3way`
+   `git -C "<root>" diff --binary --no-ext-diff --no-color --src-prefix=a/ --dst-prefix=b/ <feature_branch>...<task branch> | git -C "<root>" apply --3way`
    The work arrives as staged edits with no commit. `git merge --squash` refuses the second task, and
    `board.sh merge` refuses a rescue commit. After a conflict, resolve the files and `git add` them
    before the next task. "does not match index" means that the user has edits in that file and nothing

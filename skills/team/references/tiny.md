@@ -93,7 +93,10 @@ git and skips them too.
    `git checkout --no-track -b feat/<slug> <base>`, and answer the playbook's branch question with
    "continue here". This command prints `<base>`:
    `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/changed-packages.sh" --print-base`
-3. `team`: init replaces the current run. Unless the user closed that run, say so before init, with the
+3. From every branch: when the other run has the solo marker, its `brief` has no `- Archived state:` line
+   and `state-ops.sh` returns a run that is not `done`, run `state-ops.sh --archive` without a question.
+   Add `- Archived state: <printed path>` under `## Decisions` of that `brief`.
+   `team`: init replaces the current run. Unless the user closed that run, say so before init, with the
    command that returns to it: `/bf:team resume <its slug>`. Add `- Separate from: <its slug>` under
    `## Decisions` of the new `brief`. When step 2 left a branch, also before a step up, end the line with
    ` on <that branch>`.
@@ -104,5 +107,11 @@ git and skips them too.
    `checkout: moving from <branch> to feat/<slug>` entry of `git reflog`, where `<branch>` is the
    `feature_branch` of the other run. With neither, check out nothing.
    In every case, when the other run is not finished, write its slug to the file `current`, as **Resume**
-   step 1 of the front door does, and name `/bf:team resume <its slug>`. Tell the user where the session
-   is now.
+   step 1 of the front door does, and name `/bf:team resume <its slug>`.
+   When its `brief` also has an `- Archived state:` line, archive a `done` state, then move the file at that
+   path back to `.bf/sessions/build-state.json`. Move the `session-log.md`, `temp.md` and
+   `untracked-at-start` files with the same prefix to `.bf/sessions/<build_timestamp>-<slug>-<name>`, with
+   both values from the state, because `--archive` can add a number to the prefix. Then remove the line.
+   When an unfinished state is there, or the user stays on the other branch, move nothing, keep the line
+   and name the path.
+   Tell the user where the session is now.
