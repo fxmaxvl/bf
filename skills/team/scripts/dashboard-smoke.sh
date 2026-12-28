@@ -362,6 +362,8 @@ run_hook '{"session_id": "s1", "prompt": "<task-notification>done</task-notifica
 eq "a task notification keeps the question" "$(question_now)" "Approve?|Plan=waiting"
 run_hook '{"session_id": "other", "prompt": "yes"}' > /dev/null
 eq "another session keeps the question" "$(question_now)" "Approve?|Plan=waiting"
+( cd "$repo1" && printf '{"session_id": "s1", "prompt": "yes"}' | BF_TEAM_DASHBOARD=off bash "$HOOK" )
+eq "the off switch keeps the question" "$(question_now)" "Approve?|Plan=waiting"
 run_hook '{"session_id": "s1", "hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_input": {}}' > /dev/null
 eq "an AskUserQuestion answer clears the question" "$(question_now)" "|Plan=now"
 

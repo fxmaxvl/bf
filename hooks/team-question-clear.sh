@@ -8,6 +8,7 @@
 # No -e for the same reason.
 set -uo pipefail
 
+[ "${BF_TEAM_DASHBOARD:-}" = off ] && exit 0
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=skills/autopilot/hooks/lib.sh
 source "$SCRIPT_DIR/../skills/autopilot/hooks/lib.sh" 2>/dev/null || exit 0
