@@ -157,31 +157,21 @@ def _ids_in(tail, ids):
 def coverage(plan, tasks):
     """DoD number -> {tasks, lead}, read from the Coverage section of the plan."""
     m = re.search(r'^#{2,3} [^\n]*coverage[^\n]*\n(.*?)(?=^#{1,3} |\Z)', plan, re.S | re.M | re.I)
-    ids = [t['id'] for t in tasks]
-    out = {}
-    for line in (m.group(1).splitlines() if m else []):
-        pend, opened = [], False
-        for part in re.split(r'(?=\bDoD-\d)', line):
-            m2 = re.match(r'DoD-(\d+)([^\n]*)', part)
-            if not m2:
-                continue
-            n = int(m2.group(1))
-            head, colon, tail = m2.group(2).partition(':')
-            if opened and pend:
-                pend = pend[:-1] + list(range(pend[-1], n + 1))
-            else:
-                pend.append(n)
-            pend += [int(x) for x in re.findall(r'(?<![\w-])(\d+)(?!\s*to\b)', head) if int(x) not in pend]
-            opened = bool(re.search(r'\bto\s*$', head)) and not colon
-            if not colon:
-                continue
-            found = _ids_in(tail, ids)
-            lead = bool(re.search(r'\blead\b|\bPhase\b', tail))
-            for k in pend:
-                cur = out.setdefault(k, {'tasks': [], 'lead': False})
-                cur['tasks'] += [i for i in found if i not in cur['tasks']]
-                cur['lead'] = cur['lead'] or (lead and not found)
-            pend, opened = [], False
+    ids, out = [t['id'] for t in tasks], {}
+    for head, tail in re.findall(r'(DoD-\d[^:\n]*):((?:(?!DoD-\d)[^\n])*)', m.group(1) if m else ''):
+        found = _ids_in(tail, ids)
+        for n in _numbers(head):
+            cur = out.setdefault(n, {'tasks': [], 'lead': False})
+            cur['tasks'] += [i for i in found if i not in cur['tasks']]
+            cur['lead'] = cur['lead'] or (not found and bool(re.search(r'\blead\b|\bPhase\b', tail)))
+    return out
+
+
+def _numbers(head):
+    """'DoD-1, 2, DoD-4 to DoD-6' gives 1, 2, 4, 5 and 6."""
+    out = []
+    for a, b in re.findall(r'(\d+)(?: to (?:DoD-)?(\d+))?', head):
+        out += range(int(a), int(b or a) + 1)
     return out
 
 
