@@ -136,9 +136,8 @@ start_server "$team"
 port2=$started_port
 for _ in 1 2 3 4 5; do get "$port2" "127.0.0.1:$port2" /state > /dev/null; sleep 0.3; done
 status_calls=$(grep -c ' status ' "$tmp/gitcalls" || true)
-[ "$status_calls" -le 1 ] || fail "five polls made $status_calls status calls"
-pass=$((pass + 1))
-grep -q -- '--no-optional-locks' "$tmp/gitcalls" || fail "git ran with optional locks"
+eq "five polls make exactly one git status call" "$status_calls" "1"
+grep ' status ' "$tmp/gitcalls" | grep -q -- '--no-optional-locks' || fail "git status ran with optional locks"
 pass=$((pass + 1))
 
 echo "== start, reuse and stop"
@@ -207,6 +206,16 @@ out=$(start_py "$HERE" "$t4")
 check "a foreign server on the recorded port is left alone" "d['url']!='' and ':$foreign/' not in d['url']" "$out"
 python3 -c "import socket; socket.create_connection(('127.0.0.1', $foreign), 2).close()" || fail "the foreign server stopped answering"
 pass=$((pass + 1))
+
+t4b=$(fresh p4b)
+echo "{\"port\": $p1}" > "$t4b/dashboard.json"
+out=$(start_py "$HERE" "$t4b")
+check "the server of another project on the recorded port is not taken" "d['url']!='' and ':$p1/' not in d['url']" "$out"
+
+t4c=$(fresh p4c)
+free=$(python3 -c "import socket; s = socket.socket(); s.bind(('127.0.0.1', 0)); print(s.getsockname()[1])")
+echo "{\"port\": $free}" > "$t4c/dashboard.json"
+eq "a new server takes the recorded port when it is free" "$(url_of "$(start_py "$HERE" "$t4c")")" "http://127.0.0.1:$free/"
 
 p2=$(port_of "$(url_of "$(cat "$tmp/c1.json")")")
 check "each project has its own server" "$p1 != $p2" "{}"
@@ -299,6 +308,9 @@ before=$(wc -l < "$events" | tr -d ' ')
 out=$(cd "$repo1" && bash "$BOARD" step || true)
 check "step with no name and no --ask fails" "d['error']=='bad_args'" "$out"
 eq "and logs nothing" "$(wc -l < "$events" | tr -d ' ')" "$before"
+out=$(cd "$repo1" && bash "$BOARD" step "$(python3 -c "print('x' * 41)")" || true)
+check "a step name of 41 characters is refused" "d['error']=='bad_args'" "$out"
+eq "and logs nothing" "$(wc -l < "$events" | tr -d ' ')" "$before"
 out=$(cd "$repo1" && bash "$BOARD" step --ask "" --from other-session)
 check "a clear from another session keeps the question" "d['question']=='Approve?'" "$out"
 eq "and logs nothing" "$(wc -l < "$events" | tr -d ' ')" "$before"
@@ -312,6 +324,9 @@ eq "a clear with no open question logs nothing" "$(wc -l < "$events" | tr -d ' '
 out=$(cd "$repo1" && bash "$BOARD" dashboard)
 eq "board.sh dashboard gives the same url" "$(python3 -c "import json,sys; print(json.load(sys.stdin)['dashboard']['url'])" <<<"$out")" "http://127.0.0.1:$bport/"
 eq "and logs nothing" "$(wc -l < "$events" | tr -d ' ')" "$after"
+
+out=$(cd "$repo1" && bash "$BOARD" init --slug demo < /dev/null)
+check "a resumed init starts the page" "d['resumed']==True and d['dashboard']['url']=='http://127.0.0.1:$bport/'" "$out"
 
 repo2="$tmp/b2"
 mkrepo "$repo2"
@@ -367,6 +382,14 @@ eq "the off switch keeps the question" "$(question_now)" "Approve?|Plan=waiting"
 run_hook '{"session_id": "s1", "hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_input": {}}' > /dev/null
 eq "an AskUserQuestion answer clears the question" "$(question_now)" "|Plan=now"
 
+asked
+git -C "$repo1" worktree add -q -b hook-wt "$tmp/b1wt"
+( cd "$tmp/b1wt" && printf '{"session_id": "s1", "prompt": "yes"}' | bash "$HOOK" )
+eq "the hook works from a linked worktree" "$(question_now)" "|Plan=now"
+check "hooks.json registers the hook for prompts and for AskUserQuestion" \
+  "any('team-question-clear.sh' in h['command'] for g in d['hooks']['UserPromptSubmit'] for h in g['hooks']) and any(g.get('matcher')=='AskUserQuestion' and 'team-question-clear.sh' in h['command'] for g in d['hooks']['PostToolUse'] for h in g['hooks'])" \
+  "$(cat "$HERE/../../../hooks/hooks.json")"
+
 empty="$tmp/norun"
 mkdir -p "$empty"
 out=$(cd "$empty" && printf '{"session_id": "s1", "prompt": "yes"}' | bash "$HOOK"; echo "rc=$?")
@@ -377,5 +400,38 @@ asked
 before=$(wc -l < "$events" | tr -d ' ')
 ( cd "$repo1" && printf 'not json' | bash "$HOOK" )
 eq "input that is not JSON logs no event" "$(wc -l < "$events" | tr -d ' ')" "$before"
+
+echo "== page script"
+if command -v node > /dev/null 2>&1; then
+  cat > "$tmp/page.js" <<'JS'
+// Runs the script of the page against a small DOM stub and one state.
+const html = require('fs').readFileSync(process.argv[2], 'utf8');
+const nodes = {};
+const node = () => ({children: [], dataset: {}, style: {}, hidden: false, className: '', textContent: '', clientWidth: 900,
+  clientHeight: 330, classList: {add() {}, remove() {}}, setAttribute() {}, addEventListener() {},
+  getBoundingClientRect: () => ({left: 0, top: 0}), append(...k) { this.children.push(...k); },
+  replaceChildren(...k) { this.children = k; }, querySelector() { return this.span || (this.span = node()); }});
+const text = n => n.textContent + n.children.map(text).join('|');
+const state = {run: 'r', current: 'r', goal: 'g', branch: '', tasks: [], dod: [], guessed: false, finished: false,
+  steps: [{name: 'Plan', status: 'waiting', note: ''}], question: 'Approve?', runs: [{name: 'r', finished: false}],
+  log: [{ts: '2026-01-01T00:00:00Z', cmd: 'step', id: null, step: '', ask: '', answered: true}], now: new Date().toISOString()};
+const document = {getElementById: id => nodes[id] || (nodes[id] = node()), createElement: node, createElementNS: node,
+  querySelectorAll: () => [], title: ''};
+const sandbox = {document, window: {addEventListener() {}}, location: {hash: '', pathname: '/'}, history: {replaceState() {}},
+  CSS: {escape: x => x}, fetch: async () => ({ok: true, json: async () => state}), setTimeout: () => 0, clearTimeout() {}, Date, JSON, Math};
+require('vm').runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], sandbox);
+setTimeout(() => {
+  const bad = [];
+  if (nodes.link.textContent !== 'Live') bad.push('link says ' + nodes.link.textContent);
+  if (nodes.ask.hidden || nodes.ask.span.textContent !== 'Approve?') bad.push('the question bar is not shown');
+  if (!text(nodes.log).includes('You answered')) bad.push('the log lacks "You answered"');
+  console.log(bad.length ? 'FAIL ' + bad.join('; ') : 'ok');
+}, 50);
+JS
+  out=$(node "$tmp/page.js" "$HERE/../assets/dashboard.html" 2>&1 || true)
+  eq "the page script runs, shows the question bar and 'You answered'" "$out" "ok"
+else
+  echo "SKIP page script: node is missing"
+fi
 
 echo "dashboard-smoke: $pass passed"

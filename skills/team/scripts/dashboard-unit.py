@@ -329,6 +329,16 @@ check("a page that polled a moment ago gets no second tab", start_with(5)[0], Fa
 check("a page that has not polled for a while gets a second tab", start_with(dashboard.REOPEN_AFTER + 1)[0], True)
 check("a server that no page asked yet gets a tab", start_with(None)[0], True)
 
+# A fault inside start() is reported, never raised.
+tmp = tempfile.mkdtemp()
+real_probe, dashboard.probe = dashboard.probe, lambda port: 1 / 0
+try:
+    out = dashboard.start(tmp, {})
+    check("a fault inside start is reported", (out["url"], out["reason"].startswith("could not start")), ("", True))
+finally:
+    dashboard.probe = real_probe
+    shutil.rmtree(tmp, ignore_errors=True)
+
 # Browser rules.
 def found(path):
     return "/usr/bin/" + path
