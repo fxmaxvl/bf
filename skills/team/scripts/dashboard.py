@@ -133,10 +133,9 @@ def plan_entries(plan):
     out = {}
     for m in re.finditer(r'^#{2,3} ([\w.-]+): ([^\n]*)\n(.*?)(?=^#{1,3} |\Z)', plan, re.S | re.M):
         body = m.group(3).strip()
-        covers = re.search(r'covers ([^\n]*)', body)
-        nums = re.findall(r'\d+', re.sub(r'\([^)]*\)', '', covers.group(1))) if covers else []
+        covers = re.search(r'^(?:- )?covers (DoD-[^\n]*)', body, re.M)
         why = re.search(r'^- why: ([^\n]*)', body, re.M)
-        out[m.group(1)] = {'title': m.group(2), 'body': body, 'covers': [int(n) for n in nums],
+        out[m.group(1)] = {'title': m.group(2), 'body': body, 'covers': _numbers(covers.group(1)) if covers else [],
                            'why': why.group(1) if why else ''}
     return out
 
