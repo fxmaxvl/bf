@@ -271,7 +271,8 @@ class Clock:
 
 class Server:
     def __init__(self, team_dir):
-        self.team_dir, self.server_address, self.last_seen, self.stopped = team_dir, (None, 7), 1000.0, False
+        self.team_dir, self.server_address, self.stopped = team_dir, (None, 7), False
+        self.last_seen = self.started = 1000.0
 
     def shutdown(self):
         self.stopped = True
@@ -292,15 +293,16 @@ def watched(brief, jumps):
             pass
         finally:
             dashboard.time = real
-        return server.stopped
+        return server
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-check("a long sleep is not idle time", watched("", [0, 3600, 0]), False)
-check("a page that never asks still stops the server", watched("", [0, 0, 0, 0]), True)
-check("a long sleep is not time after the run ended", watched("- Run: finished\n", [0, 3600, 0]), False)
-check("a finished run still stops the server", watched("- Run: finished\n", [0, 0, 0, 0]), True)
+check("a long sleep is not idle time", watched("", [0, 3600, 0]).stopped, False)
+check("a sleep does not change the time of the last poll", watched("", [0, 3600, 0]).last_seen, 1000.0)
+check("a page that never asks still stops the server", watched("", [0, 0, 0, 0]).stopped, True)
+check("a long sleep is not time after the run ended", watched("- Run: finished\n", [0, 3600, 0]).stopped, False)
+check("a finished run still stops the server", watched("- Run: finished\n", [0, 0, 0, 0]).stopped, True)
 
 # A server that answers slowly cannot hold probe for long.
 def slow_server():

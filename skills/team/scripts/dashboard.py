@@ -397,7 +397,8 @@ def make_server(team_dir, port):
     server = Server(('127.0.0.1', port), Handler)
     server.team_dir = team_dir
     server.page = text(PAGE)
-    server.last_seen, server.polled = time.time(), False
+    server.last_seen = server.started = time.time()
+    server.polled = False
     return server
 
 
@@ -520,9 +521,9 @@ def watch(server, env):
         now = time.time()
         slept = now - before > 3 * interval
         before = now
-        if slept:  # the computer slept: both limits start again, so an open tab can poll first
-            server.last_seen, over_since = now, over_since and now
-        if _recorded_port(server.team_dir) != own or now - server.last_seen > idle:
+        if slept:  # the computer slept: both limits start again, so an open tab can poll first. last_seen stays the real last poll
+            server.started, over_since = now, over_since and now
+        if _recorded_port(server.team_dir) != own or now - max(server.last_seen, server.started) > idle:
             break
         cur = text(os.path.join(server.team_dir, 'current')).strip()
         if cur and run_mode(text(os.path.join(server.team_dir, cur, 'brief.md'))) != 'team':
