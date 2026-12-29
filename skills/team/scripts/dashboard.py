@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__))
 CODE_MODES = ('micro', 'quick', 'bug-fix', 'poc')
 ACTIVE = ('in_progress', 'review', 'rework')
+FINISHED = ('done', 'dropped')
 KNOWN = ['Interview', 'Goal and done list', 'Plan', 'Build', 'Complexity review', 'Pull request',
          'PR review', 'Retrospective', 'Report']
 POC = ['Interview', 'Goal and done list', 'Plan', 'Build', 'Smoke run', 'Retrospective', 'Report']
@@ -97,7 +98,7 @@ def runs(team_dir):
             log = events(d)
             tasks = [t for t in board.get('tasks', []) if isinstance(t, dict)]
             out.append({'name': name, 'last': log[-1]['ts'] if log else '',
-                        'open': any(t.get('status') not in ('done', 'dropped') for t in tasks),
+                        'open': any(t.get('status') not in FINISHED for t in tasks),
                         'finished': run_mode(text(os.path.join(d, 'brief.md'))) == 'finished'})
     # Runs with open tasks come first, and the newest one first in each group.
     out.sort(key=lambda r: r['last'], reverse=True)
@@ -187,12 +188,12 @@ def dod_items(brief, plan, entries, tasks):
                 ids.append(t['id'])
         cover = [by_id[i] for i in ids if i in by_id]
         if cover:
-            fin = all(t['status'] in ('done', 'dropped') for t in cover)
+            fin = all(t['status'] in FINISHED for t in cover)
             st = 'built' if fin and any(t['status'] == 'done' for t in cover) else 'open'
         else:
             st = 'lead' if cov.get(n, {}).get('lead') else 'unlinked'
         out.append({'n': n, 'text': body.lstrip(': ').strip().replace('`', ''), 'status': st,
-                    'tasks': [t['id'] for t in cover if st == 'built' or t['status'] not in ('done', 'dropped')]})
+                    'tasks': [t['id'] for t in cover if st == 'built' or t['status'] not in FINISHED]})
     return out
 
 
@@ -203,7 +204,7 @@ def _chain(board):
 def derived_steps(board, brief, plan, tasks, d):
     """The lead's steps, guessed from the run files. Used for runs with no recorded step."""
     has_dod = bool(section(brief, 'Definition of Done'))
-    open_tasks = [t for t in tasks if t['status'] not in ('done', 'dropped')]
+    open_tasks = [t for t in tasks if t['status'] not in FINISHED]
     passes = re.findall(r'Complexity pass: \S+ (started|done)', brief)
     pr = re.search(r'PR #?(\d+)', brief)
     built = bool(tasks) and not open_tasks
@@ -269,20 +270,24 @@ def lead_steps(board, brief, plan, tasks, log, run_dir):
     done_n = len([t for t in code if t['status'] == 'done'])
     no_pr = board.get('has_github') is False
     pos, first = order.index(cur), min(map(order.index, entered), default=0 if over else len(order))
+    def left_out(name, status):
+        """A step that the page does not show: one the lead jumped over, a planned one of a run that is over, PR steps without GitHub, or Report with unfinished code."""
+        return (first < order.index(name) < pos and name not in entered) or (over and status == 'planned') \
+            or (name in PR_STEPS and no_pr and name not in entered) \
+            or (name == 'Report' and over and not (code and done_n == len(code)))
+
     steps = []
     for i, name in enumerate(order):
         note = ''
         left = name in extra and name != cur  # an extra step that the lead left stays done
         status = 'done' if left else 'planned' if i > pos else 'done' if i < pos or ended else 'waiting' if question else 'now'
-        skipped = first < i < pos and name not in entered
         if name == 'Build' and code:
-            note, skipped = '%d of %d tasks' % (done_n, len(code)), False
+            note = '%d of %d tasks' % (done_n, len(code))
             if done_n < len(code):
                 status, note = ('planned', 'stopped, ' + note) if over else ('now', note)
             elif ended:
                 status = 'done'
-        elif skipped or (over and status == 'planned') or (name in PR_STEPS and no_pr and name not in entered) \
-                or (name == 'Report' and over and not (code and done_n == len(code))):
+        elif left_out(name, status):
             continue
         steps.append({'name': name, 'status': status, 'note': note})
     return steps, question, False

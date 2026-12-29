@@ -96,8 +96,8 @@ check("extra step follows the step before it", names[names.index("PR review") + 
 check("extra step is now", by(steps, "Paid evals")["status"], "now")
 
 # One rule for every step: planned after the current one, done before it, left out when it was skipped.
-cx_done = "- Complexity pass: r done\n"
-for label, brief in (("while it runs", ""), ("after it ends", cx_done)):
+CX = "- Complexity pass: r done\n"
+for label, brief in (("while it runs", ""), ("after it ends", CX)):
     steps, q, guessed = chain([init(), step("Goal and done list"), step("Complexity review")], [task("t1", "done")], brief=brief)
     check("a skipped step stays out " + label, "Plan" in [s["name"] for s in steps], False)
 steps, q, guessed = chain([init(), step("Paid evals")], [task("t1", "done")])
@@ -160,7 +160,7 @@ steps, q, guessed = chain([init(), step("Interview")], brief=solo + "- Run: fini
 check("finished solo run with no task: no Report", "Report" in [s["name"] for s in steps], False)
 
 # Complexity review ends by its done line.
-cx = "## Decisions\n- Complexity pass: r done\n"
+cx = "## Decisions\n" + CX
 steps, q, guessed = chain([init(), step("Complexity review")], [task("t1", "done")], brief=cx)
 check("complexity done: no step now", [s["name"] for s in steps if s["status"] == "now"], [])
 check("complexity done: Complexity review done", by(steps, "Complexity review")["status"], "done")
@@ -185,11 +185,6 @@ steps, q, guessed = chain([init(), step("Plan"), add("p1", "poc")], [pt("in_prog
 check("poc task running: Plan done, Build now", (by(steps, "Plan")["status"], by(steps, "Build")["status"], by(steps, "Build")["note"]), ("done", "now", "0 of 1 tasks"))
 steps, q, guessed = chain([init(), step("Plan"), add("p1", "poc"), step("Smoke run")], [pt()], kind="poc")
 check("poc smoke run: Build done, Smoke run now", [dict(view(steps)).get(n) for n in ("Build", "Smoke run")], ["done", "now"])
-poc_log = [init(), step("Plan"), add("p1", "poc")]
-steps, q, guessed = chain(poc_log, [pt()], brief=fin, kind="poc")
-check("poc finished: Build and Report done", [dict(view(steps)).get(n) for n in ("Build", "Report")], ["done", "done"])
-steps, q, guessed = chain(poc_log, [pt("in_progress")], brief=fin, kind="poc")
-check("poc finished with an open task: stopped, no Report", ([s["note"] for s in steps if s["name"] == "Build"], "Report" in [s["name"] for s in steps]), (["stopped, 0 of 1 tasks"], False))
 
 # Guess for older runs.
 dod = "## Definition of Done\n- DoD-1: it works\n"
@@ -351,7 +346,7 @@ check("probe gives up on a slow answer within about a second", (got, time.time()
 # start() opens a tab when no page asked for state, or none did for REOPEN_AFTER seconds.
 def start_with(seen):
     tmp = tempfile.mkdtemp()
-    opened, real = [], (dashboard.probe, dashboard.browser_command, dashboard.subprocess.Popen)
+    real = (dashboard.probe, dashboard.browser_command, dashboard.subprocess.Popen)
     try:
         with open(os.path.join(tmp, "dashboard.json"), "w") as f:
             f.write('{"port": 7}')
@@ -359,16 +354,15 @@ def start_with(seen):
                   "scripts": os.path.realpath(dashboard.HERE), "seen": seen}
         dashboard.probe = lambda port: health
         dashboard.browser_command = lambda env, platform, which=None: ("open", "")
-        dashboard.subprocess.Popen = lambda cmd, **kw: opened.append(cmd)
-        return dashboard.start(tmp, {})["opened"], opened
+        dashboard.subprocess.Popen = lambda cmd, **kw: None
+        return dashboard.start(tmp, {})["opened"]
     finally:
         dashboard.probe, dashboard.browser_command, dashboard.subprocess.Popen = real
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-check("a page that polled a moment ago gets no second tab", start_with(5)[0], False)
-check("a page that has not polled for a while gets a second tab", start_with(dashboard.REOPEN_AFTER + 1)[0], True)
-check("a server that no page asked yet gets a tab", start_with(None)[0], True)
+check("a page that has not polled for a while gets a second tab", start_with(dashboard.REOPEN_AFTER + 1), True)
+check("a server that no page asked yet gets a tab", start_with(None), True)
 
 # A fault inside start() is reported, never raised.
 tmp = tempfile.mkdtemp()

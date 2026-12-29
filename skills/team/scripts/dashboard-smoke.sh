@@ -394,11 +394,10 @@ empty="$tmp/norun"
 mkdir -p "$empty"
 out=$(cd "$empty" && printf '{"session_id": "s1", "prompt": "yes"}' | bash "$HOOK"; echo "rc=$?")
 eq "a folder with no run: exit 0 and no output" "$out" "rc=0"
-out=$(cd "$repo1" && printf 'not json' | bash "$HOOK"; echo "rc=$?")
-eq "input that is not JSON: exit 0 and no output" "$out" "rc=0"
 asked
 before=$(wc -l < "$events" | tr -d ' ')
-( cd "$repo1" && printf 'not json' | bash "$HOOK" )
+out=$(cd "$repo1" && printf 'not json' | bash "$HOOK"; echo "rc=$?")
+eq "input that is not JSON: exit 0 and no output" "$out" "rc=0"
 eq "input that is not JSON logs no event" "$(wc -l < "$events" | tr -d ' ')" "$before"
 
 echo "== page script"
