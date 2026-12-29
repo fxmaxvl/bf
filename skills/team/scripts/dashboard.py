@@ -169,9 +169,9 @@ def coverage(plan, tasks):
 
 
 def _numbers(head):
-    """'DoD-1, 2, DoD-4 to DoD-6' gives 1, 2, 4, 5 and 6."""
+    """'DoD-1, 2, DoD-4 to DoD-6' gives 1, 2, 4, 5 and 6. A note in parentheses adds no number."""
     out = []
-    for a, b in re.findall(r'(\d+)(?: to (?:DoD-)?(\d+))?', head):
+    for a, b in re.findall(r'(?:DoD-|,\s*)(\d+)(?:\s+to\s+(?:DoD-)?(\d+))?', re.sub(r'\([^)]*\)', '', head)):
         out += range(int(a), int(b or a) + 1)
     return out
 

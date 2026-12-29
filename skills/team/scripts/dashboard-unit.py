@@ -210,6 +210,11 @@ check("coverage: several items", cov[1]["tasks"], ["t1", "t2", "t3"])
 cov = dashboard.coverage("### Plan coverage\n1. DoD-4: t2\n", [t1, t2, t3])
 check("coverage: a heading with coverage in it", cov.get(4), {"tasks": ["t2"], "lead": False})
 
+cov = dashboard.coverage("## Coverage\n- DoD-5 (changed at R1): t3\n- DoD-1, 2, DoD-4 to DoD-6: t1\n", [t1, t2, t3])
+check("coverage: a note before the colon adds no number", cov[5]["tasks"], ["t3", "t1"])
+check("coverage: a list and a range", sorted(cov), [1, 2, 4, 5, 6])
+check("coverage: the note number is not linked", cov[1]["tasks"], ["t1"])
+
 brief = "## Definition of Done\n- DoD-1: built\n- DoD-2: by lead\n- DoD-3: nobody\n- DoD-4: dropped\n- DoD-5: open\n"
 plan = "## Coverage\nDoD-1: t1. DoD-2: lead. DoD-4: t4. DoD-5: t3.\n"
 items = dashboard.dod_items(brief, plan, {}, [t1, t3, task("t4", "dropped")])
