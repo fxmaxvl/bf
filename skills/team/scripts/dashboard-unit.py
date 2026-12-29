@@ -228,10 +228,11 @@ check("plan entries: both levels", sorted(entries), ["t1", "t2"])
 check("plan entries: covers", entries["t1"]["covers"], [1])
 
 entries = dashboard.plan_entries("## t1: A\n- covers DoD-1, 2, 4, 9 (free tests), 10\n## t2: B\n- covers DoD-6, DoD-7, DoD-15\n"
-                                 "## t3: C\n- a unit case covers 3 inputs\n")
+                                 "## t3: C\n- a unit case covers 3 inputs\n## t4: D\n- the hook, covers DoD-1, 2 and 4\n")
 check("plan entries: covers with a note", entries["t1"]["covers"], [1, 2, 4, 9, 10])
 check("plan entries: covers with DoD- on each", entries["t2"]["covers"], [6, 7, 15])
 check("plan entries: covers in normal text is no link", entries["t3"]["covers"], [])
+check("plan entries: covers inside a line, with and", entries["t4"]["covers"], [1, 2, 4])
 
 # Torn last line and damaged folders.
 tmp = tempfile.mkdtemp()

@@ -134,7 +134,7 @@ def plan_entries(plan):
     out = {}
     for m in re.finditer(r'^#{2,3} ([\w.-]+): ([^\n]*)\n(.*?)(?=^#{1,3} |\Z)', plan, re.S | re.M):
         body = m.group(3).strip()
-        covers = re.search(r'^(?:- )?covers (DoD-[^\n]*)', body, re.M)
+        covers = re.search(r'\bcovers (DoD-[^\n]*)', body)
         why = re.search(r'^- why: ([^\n]*)', body, re.M)
         out[m.group(1)] = {'title': m.group(2), 'body': body, 'covers': _numbers(covers.group(1)) if covers else [],
                            'why': why.group(1) if why else ''}
@@ -171,7 +171,7 @@ def coverage(plan, tasks):
 def _numbers(head):
     """'DoD-1, 2, DoD-4 to DoD-6' gives 1, 2, 4, 5 and 6. A note in parentheses adds no number."""
     out = []
-    for a, b in re.findall(r'(?:DoD-|,\s*)(\d+)(?:\s+to\s+(?:DoD-)?(\d+))?', re.sub(r'\([^)]*\)', '', head)):
+    for a, b in re.findall(r'(?:DoD-|,\s*|\band\s+)(\d+)(?:\s+to\s+(?:DoD-)?(\d+))?', re.sub(r'\([^)]*\)', '', head)):
         out += range(int(a), int(b or a) + 1)
     return out
 
@@ -270,8 +270,9 @@ def lead_steps(board, brief, plan, tasks, log, run_dir):
     done_n = len([t for t in code if t['status'] == 'done'])
     no_pr = board.get('has_github') is False
     pos, first = order.index(cur), min(map(order.index, entered), default=0 if over else len(order))
+
     def left_out(name, status):
-        """A step that the page does not show: one the lead jumped over, a planned one of a run that is over, PR steps without GitHub, or Report with unfinished code."""
+        """The lead jumped over it, the run is over, there is no GitHub, or Report has no finished code to report."""
         return (first < order.index(name) < pos and name not in entered) or (over and status == 'planned') \
             or (name in PR_STEPS and no_pr and name not in entered) \
             or (name == 'Report' and over and not (code and done_n == len(code)))
