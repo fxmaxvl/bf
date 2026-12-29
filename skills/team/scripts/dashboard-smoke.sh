@@ -415,27 +415,58 @@ const state = {run: 'r', current: 'r', goal: 'g', branch: '', tasks: [], dod: []
   steps: [{name: 'Plan', status: 'waiting', note: ''}], question: 'Approve?', runs: [{name: 'r', finished: false}],
   log: [{ts: '2026-01-01T00:00:00Z', cmd: 'step', id: null, step: '', ask: '', answered: true}], now: new Date().toISOString()};
 let answer = state, next;
+const fetched = [];
+const flat = n => [n, ...n.children.flatMap(flat)];
 const document = {getElementById: id => nodes[id] || (nodes[id] = node()), createElement: node, createElementNS: node,
-  querySelectorAll: () => [], title: ''};
+  querySelectorAll: () => flat(nodes.world || node()).filter(n => n.dataset.clock !== undefined), title: ''};
 const sandbox = {document, window: {addEventListener() {}}, location: {hash: '', pathname: '/'}, history: {replaceState() {}},
-  CSS: {escape: x => x}, fetch: async () => ({ok: true, json: async () => answer}), setTimeout: f => { next = f; }, clearTimeout() {}, Date, JSON, Math};
+  CSS: {escape: x => x}, fetch: async u => { fetched.push(u); return {ok: true, json: async () => answer}; },
+  setTimeout: f => { next = f; }, clearTimeout() {}, Date, JSON, Math};
 require('vm').runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], sandbox);
-setTimeout(() => {
+const tick = () => new Promise(r => setTimeout(r, 50));
+const task = (id, status, deps, live) => ({id, title: 'T' + id, mode: 'step', model: null, status, deps, history: [], live, plan: '', report: ''});
+(async () => {
+  await tick();
   const bad = [];
   if (nodes.link.textContent !== 'Live') bad.push('link says ' + nodes.link.textContent);
   if (nodes.ask.hidden || nodes.ask.span.textContent !== 'Approve?') bad.push('the question bar is not shown');
   if (!text(nodes.log).includes('You answered')) bad.push('the log lacks "You answered"');
   answer = {error: 'not readable', runs: []};
   next();
-  setTimeout(() => {
-    if (nodes.link.textContent !== 'Waiting for the run files') bad.push('unreadable board: link says ' + nodes.link.textContent);
-    if (nodes.goal.textContent !== 'g') bad.push('unreadable board: the last picture is gone');
-    console.log(bad.length ? 'FAIL ' + bad.join('; ') : 'ok');
-  }, 50);
-}, 50);
+  await tick();
+  if (nodes.link.textContent !== 'Waiting for the run files') bad.push('unreadable board: link says ' + nodes.link.textContent);
+  if (nodes.goal.textContent !== 'g') bad.push('unreadable board: the last picture is gone');
+  const solo = {run: 'solo: s', goal: 'g', tasks: [], dod: [], solo: true, guessed: false, finished: false, branch: '', question: '',
+    steps: [{name: 'Build', status: 'now', note: ''}], runs: [{name: 'solo: s', finished: false}],
+    log: [{ts: '2026-01-01T00:00:00Z', cmd: 'commit', id: null, text: 'a <b>thing</b>'}], now: new Date().toISOString()};
+  answer = solo;
+  next();
+  await tick();
+  const said = (label, got, want) => { if (!got.includes(want)) bad.push(label + ': ' + got); };
+  said('solo name', nodes.name.textContent, 'solo: s');
+  said('solo with no tasks', text(nodes.world), 'This kind of work has no task list.');
+  said('solo done list', text(nodes.dod), 'Work without a team has no such list.');
+  if (text(nodes.dod).includes('tasks above')) bad.push('solo done list names tasks that do not exist');
+  said('commit line, as text', text(nodes.log), 'Committed: a <b>thing</b>');
+  answer = Object.assign({}, solo, {tasks: [task('1', 'done', []), task('2', 'in_progress', ['1'], {phase: 'execute', changed: 1}), task('3', 'todo', ['2'])]});
+  next();
+  await tick();
+  const clocks = flat(nodes.world).filter(n => n.dataset.clock !== undefined).map(n => n.textContent).join('|');
+  said('solo clocks', clocks, 'step 1|1 file changed|after step 2');
+  said('solo done list beside tasks', text(nodes.dod), 'The tasks above are the plan.');
+  nodes.runs.onchange({target: {value: 'solo: gone'}});
+  await tick();
+  answer = state;
+  next();
+  await tick();
+  next();
+  await tick();
+  if (fetched[fetched.length - 1] !== '/state?run=') bad.push('a run that ended is still asked for: ' + fetched[fetched.length - 1]);
+  console.log(bad.length ? 'FAIL ' + bad.join('; ') : 'ok');
+})();
 JS
   out=$(node "$tmp/page.js" "$HERE/../assets/dashboard.html" 2>&1 || true)
-  eq "the page script shows the question bar and 'You answered', and waits on an unreadable board" "$out" "ok"
+  eq "the page script shows the question bar, waits on an unreadable board, and shows solo work as text" "$out" "ok"
 else
   echo "SKIP page script: node is missing"
 fi
