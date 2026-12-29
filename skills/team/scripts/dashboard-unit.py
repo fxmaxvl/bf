@@ -198,6 +198,9 @@ check("guessed chain with GitHub: PR steps", [s["name"] for s in steps if s["nam
 steps, q, guessed = chain([init(), add("p1", "poc")], [task("p1", mode="poc")], brief=dod, kind="poc")
 check("guessed poc chain: the poc steps only", [s["name"] for s in steps], dashboard.POC)
 
+steps, q, guessed = chain([init(), add("t1"), add("t2")], [task("t1", "done"), task("t2", "dropped")], brief=dod)
+check("guessed chain: a dropped task is not counted", by(steps, "Build")["note"], "1 of 1 tasks")
+
 # Coverage and DoD.
 t1, t2, t3 = task("t1", "done"), task("t2", "done"), task("t3")
 plan = "## Coverage\nDoD-1: t1. DoD-2: lead, Phase 5.\n"
@@ -286,7 +289,7 @@ class Clock:
 class Server:
     def __init__(self, team_dir):
         self.team_dir, self.server_address, self.stopped = team_dir, (None, 7), False
-        self.last_seen = self.started = 1000.0
+        self.last_seen = self.idle_from = 1000.0
 
     def shutdown(self):
         self.stopped = True
