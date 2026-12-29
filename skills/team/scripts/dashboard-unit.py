@@ -196,6 +196,13 @@ dod = "## Definition of Done\n- DoD-1: it works\n"
 steps, q, guessed = chain([init(), add("t1")], [task("t1")], brief=dod)
 check("older run with a DoD, no step event: guessed", guessed, True)
 
+steps, q, guessed = chain([init(), add("t1")], [task("t1")], brief=dod, has_github=False)
+check("guessed chain with no GitHub: no PR steps", [s["name"] for s in steps if s["name"] in ("Pull request", "PR review")], [])
+steps, q, guessed = chain([init(), add("t1")], [task("t1")], brief=dod, has_github=True)
+check("guessed chain with GitHub: PR steps", [s["name"] for s in steps if s["name"] in ("Pull request", "PR review")], ["Pull request", "PR review"])
+steps, q, guessed = chain([init(), add("p1", "poc")], [task("p1", mode="poc")], brief=dod, kind="poc")
+check("guessed poc chain: the poc steps only", [s["name"] for s in steps], dashboard.POC)
+
 # Coverage and DoD.
 t1, t2, t3 = task("t1", "done"), task("t2", "done"), task("t3")
 plan = "## Coverage\nDoD-1: t1. DoD-2: lead, Phase 5.\n"

@@ -196,7 +196,11 @@ def dod_items(brief, plan, entries, tasks):
     return out
 
 
-def derived_steps(brief, plan, tasks, d):
+def _chain(board):
+    return POC if board.get('kind') == 'poc' else KNOWN
+
+
+def derived_steps(board, brief, plan, tasks, d):
     """The lead's steps, guessed from the run files. Used for runs with no recorded step."""
     has_dod = bool(section(brief, 'Definition of Done'))
     open_tasks = [t for t in tasks if t['status'] not in ('done', 'dropped')]
@@ -208,14 +212,16 @@ def derived_steps(brief, plan, tasks, d):
         ('Goal and done list', has_dod, bool(section(brief, 'Brainstorm')), ''),
         ('Plan', bool(tasks), has_dod, ''),
         ('Build', built, bool(tasks), '%d of %d tasks' % (len(tasks) - len(open_tasks), len(tasks)) if tasks else ''),
+        ('Smoke run', False, False, ''),
         ('Complexity review', 'done' in passes, 'started' in passes, ''),
         ('Pull request', bool(pr), False, 'PR %s' % pr.group(1) if pr else ''),
         ('PR review', bool(re.search(r'/bf:review` on PR', brief)), False, ''),
         ('Retrospective', os.path.exists(os.path.join(d, 'retro.md')), False, ''),
         ('Report', run_mode(brief) == 'finished', False, ''),
     ]
+    no_pr = board.get('has_github') is False
     return [{'name': n, 'status': 'done' if done else 'now' if now else 'planned', 'note': note}
-            for n, done, now, note in flags]
+            for n, done, now, note in flags if n in _chain(board) and not (n in PR_STEPS and no_pr and not done)]
 
 
 def open_question(log):
@@ -241,7 +247,7 @@ def lead_steps(board, brief, plan, tasks, log, run_dir):
     mode = run_mode(brief)
     over = mode != 'team'
     question = '' if over else open_question(log)[0]
-    order = list(POC if board.get('kind') == 'poc' else KNOWN)
+    order = list(_chain(board))
     cur, ended, entered, extra = 'Interview', False, [], []
     for e in log:
         ch = e.get('changes') or {}
@@ -254,7 +260,7 @@ def lead_steps(board, brief, plan, tasks, log, run_dir):
             cur, ended = ch['step'], False
             entered.append(cur)
     if not entered and section(brief, 'Definition of Done'):
-        steps = derived_steps(brief, plan, tasks, run_dir)
+        steps = derived_steps(board, brief, plan, tasks, run_dir)
         return [s for s in steps if not over or s['status'] == 'done'], question, True
     if mode == 'finished':
         cur = 'Report'
