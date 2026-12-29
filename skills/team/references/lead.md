@@ -77,13 +77,24 @@ run in the wrong place. To read or run something elsewhere, use absolute paths, 
    them, commit them, or build on the current branch. Then run init again.
    Init prints the run paths (`brief`, `plan`, `board`, `reports_dir`), `feature_branch`, `has_github`,
    `dirty` and `resumed`. Say in one line which branch the team merges into, and whether init created it.
+   **Live page.** Init starts the live page of the run and opens it in the browser. `dashboard.url` is
+   its address, and `dashboard.reason` says why there is none. Give the user the URL once, and never
+   stop for a failure. `board.sh dashboard` opens the page again. Record each step when it starts with
+   `board.sh step "<name>"`: `Goal and done list` (Phase 2), `Plan`, `Complexity review`,
+   `Pull request`, `PR review` and `Retrospective`. Interview and Build record themselves. Record
+   `Build` when you go back to the tasks after a checkpoint review or a blocked run. Record any extra
+   step of your own the same way. `known: false` in the output shows a misspelled name or an extra step.
+   From Phase 2 on, a question that stops work goes into the same call as `--ask "<question>"`, in one
+   plain line with no quotes, `$` or backticks. The answer of the user clears it. After a resume or
+   **Back to a team**, record the step you enter.
    The run state lives in the main checkout's `.bf/team/`. `root` is the lead's checkout, the one you
    started in, which may be a linked worktree. Every branch check, checkout and merge runs there. A
    resume from another checkout returns `wrong_checkout` and names the recorded one. Tell the user to
    run the command there. When that directory is gone, init adopts the current checkout, so ask the
    user the question at the top of this step before you run it.
 6. When `dirty` is true, ask one question: commit or stash the local changes first, or continue
-   without them. Developer worktrees start from the last commit, so they never see uncommitted work.
+   without them. Put the question into `board.sh step --ask` as well. Developer worktrees start from
+   the last commit, so they never see uncommitted work.
    When the user continues without them, those files are the user's. Phase 5 pushes with `--push-only`,
    which never stages or commits them.
 7. When the front door sent a request along with a resume, save it as the next `R<n>` before you read the
@@ -237,8 +248,8 @@ Without GitHub, drop items 4 to 6 and add: "The final diff passes the lead's rev
 four process items.
 
 Ask one question: approve, or correct. A correction gets a revised playback and the same question.
-Save the goal and the boundaries in `brief`, and the DoD under `## Definition of Done`, numbered
-`DoD-1`, `DoD-2` and so on. Agreeing to a DoD that includes a PR is the user's approval to push and
+Save the goal in `brief` as one `Goal: <text>` line, with the boundaries beside it. Save the DoD under
+`## Definition of Done`, one `- DoD-<n>: <text>` line per item. Agreeing to a DoD that includes a PR is the user's approval to push and
 open it in Phase 5.
 
 ## Phase 3: Plan
@@ -354,6 +365,9 @@ A role that joined before `plan` existed has only this line and no task entry. `
   backstop. Run at most 4 agents at a time, roles included.
 - **Coverage.** Every DoD item maps to tasks or to a lead step in Phase 5. Write the mapping at the
   end of `plan`.
+  Write each task as a `### <id>: <title>` heading, with one line `- why: <why the task exists>`
+  below it. Under `## Coverage`, write one `DoD-<n>: <task ids, or lead>` line per item. The live
+  page reads all three.
 
 The plan belongs to the lead. After `plan` is written, and before any `board.sh add`, send the user a
 message with these lines. "The plan is written" does not replace them:
