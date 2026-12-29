@@ -277,7 +277,7 @@ def lead_steps(board, brief, plan, tasks, log, run_dir):
             elif ended:
                 status = 'done'
         elif skipped or (over and status == 'planned') or (name in PR_STEPS and no_pr and name not in entered) \
-                or (name == 'Report' and over and done_n < len(code)):
+                or (name == 'Report' and over and not (code and done_n == len(code))):
             continue
         steps.append({'name': name, 'status': status, 'note': note})
     return steps, question, False

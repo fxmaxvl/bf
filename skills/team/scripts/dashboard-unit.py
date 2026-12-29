@@ -154,6 +154,11 @@ steps, q, guessed = chain([init(), step("Plan"), add("t1"), add("t2")], [task("t
 check("stopped run: Build note", by(steps, "Build")["note"], "stopped, 1 of 2 tasks")
 check("stopped run: no Report", "Report" in [s["name"] for s in steps], False)
 
+steps, q, guessed = chain([init(), step("Interview")], brief=fin)
+check("finished with no code task: no Report", "Report" in [s["name"] for s in steps], False)
+steps, q, guessed = chain([init(), step("Interview")], brief=solo + "- Run: finished\n")
+check("finished solo run with no task: no Report", "Report" in [s["name"] for s in steps], False)
+
 # Complexity review ends by its done line.
 cx = "## Decisions\n- Complexity pass: r done\n"
 steps, q, guessed = chain([init(), step("Complexity review")], [task("t1", "done")], brief=cx)
