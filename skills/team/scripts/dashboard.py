@@ -310,21 +310,27 @@ def state(team_dir, name):
 def _state(team_dir, name):
     known = runs(team_dir)
     names = [r['name'] for r in known]
+    unreadable = {'error': 'The board file is being written or is not readable.', 'runs': known}
     if name not in names:
         cur = text(os.path.join(team_dir, 'current')).strip()
-        name = cur if cur in names else (names[0] if names else None)
+        if cur in names:
+            name = cur
+        elif cur and os.path.isdir(os.path.join(team_dir, cur)):
+            return unreadable  # the current run has a folder but no readable board
+        else:
+            name = names[0] if names else None
     if name is None:
         return {'error': 'There is no team run in this project yet.', 'runs': known}
     d = os.path.join(team_dir, name)
     board = load(os.path.join(d, 'board.json'))
     if not isinstance(board, dict):
-        return {'error': 'The board file is being written or is not readable.', 'runs': known}
+        return unreadable
     root = os.path.dirname(os.path.dirname(team_dir))
     brief, plan = text(os.path.join(d, 'brief.md')), text(os.path.join(d, 'plan.md'))
     entries, log = plan_entries(plan), events(d)
     poc = board.get('kind') == 'poc'
     feature = board.get('feature_branch', '')
-    raw = [t for t in board.get('tasks', []) if isinstance(t, dict) and t.get('id')]
+    raw = [dict(t, status=t.get('status') or 'todo') for t in board.get('tasks', []) if isinstance(t, dict) and t.get('id')]
     trees = worktrees(root) if not poc and any(t.get('status') in ACTIVE for t in raw) else {}
     tasks = []
     for t in raw:

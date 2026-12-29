@@ -248,6 +248,17 @@ try:
     check("torn last line and damaged lines: the good event counts", len(dashboard.events(os.path.join(team_dir, "good"))), 1)
     check("runs skips a damaged folder", [r["name"] for r in dashboard.runs(team_dir)], ["good"])
     check("state still works with a damaged folder and event lines", dashboard.state(team_dir, None)["run"], "good")
+    with open(os.path.join(team_dir, "good", "board.json"), "w") as f:
+        f.write('{"tasks": [{"id": "x", "mode": "micro"}]}')
+    check("a task with no status counts as todo", dashboard.state(team_dir, None)["tasks"][0]["status"], "todo")
+    with open(os.path.join(team_dir, "current"), "w") as f:
+        f.write("bad\n")
+    check("the current run is damaged: error, not another run", "error" in dashboard.state(team_dir, None), True)
+    check("the current run is damaged and asked for: error", "error" in dashboard.state(team_dir, "bad"), True)
+    check("the current run is damaged, another run asked for: that run", dashboard.state(team_dir, "good")["run"], "good")
+    with open(os.path.join(team_dir, "current"), "w") as f:
+        f.write("gone\n")
+    check("current names no folder: another run", dashboard.state(team_dir, None)["run"], "good")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
