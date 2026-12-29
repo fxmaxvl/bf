@@ -25,6 +25,15 @@ KNOWN = ['Interview', 'Goal and done list', 'Plan', 'Build', 'Complexity review'
 POC = ['Interview', 'Goal and done list', 'Plan', 'Build', 'Smoke run', 'Retrospective', 'Report']
 PR_STEPS = ('Pull request', 'PR review')
 EARLY = ('Interview', 'Goal and done list', 'Plan')
+SOLO_CHAIN = {'quick': ['Scope', 'Research', 'Plan', 'Build', 'Tests', 'Code review', 'Push and PR'],
+              'full': ['Brainstorm', 'Design review', 'Research', 'Plan', 'Build', 'Tests', 'Code review', 'Push and PR'],
+              'micro': ['Clarify', 'Build', 'Tests', 'Code review', 'Push and PR']}
+SOLO_PHASE = {'refine': 'Scope', 'clarify': 'Clarify', 'brainstorm': 'Brainstorm', 'review-design': 'Design review',
+              'research': 'Research', 'plan': 'Plan', 'execute': 'Build', 'verify': 'Tests', 'review-impl': 'Code review',
+              'finalize': 'Push and PR'}
+BUG_BLOCKS = [('Investigate', 'Hypotheses'), ('Diagnose', 'Root Cause'), ('Design', 'Solutions'), ('Plan', 'Plan'),
+              ('Build', 'Execution'), ('Similar bugs', 'Siblings')]
+SOLO_ASK, SOLO_HOURS, LOG_MAX = 'Your OK is needed in the chat.', 12, 60
 LIVE_TTL = 10
 REOPEN_AFTER = 75
 IDLE_LIMIT, OVER_LIMIT = 14400.0, 1800.0
@@ -115,19 +124,126 @@ def worktrees(root):
     return found
 
 
-def live(tree, feature):
-    """The git part of a running task. It is kept for LIVE_TTL seconds per worktree, for all tabs."""
+def cached(key, make):
+    """make() kept for LIVE_TTL seconds under key, for all tabs."""
     now = time.time()
-    hit = _live_cache.get(tree)
+    hit = _live_cache.get(key)
     if hit and now - hit[0] < LIVE_TTL:
         return hit[1]
-    bs = load(os.path.join(tree, '.bf', 'sessions', 'build-state.json')) or {}
-    dirty = [x for x in git('status', '--porcelain', cwd=tree).splitlines() if '.bf/' not in x]
-    ahead = git('rev-list', '--count', '%s..HEAD' % feature, cwd=tree).strip()
-    out = {'phase': bs.get('phase'), 'phase_at': bs.get('updated_at'), 'changed': len(dirty),
-           'commits': int(ahead) if ahead.isdigit() else 0}
-    _live_cache[tree] = (now, out)
+    out = make()
+    _live_cache[key] = (now, out)
     return out
+
+
+def live(tree, feature):
+    """The git part of a running task. It is kept for LIVE_TTL seconds per worktree, for all tabs."""
+    def make():
+        bs = load(os.path.join(tree, '.bf', 'sessions', 'build-state.json')) or {}
+        dirty = [x for x in git('status', '--porcelain', cwd=tree).splitlines() if '.bf/' not in x]
+        ahead = git('rev-list', '--count', '%s..HEAD' % feature, cwd=tree).strip()
+        return {'phase': bs.get('phase'), 'phase_at': bs.get('updated_at'), 'changed': len(dirty),
+                'commits': int(ahead) if ahead.isdigit() else 0}
+    return cached(tree, make)
+
+
+def _epoch(ts):
+    try:
+        return datetime.fromisoformat(ts.replace('Z', '+00:00')).timestamp()
+    except (AttributeError, ValueError):
+        return 0.0
+
+
+def _iso(epoch):
+    return datetime.fromtimestamp(epoch, timezone.utc).isoformat()
+
+
+def _solo_state(tree, steps, at, goal, tasks, last, waits=False):
+    """An answer shaped like a team run. Step at is current, and waits shows that it waits for the user."""
+    marks = ['done' if i < at else 'planned' if i > at else 'waiting' if waits else 'now' for i in range(len(steps))]
+    base = 'origin/HEAD'
+    out_log = [{'ts': ts, 'cmd': 'commit', 'id': None, 'text': subject} for ts, _, subject in
+               (x.partition('\t') for x in cached((tree, 'log'), lambda: git(
+                   'log', '-n', '%d' % LOG_MAX, '--format=%cI\t%s', base + '..HEAD', cwd=tree)).splitlines())]
+    for t in tasks:
+        if t['status'] == 'in_progress':
+            t['live'] = live(tree, base)
+    return {'run': '', 'current': '', 'goal': goal.replace('`', ''), 'branch': '', 'tasks': tasks, 'dod': [],
+            'steps': [{'name': n, 'note': '', 'status': m} for n, m in zip(steps, marks)], 'guessed': False,
+            'question': SOLO_ASK if waits else '', 'finished': False, 'log': out_log[::-1], 'solo': True,
+            'last': last, 'now': datetime.now(timezone.utc).isoformat()}
+
+
+def _solo_build(tree):
+    """Work of quick, full or micro from build-state.json, or None. It is skipped for a team developer, review or done."""
+    sess = os.path.join(tree, '.bf', 'sessions')
+    bs = load(os.path.join(sess, 'build-state.json'))
+    if not isinstance(bs, dict) or bs.get('team') or bs.get('mode') not in SOLO_CHAIN or bs.get('phase') == 'done':
+        return None
+    phase, slug = bs.get('phase'), bs.get('slug')
+    if not isinstance(phase, str) or not isinstance(slug, str):
+        return None
+    mode, waits = bs['mode'], bs.get('phase_status') == 'awaiting_approval'
+    if phase == 'verify' and bs.get('audit_started_at'):
+        phase = 'review-impl'
+    elif phase == 'execute' and waits and mode != 'micro':
+        phase = 'plan'  # the plan approval is saved as phase execute
+    names = SOLO_CHAIN[mode]
+    step = SOLO_PHASE.get('finalize' if phase == 'collect-todos' else phase)
+    at = names.index(step) if step in names else -1
+    md = text(os.path.join(sess, '%s-%s-session-log.md' % (bs.get('build_timestamp'), slug)))
+    items = re.findall(r'^- \[([ xX])\] (?:(\d+)\. )?([^\n]*)', section(md, 'Todo'), re.M)
+    plans = dict(re.findall(r'^#{3,4} Step (\d+)[^\n]*\n(.*?)(?=^#{3,4} |\Z)', section(md, 'Plan'), re.S | re.M))
+    tasks, started, prev = [], False, None
+    for i, (mark, n, title) in enumerate(items, 1):
+        n = n or str(i)
+        status = 'done' if mark != ' ' else 'todo'
+        if status == 'todo' and not started and step == 'Build' and not waits:
+            status, started = 'in_progress', True
+        tasks.append({'id': n, 'title': title.replace('`', ''), 'mode': 'step', 'model': None, 'status': status,
+                      'rework': 0, 'deps': [prev] if prev else [], 'why': '', 'plan': plans.get(n, '').strip(),
+                      'report': '', 'covers': [], 'history': []})
+        prev = n
+    out = _solo_state(tree, names, at, bs.get('idea') or '', tasks, bs.get('updated_at') or '', waits)
+    out['run'] = 'solo: ' + slug
+    return out
+
+
+def _solo_fix(tree):
+    """The newest bug-fix log that has no Summary and changed within SOLO_HOURS, or None. The filled blocks are the chain."""
+    sess = os.path.join(tree, '.bf', 'sessions')
+    found = []
+    for f in os.listdir(sess) if os.path.isdir(sess) else []:
+        try:
+            if f.endswith('-bug-fix-session-log.md'):
+                found.append((os.path.getmtime(os.path.join(sess, f)), f))
+        except OSError:
+            continue
+    if not found or time.time() - max(found)[0] > SOLO_HOURS * 3600:
+        return None
+    mtime, f = max(found)
+    md = text(os.path.join(sess, f))
+    if re.search(r'^## Summary', md, re.M):
+        return None
+    filled = [bool(section(md, b)) for _, b in BUG_BLOCKS]
+    at = max([min(i + 1, 4) for i, x in enumerate(filled[:5]) if x] + [6 if filled[5] else 0])
+    goal = next((x for x in section(md, 'Symptoms').splitlines() if x.strip()), '')
+    out = _solo_state(tree, [n for n, _ in BUG_BLOCKS] + ['Summary'], at, goal, [], _iso(mtime))
+    out['run'] = 'solo: bug-fix ' + f.split('-bug-fix')[0]
+    return out
+
+
+def solo_runs(root):
+    """Unfinished work with no team, newest first: one entry per build state and per bug-fix log, in every checkout."""
+    trees = cached((root, 'trees'), lambda: list(dict.fromkeys(map(os.path.realpath, [root] + list(worktrees(root).values())))))
+    out, names = [], set()
+    for tree in trees:
+        for s in (_solo_build(tree), _solo_fix(tree)):
+            if s:
+                if s['run'] in names:
+                    s['run'] += ' (%s)' % os.path.basename(tree)
+                names.add(s['run'])
+                out.append(s)
+    return sorted(out, key=lambda s: _epoch(s['last']), reverse=True)
 
 
 def plan_entries(plan):
@@ -320,25 +436,34 @@ def state(team_dir, name):
         return _state(team_dir, name)
 
 
+def _last(d):
+    log = events(d)
+    return _epoch(log[-1]['ts']) if log else 0.0
+
+
 def _state(team_dir, name):
-    known = runs(team_dir)
-    names = [r['name'] for r in known]
+    root = os.path.dirname(os.path.dirname(team_dir))
+    solos = {s['run']: s for s in solo_runs(root)}
+    known = [{'name': n, 'last': s['last'], 'open': True, 'finished': False} for n, s in solos.items()] + runs(team_dir)
+    names = [r['name'] for r in known if r['name'] not in solos]
     unreadable = {'error': 'The board file is being written or is not readable.', 'runs': known}
+    if name in solos:
+        return dict(solos[name], runs=known)
     if name not in names:
         cur = text(os.path.join(team_dir, 'current')).strip()
-        if cur in names:
-            name = cur
-        elif cur and os.path.isdir(os.path.join(team_dir, cur)):
+        stuck = cur not in names and bool(cur) and os.path.isdir(os.path.join(team_dir, cur))
+        name = cur if cur in names else None if stuck else names[0] if names else None
+        newest = next(iter(solos.values()), None)  # a run asked for by name is never replaced
+        if newest and (not (name or stuck) or _epoch(newest['last']) > _last(os.path.join(team_dir, name or cur))):
+            return dict(newest, runs=known)
+        if stuck:
             return unreadable  # the current run has a folder but no readable board
-        else:
-            name = names[0] if names else None
     if name is None:
         return {'error': 'There is no team run in this project yet.', 'runs': known}
     d = os.path.join(team_dir, name)
     board = load(os.path.join(d, 'board.json'))
     if not isinstance(board, dict):
         return unreadable
-    root = os.path.dirname(os.path.dirname(team_dir))
     brief, plan = text(os.path.join(d, 'brief.md')), text(os.path.join(d, 'plan.md'))
     entries, log = plan_entries(plan), events(d)
     poc = board.get('kind') == 'poc'
@@ -530,7 +655,7 @@ def start(team_dir, env, platform=sys.platform):
 
 
 def watch(server, env):
-    """Stop the server when its record is gone or names another port, when nobody asks, or when the run is over."""
+    """Stop the server when its record is gone or names another port, when nobody asks, or when all work is over."""
     idle, over = limits(env)
     interval = min(5.0, max(0.25, min(idle, over) / 2))
     own = server.server_address[1]
@@ -545,12 +670,11 @@ def watch(server, env):
         if _recorded_port(server.team_dir) != own or now - max(server.last_seen, server.idle_from) > idle:
             break
         cur = text(os.path.join(server.team_dir, 'current')).strip()
-        if cur and run_mode(text(os.path.join(server.team_dir, cur, 'brief.md'))) != 'team':
-            over_since = over_since or now
-            if now - over_since > over:
-                break
-        else:
-            over_since = None
+        busy = (cur and run_mode(text(os.path.join(server.team_dir, cur, 'brief.md'))) == 'team') \
+            or solo_runs(os.path.dirname(os.path.dirname(server.team_dir)))
+        over_since = None if busy else over_since or now
+        if over_since and now - over_since > over:
+            break
     server.shutdown()
 
 
