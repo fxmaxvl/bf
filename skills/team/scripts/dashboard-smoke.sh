@@ -403,7 +403,7 @@ eq "input that is not JSON logs no event" "$(wc -l < "$events" | tr -d ' ')" "$b
 echo "== page script"
 if command -v node > /dev/null 2>&1; then
   cat > "$tmp/page.js" <<'JS'
-// Runs the script of the page against a small DOM stub and one state.
+// Runs the script of the page against a small DOM stub: one state, then an unreadable board.
 const html = require('fs').readFileSync(process.argv[2], 'utf8');
 const nodes = {};
 const node = () => ({children: [], dataset: {}, style: {}, hidden: false, className: '', textContent: '', clientWidth: 900,
@@ -414,21 +414,28 @@ const text = n => n.textContent + n.children.map(text).join('|');
 const state = {run: 'r', current: 'r', goal: 'g', branch: '', tasks: [], dod: [], guessed: false, finished: false,
   steps: [{name: 'Plan', status: 'waiting', note: ''}], question: 'Approve?', runs: [{name: 'r', finished: false}],
   log: [{ts: '2026-01-01T00:00:00Z', cmd: 'step', id: null, step: '', ask: '', answered: true}], now: new Date().toISOString()};
+let answer = state, next;
 const document = {getElementById: id => nodes[id] || (nodes[id] = node()), createElement: node, createElementNS: node,
   querySelectorAll: () => [], title: ''};
 const sandbox = {document, window: {addEventListener() {}}, location: {hash: '', pathname: '/'}, history: {replaceState() {}},
-  CSS: {escape: x => x}, fetch: async () => ({ok: true, json: async () => state}), setTimeout: () => 0, clearTimeout() {}, Date, JSON, Math};
+  CSS: {escape: x => x}, fetch: async () => ({ok: true, json: async () => answer}), setTimeout: f => { next = f; }, clearTimeout() {}, Date, JSON, Math};
 require('vm').runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], sandbox);
 setTimeout(() => {
   const bad = [];
   if (nodes.link.textContent !== 'Live') bad.push('link says ' + nodes.link.textContent);
   if (nodes.ask.hidden || nodes.ask.span.textContent !== 'Approve?') bad.push('the question bar is not shown');
   if (!text(nodes.log).includes('You answered')) bad.push('the log lacks "You answered"');
-  console.log(bad.length ? 'FAIL ' + bad.join('; ') : 'ok');
+  answer = {error: 'not readable', runs: []};
+  next();
+  setTimeout(() => {
+    if (nodes.link.textContent !== 'Waiting for the run files') bad.push('unreadable board: link says ' + nodes.link.textContent);
+    if (nodes.goal.textContent !== 'g') bad.push('unreadable board: the last picture is gone');
+    console.log(bad.length ? 'FAIL ' + bad.join('; ') : 'ok');
+  }, 50);
 }, 50);
 JS
   out=$(node "$tmp/page.js" "$HERE/../assets/dashboard.html" 2>&1 || true)
-  eq "the page script runs, shows the question bar and 'You answered'" "$out" "ok"
+  eq "the page script shows the question bar and 'You answered', and waits on an unreadable board" "$out" "ok"
 else
   echo "SKIP page script: node is missing"
 fi
