@@ -243,7 +243,7 @@ def lead_steps(board, brief, plan, tasks, log, run_dir):
     over = mode != 'team'
     question = '' if over else open_question(log)[0]
     order = list(POC if board.get('kind') == 'poc' else KNOWN)
-    cur, ended, entered = 'Interview', False, []
+    cur, ended, entered, extra = 'Interview', False, [], []
     for e in log:
         ch = e.get('changes') or {}
         if e['cmd'] == 'add' and ch.get('mode') in CODE_MODES and cur in EARLY:
@@ -251,6 +251,7 @@ def lead_steps(board, brief, plan, tasks, log, run_dir):
         elif e['cmd'] == 'step' and ch.get('step'):
             if ch['step'] not in order:
                 order.insert(order.index('Build' if ended else cur) + 1, ch['step'])
+                extra.append(ch['step'])
             cur, ended = ch['step'], False
             entered.append(cur)
     if not entered and section(brief, 'Definition of Done'):
@@ -266,7 +267,8 @@ def lead_steps(board, brief, plan, tasks, log, run_dir):
     steps = []
     for i, name in enumerate(order):
         note = ''
-        status = 'planned' if i > pos else 'done' if i < pos or ended else 'waiting' if question else 'now'
+        left = name in extra and name != cur  # an extra step that the lead left stays done
+        status = 'done' if left else 'planned' if i > pos else 'done' if i < pos or ended else 'waiting' if question else 'now'
         skipped = first < i < pos and name not in entered
         if name == 'Build' and code:
             note, skipped = '%d of %d tasks' % (done_n, len(code)), False

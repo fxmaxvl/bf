@@ -109,6 +109,11 @@ names = [s["name"] for s in steps]
 check("a step recorded after the tasks stands after Build", names[names.index("Build") + 1], "Checkpoint review")
 check("and Build is done", by(steps, "Build")["status"], "done")
 
+steps, q, guessed = chain([init(), step("Plan"), add("t1"), step("Checkpoint review"), step("Build")], [task("t1", "done")])
+check("an extra step that the lead left stays done", (by(steps, "Checkpoint review")["status"], by(steps, "Build")["status"]), ("done", "now"))
+steps, q, guessed = chain([init(), step("Plan"), add("t1"), step("Checkpoint review"), step("Build"), step("Checkpoint review")], [task("t1", "done")])
+check("entering an extra step again makes it now", (by(steps, "Checkpoint review")["status"], by(steps, "Build")["status"]), ("now", "done"))
+
 # Questions.
 log = [init(), step("Plan", "Approve?")]
 steps, q, guessed = chain(log)
