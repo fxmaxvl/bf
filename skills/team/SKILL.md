@@ -38,13 +38,13 @@ there, so put `${CLAUDE_PLUGIN_ROOT}` in its place, also in commands.
 3. Take an explicit size as it is: `--size tiny|solo|team`, or the same choice in plain words. These
    always mean `team`: `--review-plan`, "run this as a team", "team lead with developers", "split this
    across agents", "swarm this feature", "continue this branch as a team", "build a POC with a team".
-4. Read the request and at most a few files, only to decide. Pick the kind, and the size when the user
-   gave none:
+4. Read the request and at most a few files, only to decide. Pick the kind first. A request that names a wish but not the
+   result ("make it feel nicer") is an unclear idea, however small the code. Then pick the size when the user gave none:
 
    | Size | When |
    |---|---|
-   | `tiny` | The whole change fits in one message |
-   | `solo` | One repo, one PR, no real parallel split |
+   | `tiny` | The request is clear, and the whole change fits in one message |
+   | `solo` | One repo, one PR, no real parallel split. Also every unclear idea, except a POC |
    | `team` | Two or more independent chains of about 100 changed lines each, several repos, or more than one reviewable PR (over about 600 changed lines). Also every POC |
 
 5. Before any edit, print one line with kind, size and reason, and go on without waiting:

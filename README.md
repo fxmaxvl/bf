@@ -14,7 +14,7 @@ bf puts a fixed workflow between you and Claude. It clarifies the idea, writes a
 - **Micro** (focused refactors): clarify only if needed, then execute with complexity and quality guards
 
 **One entry point:** `/bf:team <request>` works out the kind and the size of the work, says its choice in one line and goes on. Use `--size tiny|solo|team` to choose the size yourself.
-- **`tiny`** (the change fits in one message): this session edits, runs the tests, gets one review and asks before it commits
+- **`tiny`** (a clear change that fits in one message): this session edits, runs the tests, gets one review and asks before it commits
 - **`solo`** (one repo, one PR): this session follows `/bf:bug-fix`, `/bf:micro`, `/bf:quick` or `/bf:feature`. A `solo` fix ends without a commit, as `/bf:bug-fix` does today
 - **`team`** (the work splits, spans repos or is a POC): a lead plans the tasks and runs developers in parallel
 
