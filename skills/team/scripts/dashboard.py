@@ -467,9 +467,8 @@ def _last(d):
 def default_run(team_dir, names, solos, shown=''):
     """What the page opens with when no run is asked for: (kind, value).
     ('solo', entry), ('team', run name), ('unreadable', ''), ('none', '').
-    The current run, or else the first of runs(), is compared with the newest solo entry. The solo entry wins when
-    there is no such run, when the run is not a live team run, or when it is newer than the last event of the run
-    by more than SOLO_MARGIN seconds. A live team run keeps the page until then.
+    The current run, or else the first of runs(), is compared with the newest solo entry. The newer one wins, but
+    solo work replaces a live team run only when it is newer than its last event by more than SOLO_MARGIN seconds.
     Between solo entries the one that the page shows now (shown) stays until another one is newer by more than SOLO_MARGIN."""
     cur = text(os.path.join(team_dir, 'current')).strip()
     stuck = cur not in names and bool(cur) and os.path.isdir(os.path.join(team_dir, cur))
