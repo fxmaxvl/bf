@@ -130,9 +130,9 @@ Print banner: `── bf:micro | Clarify ─────────────
 
 **Missing targets.** When the instruction targets the same file in several repos, check it exists in each `## Target Repos` checkout. If it is missing in some, list those repos and ask one question: create the file there, skip those repos, or handle them separately in another run. On skip or separate, remove those checkouts (with a `<source>`: `worktree remove` and `branch -D` as in Phase 7; else `rm -rf <checkout>`) and drop their lines from `## Target Repos`. A checkout with a `- Reused checkout:` line in `## Decisions` is never removed: it may hold the only copy of the commits. Drop only its line from `## Target Repos`. Ask any ambiguity question below only after this one is answered.
 
-If the instruction is clear and unambiguous → proceed immediately to Phase 2. Do **not** ask anything.
+If the instruction is clear and unambiguous → do **not** ask anything. Go straight to the phase call below.
 
-If anything is ambiguous: ask ONE clarifying question (the single most important gap). Wait for the answer. If the instruction changed meaningfully, update `paths.qa` with the refined task. Then:
+If anything is ambiguous: ask ONE clarifying question (the single most important gap). Wait for the answer. If the instruction changed meaningfully, update `paths.qa` with the refined task. Then run the phase call, as in the clear case:
 
 ```
 bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh" phase=execute phase_status=in_progress
