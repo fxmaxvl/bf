@@ -1,6 +1,6 @@
 # Codex researchers
 
-Read this only for `--with codex`, together with `deep.md`. You still plan, compare, verify and write. Codex only gathers.
+Read this for every standalone `--deep` run without `--no-codex`, together with `deep.md`. You still plan, compare, verify and write. Codex only gathers, on GPT Astra.
 
 ## Before Phase 2
 
@@ -15,7 +15,8 @@ On any `status` other than `ok`, say why in one line and go on with Claude resea
 - `github` and `local` sub-questions stay with Claude. The Codex sandbox has no network for `gh`, and code must not leave this machine.
 - Each **key** `web` sub-question goes to one Claude agent **and** one Codex researcher. Neither sees the other's answer.
 - Split the other `web` sub-questions between the two, about half each.
-- With no `web` sub-question, run on Claude only and say so.
+- A sub-question that makes no sense without private details stays with Claude.
+- With no `web` sub-question for Codex, run on Claude only and say so.
 
 Mark each plan line with who takes it, for example `[web, key: claude + codex]` or `[web: codex]`.
 
@@ -46,7 +47,7 @@ A key sub-question that a Claude agent already covers does not need a replacemen
 
 - Compare the two answers to each key sub-question first. Where they disagree, that is a conflict, even when each one has a source.
 - A fact that only one side found is not wrong. Treat it as thin when a key claim rests on it.
-- In a repeat round, send a `web` conflict to Codex with the role `resolver` as the third argument. It uses a stronger model. Give it both claims with their URLs, without saying which side found which. Everything else in the round goes to Claude agents.
+- In a repeat round, send a `web` conflict to a new Codex run. Give it both claims with their URLs, without saying which side found which. Everything else in the round goes to Claude agents.
 
 ## Phase 5 — Verify
 

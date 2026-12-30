@@ -2,6 +2,8 @@
 
 Read this only for a `--deep` run. The phases and rules in `SKILL.md` still apply. This file lists only what differs, under the same phase numbers.
 
+Read `codex.md` in this folder too, unless the user passed `--no-codex` or this is an embedded run. By default, Codex researchers take part of the web sub-questions.
+
 The lead (you) plans, compares, verifies and writes. Researchers gather. Do not research a sub-question yourself while its agent runs.
 
 ## Phase 2 — Plan
@@ -26,7 +28,7 @@ Report: <absolute report path>
 
 ## Phase 3 — Gather, round 1
 
-Spawn one `general-purpose` agent per sub-question, all in one message, with `model: sonnet`. Name each `research-<n>-<short-topic>`. Follow **Parallel Fan-Out** in `plugin-main.md` in full: wait for all, no peer messages, the silent-agent timer, and stop each agent once you have read its result.
+Spawn one `general-purpose` agent per sub-question that Claude takes, all in one message, with `model: sonnet`. Name each `research-<n>-<short-topic>`. Follow **Parallel Fan-Out** in `plugin-main.md` in full: wait for all, no peer messages, the silent-agent timer, and stop each agent once you have read its result.
 
 Prompt for each agent (fill every placeholder with a resolved value):
 
