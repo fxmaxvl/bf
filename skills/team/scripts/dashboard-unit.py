@@ -323,6 +323,28 @@ try:
     check("solo: the finalize gate waits at Push and PR", at(one(tmp, phase="finalize", phase_status="awaiting_approval")), [("Push and PR", "waiting")])
     check("solo: an unknown phase raises nothing and has no current step", at(one(tmp, phase="weird")), [])
     check("solo: a phase that is no text is skipped", one(tmp, phase=5), None)
+    for label, kw in (("a list as mode", {"mode": ["quick"]}), ("a NUL in the slug", {"slug": "a\0b"}),
+                      ("a path separator in the slug", {"slug": "../x"}), ("a backslash in the slug", {"slug": "a\\b"}),
+                      ("a list as slug", {"slug": ["s"]})):
+        check("solo: skipped, " + label, one(tmp, **kw), None)
+    check("solo: a number as idea gives an empty goal", one(tmp, idea=5)["goal"], "")
+    check("solo: a list as idea gives an empty goal", one(tmp, idea=["x"])["goal"], "")
+    check("solo: a number as updated_at gives an empty time", one(tmp, updated_at=5)["last"], "")
+    check("solo: a number as build_timestamp gives no tasks", one(tmp, build_timestamp=5, phase="execute")["tasks"], [])
+    check("solo: a NUL in build_timestamp gives no tasks", one(tmp, build_timestamp="a\0b", phase="execute")["tasks"], [])
+    s = one(tmp, phase_status="waiting_answer", phase="brainstorm", mode="full")
+    check("solo: a wait for an answer shows as waiting", (at(s), s["question"]), ([("Brainstorm", "waiting")], "Your answer is needed in the chat."))
+    check("solo: a list as phase_status is no wait", one(tmp, phase_status=["x"], phase="research")["question"], "")
+    check("solo: the mode is in the answer", (one(tmp, mode="full")["mode"], one(tmp, mode="micro")["mode"]), ("full", "micro"))
+    sess = os.path.join(tmp, ".bf", "sessions")
+    os.chmod(sess, 0)
+    try:
+        if os.access(sess, os.R_OK):
+            print("SKIP unit: unreadable sessions folder (the process can read it anyway)")
+        else:
+            check("solo: an unreadable sessions folder gives nothing and raises nothing", solos(tmp), [])
+    finally:
+        os.chmod(sess, 0o755)
 
     # Work that is not solo, and files that cannot be read.
     for label, kw in (("a team developer", {"team": True}), ("review mode", {"mode": "review"}), ("a finished build", {"phase": "done"}),
@@ -348,6 +370,12 @@ try:
     put(log, "## Todo\n- [ ] one\n- [x] two\n")
     check("solo tasks: items with no number count by place", [(t["id"], t["status"]) for t in one(tmp, phase="execute")["tasks"]],
           [("1", "in_progress"), ("2", "done")])
+    put(log, "## Plan\n### Prompt 0: Zero\nplan zero\n### Prompt 1: One\nplan one\n#### Step 2: Two\nplan two\n\n## Todo\n"
+             "- [x] Step 0: Zero `a`\n- [ ] Step 1: One\n- [ ] Step 2: Two\n")
+    s = one(tmp, phase="execute")
+    check("solo tasks: Step N items give the number and a clean title", [(t["id"], t["title"], t["status"]) for t in s["tasks"]],
+          [("0", "Zero a", "done"), ("1", "One", "in_progress"), ("2", "Two", "todo")])
+    check("solo tasks: a list that starts at Step 0 shows the plan of its own step", [t["plan"] for t in s["tasks"]], ["plan zero", "plan one", "plan two"])
     put(log, "## Plan\nx\n")
     check("solo tasks: no Todo list gives none", one(tmp, phase="execute")["tasks"], [])
     os.remove(log)
@@ -413,6 +441,21 @@ try:
     bstate(wt, slug="main-work", updated_at="2026-01-01T11:00:00+00:00")
     check("checkouts: two with one name get the folder name", sorted(s["run"] for s in solos(repo)), ["solo: main-work", "solo: main-work (wt)"])
 
+    # A team developer is not solo work. The main checkout always is.
+    dev = os.path.join(tmp, "dev")
+    dashboard.git("worktree", "add", "-q", "-b", "team/x/1", dev, cwd=repo)
+    bstate(dev, slug="dev-work")
+    put(os.path.join(dev, ".bf", "sessions", "20260101T100000-bug-fix-session-log.md"), "## Symptoms\ndev\n")
+    check("a team developer is no solo work, for the build state and for the bug-fix log",
+          sorted(s["run"] for s in solos(repo)), ["solo: main-work", "solo: main-work (wt)"])
+    dashboard.git("checkout", "-q", "-b", "team/y/2", cwd=repo)
+    check("the main checkout is kept on a team branch", "solo: main-work" in [s["run"] for s in solos(repo)], True)
+    dashboard.git("checkout", "-q", "main", cwd=repo)
+    dashboard.git("worktree", "remove", "--force", dev, cwd=repo)
+    dashboard.git("branch", "-q", "-D", "team/x/1", cwd=repo)
+    dashboard._live_cache.clear()
+    check("live keeps one answer per base", (dashboard.live(repo, "HEAD~1")["commits"], dashboard.live(repo, "HEAD~2")["commits"]), (1, 2))
+
     # The run list and the default run.
     def board(name, ts, tasks="[]"):
         put(os.path.join(team_dir, name, "board.json"), '{"tasks": %s}' % tasks)
@@ -427,6 +470,21 @@ try:
     dashboard._live_cache.clear()
     got = dashboard.state(team_dir, None)
     check("newer solo work than the current run: solo opens", (got["run"], [r["name"] for r in got["runs"]]), ("solo: wt-work", ["solo: wt-work", "old"]))
+    board("old", "2026-01-01T10:50:00Z")
+    check("solo work newer by 10 minutes: the live team run stays", dashboard.state(team_dir, None)["run"], "old")
+    board("old", "2026-01-01T10:30:00Z")
+    check("solo work newer by exactly 30 minutes: the live team run stays", dashboard.state(team_dir, None)["run"], "old")
+    board("old", "2026-01-01T10:29:00Z")
+    check("solo work newer by more than 30 minutes: solo opens", dashboard.state(team_dir, None)["run"], "solo: wt-work")
+    board("old", "2026-01-01T10:50:00Z")
+    put(os.path.join(team_dir, "old", "brief.md"), "- Run: finished\n")
+    check("a finished team run gives way to newer solo work at once", dashboard.state(team_dir, None)["run"], "solo: wt-work")
+    os.remove(os.path.join(team_dir, "old", "brief.md"))
+    put(os.path.join(team_dir, "current"), "")
+    board("old", "2026-01-01T10:50:00Z")
+    check("no current run: an open run is no live current run, the newest activity wins", dashboard.state(team_dir, None)["run"], "solo: wt-work")
+    put(os.path.join(team_dir, "current"), "old\n")
+    board("old", "2026-01-01T09:00:00Z")
     check("a run asked for wins", (dashboard.state(team_dir, "old")["run"], dashboard.state(team_dir, "old")["runs"][0]["name"]), ("old", "solo: wt-work"))
     board("old", "2026-01-01T12:00:00Z")
     check("a newer current run opens", dashboard.state(team_dir, None)["run"], "old")
@@ -443,6 +501,56 @@ try:
     dashboard._live_cache.clear()
     put(os.path.join(team_dir, "current"), "old\n")
     check("no solo work: the team run as before", (dashboard.state(team_dir, None)["run"], "solo" in dashboard.state(team_dir, None)), ("old", False))
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+# The base of the log is the one changed-packages.sh names.
+tmp = tempfile.mkdtemp()
+try:
+    r2 = os.path.join(tmp, "r2")
+    os.makedirs(r2)
+    dashboard.git("init", "-q", "-b", "main", cwd=r2)
+    for m in ("base", "mid", "tip"):
+        git_in(r2, "commit", "-q", "--allow-empty", "-m", m)
+    bstate(r2, phase="execute")
+    log_of = lambda: [e["text"] for e in solos(r2)[0]["log"]]
+    check("base: local main when nothing else exists", log_of(), [])
+    dashboard.git("checkout", "-q", "-b", "feat", cwd=r2)
+    dashboard.git("update-ref", "refs/heads/main", "HEAD~2", cwd=r2)
+    check("base: local main", log_of(), ["mid", "tip"])
+    dashboard.git("update-ref", "refs/heads/master", "HEAD~1", cwd=r2)
+    dashboard.git("branch", "-q", "-D", "main", cwd=r2)
+    check("base: local master when main is missing", log_of(), ["tip"])
+    dashboard.git("update-ref", "refs/remotes/origin/master", "HEAD~2", cwd=r2)
+    check("base: origin/master before local master", log_of(), ["mid", "tip"])
+    dashboard.git("update-ref", "refs/remotes/origin/main", "HEAD~1", cwd=r2)
+    check("base: origin/main before origin/master", log_of(), ["tip"])
+    dashboard.git("update-ref", "refs/remotes/origin/dev", "HEAD", cwd=r2)
+    dashboard.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/dev", cwd=r2)
+    check("base: origin/HEAD before everything", log_of(), [])
+    dashboard.git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD", cwd=r2)
+    for ref in ("refs/remotes/origin/main", "refs/remotes/origin/master", "refs/remotes/origin/dev", "refs/heads/master"):
+        dashboard.git("update-ref", "-d", ref, cwd=r2)
+    check("base: none gives an empty log", log_of(), [])
+    check("base: none gives no commit count", dashboard.live(r2, "")["commits"], 0)
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+# No work at all has its own key. start makes the team folder only when it may start.
+tmp = tempfile.mkdtemp()
+try:
+    team_dir = os.path.join(tmp, ".bf", "team")
+    os.makedirs(team_dir)
+    dashboard._live_cache.clear()
+    got = dashboard.state(team_dir, None)
+    check("no work at all: the empty key, a text for teams and solo work, no runs",
+          (got.get("empty"), "team run or solo work" in got["error"], got["runs"]), (True, True, []))
+    off = dashboard.start(os.path.join(tmp, "x", ".bf", "team"), {"BF_TEAM_DASHBOARD": "off"}, create=True)
+    check("a disabled start makes no folder", (os.path.exists(os.path.join(tmp, "x")), off["url"]), (False, ""))
+    put(os.path.join(tmp, "file"), "x")
+    bad = dashboard.start(os.path.join(tmp, "file", ".bf", "team"), {}, create=True)
+    check("a failed makedirs gives no url and the real reason", (bad["url"], "Errno" in bad["reason"]), ("", True))
+    check("no create flag: no folder, as before", dashboard.start(os.path.join(tmp, "y"), {})["reason"], "no team folder")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
@@ -504,6 +612,12 @@ check("a finished run still stops the server", watched("- Run: finished\n", [0, 
 check("solo work keeps the server beside a finished run", watched("- Run: finished\n", [0, 0, 0, 0], solo=True, polled=True).stopped, False)
 check("solo work keeps the server with no team run", watched("", [0, 0, 0, 0], solo=True, current="", polled=True).stopped, False)
 check("a finished run with a tab open stops the server", watched("- Run: finished\n", [0, 0, 0, 0], polled=True).stopped, True)
+real_solo = dashboard.solo_runs
+dashboard.solo_runs = lambda root: 1 / 0
+try:
+    check("a fault in the solo read does not kill the watch thread", watched("", [0, 0, 0, 0], current="", polled=True).stopped, True)
+finally:
+    dashboard.solo_runs = real_solo
 check("no team run and no solo work stop the server", watched("", [0, 0, 0, 0], current="", polled=True).stopped, True)
 
 # A server that answers slowly cannot hold probe for long.

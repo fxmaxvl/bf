@@ -490,21 +490,12 @@ def live_page():
     """Start or find the live page. A fault here must never break the command that called it."""
     try:
         import dashboard
-        return dashboard.start(TEAM_DIR, dict(os.environ))
+        return dashboard.start(TEAM_DIR, dict(os.environ), create=IN_GIT)
     except Exception as e:
         return {'url': '', 'opened': False, 'reason': 'could not start the page server: %s' % e}
 
 
 def cmd_dashboard(args):
-    if find_run():
-        load()
-    elif IN_GIT:  # solo work has no run. The folder is made as init makes it, but not when nothing may start
-        try:
-            import dashboard
-            if not dashboard.disabled(os.environ)[0]:
-                os.makedirs(TEAM_DIR, exist_ok=True)
-        except Exception:
-            pass  # live_page reports a broken dashboard.py
     emit({'dashboard': live_page()})
 
 
