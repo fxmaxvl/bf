@@ -89,7 +89,7 @@ button{cursor:pointer}
 </style>
 </head>
 <body>
-<header><h1 id="name">bf:team</h1><select id="runs" aria-label="Team run"></select><span id="link" role="status">Connecting</span></header>
+<header><h1 id="name">bf:team</h1><select id="runs" aria-label="Run"></select><span id="link" role="status">Connecting</span></header>
 <p class="goal" id="goal"></p>
 <div id="ask" hidden><b>Waiting for you</b><span></span></div>
 <ol id="chain" aria-label="Steps of the run"></ol>
@@ -147,7 +147,7 @@ function tasks(){
     const line=el('small');line.dataset.clock=t.id;n.append(line);
     n.onclick=()=>{if(moved)return;picked=t.id;details();tasks()};return n}));
   if(focus)world.querySelector(`[data-task="${CSS.escape(focus)}"]`)?.focus();
-  if(!S.tasks.length)world.replaceChildren(el('div','empty',S.solo?'This kind of work has no task list.':'The lead has not registered tasks yet.'));
+  if(!S.tasks.length)world.replaceChildren(el('div','empty',S.solo?(['quick','full'].includes(S.mode)?'The plan has no tasks yet.':'This kind of work has no task list.'):'The lead has not registered tasks yet.'));
   world.dataset.w=wid;world.dataset.h=hgt;
   const now=S.tasks.map(t=>t.id).join();if(now!==shape){shape=now;touched=false}
   if(!touched)fit();clock();
@@ -210,16 +210,20 @@ $('in').onclick=()=>zoom(1.25);$('out').onclick=()=>zoom(.8);$('fit').onclick=()
 window.addEventListener('resize',()=>{if(!touched)fit()});
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&picked){picked=null;details();tasks()}});
 $('runs').onchange=e=>{run=e.target.value;picked=null;last='';poll()};
-let timer;
+let timer,ended=false;
 async function poll(){
   clearTimeout(timer);
-  try{const r=await fetch('/state?run='+encodeURIComponent(run));if(!r.ok)throw 0;const d=await r.json();
+  const asked=run;
+  try{const r=await fetch('/state?run='+encodeURIComponent(asked));if(!r.ok)throw 0;const d=await r.json();
+    if(asked!==run)return;  // the user picked another run meanwhile, and that poll goes on
+    ended=!!d.empty&&!!S&&!S.error;
+    if(ended)throw 'ended';
     if(d.error&&S&&!S.error)throw 'wait';
     skew=new Date(d.now)-Date.now();delete d.now;const raw=JSON.stringify(d);
-    if(d.run&&run&&d.run!==run)run='';  // the run asked for has ended, so follow the default again
+    if(d.run&&asked&&d.run!==asked)run='';  // the run asked for has ended, so follow the default again
     if(raw!==last){last=raw;S=d;draw()}
     $('link').className='';$('link').textContent='Live';clock();
-  }catch(e){$('link').className='off';$('link').textContent=e==='wait'?'Waiting for the run files':S&&S.finished?'The run is finished. The page server has stopped.':'Connection lost. This view may be old.'}
+  }catch(e){$('link').className='off';$('link').textContent=e==='ended'?'The work has ended. This is the last picture.':e==='wait'?'Waiting for the run files':S&&S.finished?'The run is finished. The page server has stopped.':ended?'The work has ended. The page server has stopped.':'Connection lost. This view may be old.'}
   timer=setTimeout(poll,2000);
 }
 poll();
