@@ -38,16 +38,16 @@ echo '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens"
 FAKE
 chmod +x "$tmp/bin/codex"
 export PATH="$tmp/bin:$PATH" FAKE_ARGS="$tmp/args"
-unset BF_CODEX_RESEARCH_MODEL BF_CODEX_RESOLVER_MODEL BF_CODEX_RESEARCH_EFFORT
+unset BF_CODEX_RESEARCH_MODEL BF_CODEX_RESEARCH_EFFORT
 
 printf '%s\n' "It's \$HOME, a \"quote\" & #1" > "$tmp/prompt.txt"
 out="$tmp/my data/round-1-a.json"
-# run <mode> [role]: sets res, code and rc.
-run() { rm -f "$out"; res=$(FAKE_MODE=$1 bash "$script" "$tmp/prompt.txt" "$out" ${2:+"$2"}); rc=$?; code=$(jq -r '.code // .status' <<< "$res"); }
+# run <mode>: sets res, code and rc.
+run() { rm -f "$out"; res=$(FAKE_MODE=$1 bash "$script" "$tmp/prompt.txt" "$out"); rc=$?; code=$(jq -r '.code // .status' <<< "$res"); }
 after() { awk -v f="$1" 'p { print; exit } $0 == f { p = 1 }' "$tmp/args"; }
 
 run ok
-eq "success" "$code $rc $(jq -r '"\(.findings) \(.new_tokens) \(.cached_tokens) \(.model)"' <<< "$res")" "ok 0 1 50 70 gpt-6.2-sol"
+eq "success" "$code $rc $(jq -r '"\(.findings) \(.new_tokens) \(.cached_tokens) \(.model)"' <<< "$res")" "ok 0 1 50 70 gpt-6.3-astra"
 eq "findings are written to a path with a space" "$(jq -r .answer "$out")" a
 eq "the prompt reaches codex unchanged" "$(cat "$tmp/args.stdin")" "$(cat "$tmp/prompt.txt")"
 eq "read-only sandbox" "$(after -s)" read-only
@@ -57,8 +57,7 @@ eq "the working directory is empty" "$(cat "$tmp/args.files")" 0
 eq "user config, session files and git check are off" \
   "$(grep -cxE -e '--ignore-user-config|--ephemeral|--skip-git-repo-check' "$tmp/args")" 3
 eq "the schema is valid JSON" "$(jq -r .type "$(after --output-schema)")" object
-run ok resolver
-eq "resolver model" "$(after -m)" gpt-6.3-astra
+eq "default model" "$(after -m)" gpt-6.3-astra
 BF_CODEX_RESEARCH_MODEL=other run ok
 eq "model override" "$(after -m)" other
 
@@ -77,8 +76,6 @@ kill -TERM "$runner"; wait "$runner" 2>/dev/null
 eq "a stopped run exits 143" "$?" 143
 eq "a stopped run stops codex" "$(kill -0 "$(cat "$tmp/args.pid")" 2>/dev/null && echo alive || echo stopped)" stopped
 
-run ok nobody
-eq "unknown role" "$code $rc" "usage 2"
 rm -f "$tmp/args"
 echo "Read /Users/someone/work/app.ts" > "$tmp/prompt.txt"
 run ok

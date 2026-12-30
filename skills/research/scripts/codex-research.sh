@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Run one web researcher for /bf:research --deep --with codex.
+# Run one web researcher for /bf:research --deep.
 #
 # Usage: codex-research.sh --check
-#        codex-research.sh <prompt_file> <out.json> [researcher|resolver]
-# Settings: BF_CODEX_RESEARCH_MODEL, BF_CODEX_RESOLVER_MODEL, BF_CODEX_RESEARCH_EFFORT.
+#        codex-research.sh <prompt_file> <out.json>
+# Settings: BF_CODEX_RESEARCH_MODEL (default gpt-6.3-astra), BF_CODEX_RESEARCH_EFFORT (default medium).
 # Contract: prints one JSON object, {"status":"ok", ...} or {"status":"error","code":...,"detail":...}.
 #   On ok, <out.json> holds findings in the shape of findings.schema.json. On error it is not written.
 #   Codex events go to <out>.log. Codes and exits: usage and private_path 2, no_jq, failed and
@@ -24,13 +24,8 @@ if [ "${1:-}" = --check ]; then
   exit 0
 fi
 
-prompt=${1:-} out=${2:-} role=${3:-researcher}
-[ -n "$prompt" ] && [ -s "$prompt" ] && [ -n "$out" ] || die 2 usage "codex-research.sh <prompt_file> <out.json> [researcher|resolver]"
-case "$role" in
-  researcher) model=${BF_CODEX_RESEARCH_MODEL:-gpt-6.2-sol} ;;
-  resolver) model=${BF_CODEX_RESOLVER_MODEL:-gpt-6.3-astra} ;;
-  *) die 2 usage "unknown role: $role" ;;
-esac
+prompt=${1:-} out=${2:-} model=${BF_CODEX_RESEARCH_MODEL:-gpt-6.3-astra}
+[ -n "$prompt" ] && [ -s "$prompt" ] && [ -n "$out" ] || die 2 usage "codex-research.sh <prompt_file> <out.json>"
 if grep -Eq '(/Users|/home)/[^/[:space:]]+' "$prompt"; then
   die 2 private_path "the prompt names a home directory, and it goes to OpenAI"
 fi
