@@ -400,6 +400,106 @@ out=$(cd "$repo1" && printf 'not json' | bash "$HOOK"; echo "rc=$?")
 eq "input that is not JSON: exit 0 and no output" "$out" "rc=0"
 eq "input that is not JSON logs no event" "$(wc -l < "$events" | tr -d ' ')" "$before"
 
+echo "== solo work"
+solo_state() {  # solo_state <repo> <slug> [phase]: a build state like the playbooks write it
+  mkdir -p "$1/.bf/sessions"
+  printf '{"slug": "%s", "build_timestamp": "20260101T10", "mode": "micro", "phase": "%s", "phase_status": "in_progress", "idea": "solo idea", "updated_at": "2099-01-01T00:00:00+00:00"}\n' "$2" "${3:-execute}" > "$1/.bf/sessions/build-state.json"
+}
+repo4="$tmp/b4"
+mkrepo "$repo4"
+solo_state "$repo4" sol
+before=$(git -C "$repo4" status --porcelain)
+out=$(cd "$repo4" && bash "$BOARD" dashboard)
+check "dashboard with no team run gives a url" "d['dashboard']['url'].startswith('http://127.0.0.1:')" "$out"
+[ -d "$repo4/.bf/team" ] || fail "dashboard made no .bf/team"
+pass=$((pass + 1))
+eq "git status is the same as before" "$(git -C "$repo4" status --porcelain)" "$before"
+sport=$(port_of "$(python3 -c "import json,sys; print(json.load(sys.stdin)['dashboard']['url'])" <<<"$out")")
+state=$(body "$(get "$sport" "127.0.0.1:$sport" /state)")
+check "the page opens on the solo work" "d['run']=='solo: sol' and d['solo']==True and d['goal']=='solo idea'" "$state"
+mkdir -p "$repo4/.bf/team/old"
+echo '{"tasks": []}' > "$repo4/.bf/team/old/board.json"
+printf '{"ts": "2020-01-01T00:00:00Z", "cmd": "init", "id": null, "changes": {}}\n' > "$repo4/.bf/team/old/events.jsonl"
+echo old > "$repo4/.bf/team/current"
+state=$(body "$(get "$sport" "127.0.0.1:$sport" /state)")
+check "an older team run is listed, and the solo work stays the default" "d['run']=='solo: sol' and [r['name'] for r in d['runs']]==['solo: sol','old']" "$state"
+printf -- '- Run: finished\n' > "$repo4/.bf/team/old/brief.md"
+alive_after=yes
+for _ in $(seq 1 16); do
+  get "$sport" "127.0.0.1:$sport" /state > /dev/null 2>&1 || alive_after=no
+  sleep 0.5
+done
+eq "solo work keeps the server beside a finished team run, with a tab open" "$alive_after" "yes"
+rm "$repo4/.bf/sessions/build-state.json"
+state=$(body "$(get "$sport" "127.0.0.1:$sport" '/state?run=&shown=solo%3A%20sol')")
+check "the server reads shown: the solo work on the page has ended" "d.get('empty')==True" "$state"
+gone_within "$sport" 20 || fail "the server did not stop after the solo work ended"
+pass=$((pass + 1))
+
+repo5="$tmp/b5"
+mkrepo "$repo5"
+solo_state "$repo5" off
+out=$(cd "$repo5" && BF_TEAM_DASHBOARD=off bash "$BOARD" dashboard)
+check "the off switch: no url" "d['dashboard']['url']==''" "$out"
+out=$(cd "$repo5" && CLAUDE_CODE_ENTRYPOINT=sdk-cli bash "$BOARD" dashboard)
+check "a headless session: no url" "d['dashboard']['url']==''" "$out"
+[ ! -e "$repo5/.bf/team" ] || fail "a disabled start made .bf/team"
+pass=$((pass + 1))
+mkdir -p "$tmp/nogit2"
+out=$(cd "$tmp/nogit2" && HOME="$tmp/home2" bash "$BOARD" dashboard)
+check "outside git: no url, no error" "d['dashboard']['url']==''" "$out"
+[ ! -e "$tmp/home2/.bf" ] || fail "a call outside git made a folder in HOME"
+pass=$((pass + 1))
+out=$(cd "$repo5" && bash "$bad/team/scripts/board.sh" dashboard)
+check "a broken dashboard.py still exits 0 with a reason" "d['dashboard']['url']=='' and d['dashboard']['reason']!=''" "$out"
+
+dash_port() { port_of "$(python3 -c "import json,sys; print(json.load(sys.stdin)['dashboard']['url'])" <<<"$1")"; }
+# An old team run must not stop the page for solo work.
+repo6="$tmp/b6"
+mkrepo "$repo6"
+mkdir -p "$repo6/.bf/team/gone"
+echo '{"slug": "gone", "tasks": [], "lead_checkout": "'"$tmp"'/no-such-checkout"}' > "$repo6/.bf/team/gone/board.json"
+printf -- '- Run: finished\n' > "$repo6/.bf/team/gone/brief.md"
+echo gone > "$repo6/.bf/team/current"
+out=$(cd "$repo6" && BF_TEAM_DASHBOARD_IDLE=3 bash "$BOARD" dashboard; echo "rc=$?")
+check "a finished run with no lead checkout still gives a url" "d['dashboard']['url'].startswith('http://127.0.0.1:')" "${out%rc=*}"
+eq "a finished run with no lead checkout: exit code" "${out##*rc=}" "0"
+ran6=$(dash_port "${out%rc=*}")
+echo '{nope' > "$repo6/.bf/team/gone/board.json"
+out=$(cd "$repo6" && bash "$BOARD" dashboard; echo "rc=$?")
+check "a board.json that is not JSON still gives a url" "d['dashboard']['url'].startswith('http://127.0.0.1:')" "${out%rc=*}"
+eq "a board.json that is not JSON: exit code" "${out##*rc=}" "0"
+gone_within "$ran6" 15 || fail "the server of an old run did not stop"
+
+# Files with the wrong types: the page answers, and the idle limit still stops the server.
+repo7="$tmp/b7"
+mkrepo "$repo7"
+mkdir -p "$repo7/.bf/sessions"
+printf '{"slug": "bad", "build_timestamp": "20260101T10", "mode": "quick", "phase": "plan", "idea": 5, "updated_at": 7}\n' > "$repo7/.bf/sessions/build-state.json"
+out=$(cd "$repo7" && BF_TEAM_DASHBOARD_IDLE=3 bash "$BOARD" dashboard)
+ran7=$(dash_port "$out")
+state=$(body "$(get "$ran7" "127.0.0.1:$ran7" /state)")
+check "a number as idea: /state answers with an empty goal" "d['run']=='solo: bad' and d['goal']==''" "$state"
+gone_within "$ran7" 20 || fail "the idle limit did not stop a server with a bad build state"
+pass=$((pass + 1))
+
+# The files of a team developer are not solo work.
+repo8="$tmp/b8"
+mkrepo "$repo8"
+git -C "$repo8" worktree add -q -b team/demo/1 "$tmp/b8dev"
+solo_state "$tmp/b8dev" dev
+printf '## Symptoms\ndev bug\n' > "$tmp/b8dev/.bf/sessions/20260101T100000-bug-fix-session-log.md"
+out=$(cd "$repo8" && BF_TEAM_DASHBOARD_IDLE=3 bash "$BOARD" dashboard)
+ran8=$(dash_port "$out")
+state=$(body "$(get "$ran8" "127.0.0.1:$ran8" /state)")
+check "a developer worktree gives no solo work" "d.get('empty')==True and d['runs']==[]" "$state"
+stopped=no
+for _ in $(seq 1 30); do  # a tab keeps asking, so only the over limit can stop the server
+  get "$ran8" "127.0.0.1:$ran8" /state > /dev/null 2>&1 || { stopped=yes; break; }
+  sleep 0.5
+done
+eq "a developer's files do not keep the server alive, with a tab open" "$stopped" "yes"
+
 echo "== page script"
 if command -v node > /dev/null 2>&1; then
   cat > "$tmp/page.js" <<'JS'
@@ -414,28 +514,96 @@ const text = n => n.textContent + n.children.map(text).join('|');
 const state = {run: 'r', current: 'r', goal: 'g', branch: '', tasks: [], dod: [], guessed: false, finished: false,
   steps: [{name: 'Plan', status: 'waiting', note: ''}], question: 'Approve?', runs: [{name: 'r', finished: false}],
   log: [{ts: '2026-01-01T00:00:00Z', cmd: 'step', id: null, step: '', ask: '', answered: true}], now: new Date().toISOString()};
-let answer = state, next;
+let answer = state, next, gate = null;
+const fetched = [];
+const flat = n => [n, ...n.children.flatMap(flat)];
 const document = {getElementById: id => nodes[id] || (nodes[id] = node()), createElement: node, createElementNS: node,
-  querySelectorAll: () => [], title: ''};
+  querySelectorAll: () => flat(nodes.world || node()).filter(n => n.dataset.clock !== undefined), title: ''};
 const sandbox = {document, window: {addEventListener() {}}, location: {hash: '', pathname: '/'}, history: {replaceState() {}},
-  CSS: {escape: x => x}, fetch: async () => ({ok: true, json: async () => answer}), setTimeout: f => { next = f; }, clearTimeout() {}, Date, JSON, Math};
+  CSS: {escape: x => x}, fetch: async u => { fetched.push(u); const a = answer, g = gate; gate = null; if (g) await g; return {ok: true, json: async () => a}; },
+  setTimeout: f => { next = f; }, clearTimeout() {}, Date, JSON, Math};
 require('vm').runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], sandbox);
-setTimeout(() => {
+const tick = () => new Promise(r => setTimeout(r, 50));
+const task = (id, status, deps, live) => ({id, title: 'T' + id, mode: 'step', model: null, status, deps, history: [], live, plan: '', report: ''});
+(async () => {
+  await tick();
   const bad = [];
   if (nodes.link.textContent !== 'Live') bad.push('link says ' + nodes.link.textContent);
   if (nodes.ask.hidden || nodes.ask.span.textContent !== 'Approve?') bad.push('the question bar is not shown');
   if (!text(nodes.log).includes('You answered')) bad.push('the log lacks "You answered"');
   answer = {error: 'not readable', runs: []};
   next();
-  setTimeout(() => {
-    if (nodes.link.textContent !== 'Waiting for the run files') bad.push('unreadable board: link says ' + nodes.link.textContent);
-    if (nodes.goal.textContent !== 'g') bad.push('unreadable board: the last picture is gone');
-    console.log(bad.length ? 'FAIL ' + bad.join('; ') : 'ok');
-  }, 50);
-}, 50);
+  await tick();
+  if (nodes.link.textContent !== 'Waiting for the run files') bad.push('unreadable board: link says ' + nodes.link.textContent);
+  if (nodes.goal.textContent !== 'g') bad.push('unreadable board: the last picture is gone');
+  const solo = {run: 'solo: s', goal: 'g', tasks: [], dod: [], solo: true, guessed: false, finished: false, branch: '', question: '',
+    steps: [{name: 'Build', status: 'now', note: ''}], runs: [{name: 'solo: s', finished: false}],
+    log: [{ts: '2026-01-01T00:00:00Z', cmd: 'commit', id: null, text: 'a <b>thing</b>'}], now: new Date().toISOString()};
+  answer = solo;
+  next();
+  await tick();
+  const said = (label, got, want) => { if (!got.includes(want)) bad.push(label + ': ' + got); };
+  said('solo name', nodes.name.textContent, 'solo: s');
+  said('solo with no tasks', text(nodes.world), 'This kind of work has no task list.');
+  said('solo done list', text(nodes.dod), 'Work without a team has no such list.');
+  if (text(nodes.dod).includes('tasks above')) bad.push('solo done list names tasks that do not exist');
+  said('commit line, as text', text(nodes.log), 'Committed: a <b>thing</b>');
+  answer = Object.assign({}, solo, {mode: 'quick'});
+  next();
+  await tick();
+  said('quick work with no tasks yet', text(nodes.world), 'The plan has no tasks yet.');
+  answer = Object.assign({}, solo, {tasks: [task('1', 'done', []), task('2', 'in_progress', ['1'], {phase: 'execute', changed: 1}), task('3', 'todo', ['2']), task('n4', 'done', ['3']), task('5', 'todo', ['n4'])]});
+  next();
+  await tick();
+  const clocks = flat(nodes.world).filter(n => n.dataset.clock !== undefined).map(n => n.textContent).join('|');
+  said('solo clocks', clocks, 'step 1|1 file changed|after step 2|extra step|after extra step');
+  said('solo done list beside tasks', text(nodes.dod), 'The tasks above are the plan.');
+  nodes.runs.onchange({target: {value: 'solo: gone'}});
+  await tick();
+  answer = state;
+  next();
+  await tick();
+  next();
+  await tick();
+  if (fetched[fetched.length - 1] !== '/state?run=&shown=r') bad.push('a run that ended is still asked for: ' + fetched[fetched.length - 1]);
+  // The user picks run B while a poll is in flight. The old answer must not send the page back to the default run.
+  let release;
+  gate = new Promise(r => { release = r; });
+  answer = solo;
+  next();
+  await tick();
+  answer = Object.assign({}, solo, {run: 'B', runs: [{name: 'B', finished: false}]});
+  nodes.runs.onchange({target: {value: 'B'}});
+  await tick();
+  release();
+  await tick();
+  next();
+  await tick();
+  if (fetched[fetched.length - 1] !== '/state?run=B&shown=B') bad.push('a late answer cancelled the choice of the user: ' + fetched[fetched.length - 1]);
+  // The page names the run that it shows, so the server can keep it between two solo entries.
+  answer = Object.assign({}, solo, {run: 'solo: q', question: 'Your OK is needed in the chat.', runs: [{name: 'solo: q', finished: false}]});
+  next();
+  await tick();
+  next();
+  await tick();
+  if (fetched[fetched.length - 1] !== '/state?run=&shown=solo%3A%20q') bad.push('the page does not name the run it shows: ' + fetched[fetched.length - 1]);
+  if (nodes.ask.hidden || document.title !== '(waiting) solo: q') bad.push('the question is not shown before the end: ' + document.title);
+  // The work ended and no run is left: the page keeps its picture and says so.
+  answer = {empty: true, error: 'There is no team run or solo work in this project.', runs: []};
+  next();
+  await tick();
+  said('the work ended: the link', nodes.link.textContent, 'The work has ended');
+  if (nodes.goal.textContent !== 'g') bad.push('the work ended: the last picture is gone: ' + nodes.goal.textContent);
+  if (!nodes.ask.hidden || document.title.includes('waiting')) bad.push('the work ended: the question is still shown: ' + document.title);
+  answer = Object.assign({}, solo, {run: 'solo: q', question: 'Your OK is needed in the chat.', runs: [{name: 'solo: q', finished: false}]});
+  next();
+  await tick();
+  if (nodes.ask.hidden || nodes.link.textContent !== 'Live') bad.push('new work after the end does not take the page again');
+  console.log(bad.length ? 'FAIL ' + bad.join('; ') : 'ok');
+})();
 JS
   out=$(node "$tmp/page.js" "$HERE/../assets/dashboard.html" 2>&1 || true)
-  eq "the page script shows the question bar and 'You answered', and waits on an unreadable board" "$out" "ok"
+  eq "the page script shows the question bar, waits on an unreadable board, shows solo work as text, keeps a choice during a poll, and says when the work ended" "$out" "ok"
 else
   echo "SKIP page script: node is missing"
 fi

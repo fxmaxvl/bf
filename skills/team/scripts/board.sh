@@ -15,8 +15,8 @@
 #                                              # checks of the session repo run there. A board with no such field falls
 #                                              # back to the main checkout. A resume from another checkout fails with
 #                                              # wrong_checkout and names the recorded one, unless that directory is gone:
-#                                              # then init adopts the current checkout. Any other command fails with
-#                                              # lead_checkout_missing when it is gone, and with lead_checkout_unreadable when
+#                                              # then init adopts the current checkout. Any other command, except dashboard,
+#                                              # fails with lead_checkout_missing when it is gone, and with lead_checkout_unreadable when
 #                                              # a stat error other than not-found hides it (nothing changes). A moved directory
 #                                              # or an unmounted volume looks gone, so the lead asks the user before it runs
 #                                              # init to adopt. No command removes, detaches or
@@ -37,8 +37,10 @@
 #                                              # It uses no git, so it works in a poc run outside a repo.
 #   board.sh dashboard                          # starts or finds the live page of the team folder and prints
 #                                              # {dashboard: {url, opened, reason}}. init does the same after it saved and
-#                                              # logged. A failure gives an empty url and a reason, and the exit code stays 0.
-#                                              # BF_TEAM_DASHBOARD=off, or a headless session, starts nothing. It logs nothing.
+#                                              # logged. It works with no team run: the page then shows solo work, and the
+#                                              # call makes .bf/team when it is missing. A failure gives an empty url and a
+#                                              # reason, and the exit code stays 0. BF_TEAM_DASHBOARD=off, or a headless
+#                                              # session, starts nothing and makes nothing. It logs nothing.
 #   board.sh repo <name> --path <local checkout>   # another target repo: a lead worktree on feat/<slug> in the run folder,
 #                                              # cut from that repo's default branch. Error no_default_branch: the repo
 #                                              # has no origin/HEAD, main or master.
@@ -488,13 +490,12 @@ def live_page():
     """Start or find the live page. A fault here must never break the command that called it."""
     try:
         import dashboard
-        return dashboard.start(TEAM_DIR, dict(os.environ))
+        return dashboard.start(TEAM_DIR, dict(os.environ), create=IN_GIT)
     except Exception as e:
         return {'url': '', 'opened': False, 'reason': 'could not start the page server: %s' % e}
 
 
 def cmd_dashboard(args):
-    load()
     emit({'dashboard': live_page()})
 
 

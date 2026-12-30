@@ -89,7 +89,7 @@ button{cursor:pointer}
 </style>
 </head>
 <body>
-<header><h1 id="name">bf:team</h1><select id="runs" aria-label="Team run"></select><span id="link" role="status">Connecting</span></header>
+<header><h1 id="name">bf:team</h1><select id="runs" aria-label="Run"></select><span id="link" role="status">Connecting</span></header>
 <p class="goal" id="goal"></p>
 <div id="ask" hidden><b>Waiting for you</b><span></span></div>
 <ol id="chain" aria-label="Steps of the run"></ol>
@@ -147,30 +147,31 @@ function tasks(){
     const line=el('small');line.dataset.clock=t.id;n.append(line);
     n.onclick=()=>{if(moved)return;picked=t.id;details();tasks()};return n}));
   if(focus)world.querySelector(`[data-task="${CSS.escape(focus)}"]`)?.focus();
-  if(!S.tasks.length)world.replaceChildren(el('div','empty','The lead has not registered tasks yet.'));
+  if(!S.tasks.length)world.replaceChildren(el('div','empty',S.solo?(['quick','full'].includes(S.mode)?'The plan has no tasks yet.':'This kind of work has no task list.'):'The lead has not registered tasks yet.'));
   world.dataset.w=wid;world.dataset.h=hgt;
   const now=S.tasks.map(t=>t.id).join();if(now!==shape){shape=now;touched=false}
   if(!touched)fit();clock();
   const n=s=>S.tasks.filter(t=>s.includes(t.status)).length;
   $('count').textContent=`${n(['done'])} done, ${n(['in_progress','review','rework'])} in progress, ${n(['todo'])} planned`+(n(['dropped'])?`, ${n(['dropped'])} dropped`:'');
 }
+const step=id=>id[0]==='n'?'extra step':'step '+id;  // n marks a solo task with no number of its own
 function clock(){
   if(!S?.tasks)return;
   document.querySelectorAll('[data-clock]').forEach(n=>{const t=S.tasks.find(x=>x.id===n.dataset.clock);if(!t)return;const at=since(t);
-    if(t.live&&t.status!=='review')n.textContent=`${t.live.phase||'starting'}, ${at?ago(at):''}`;
+    if(t.live&&t.status!=='review')n.textContent=S.solo?`${t.live.changed} ${t.live.changed===1?'file':'files'} changed`:`${t.live.phase||'starting'}, ${at?ago(at):''}`;
     else if(['in_progress','review','rework'].includes(t.status))n.textContent=at?'for '+ago(at):t.id;
-    else if(t.status==='done')n.textContent=at?when(at):t.id;
-    else n.textContent=t.deps?.length?'after '+t.deps.join(', '):'ready to start'});
+    else if(t.status==='done')n.textContent=at?when(at):(S.solo?step(t.id):t.id);
+    else n.textContent=t.deps?.length?'after '+t.deps.map(S.solo?step:String).join(', '):'ready to start'});
 }
 function dod(){
   const mark={built:'✓',open:'●',lead:'○',unlinked:'○'};
   $('dod').replaceChildren(...(S.dod.length?S.dod.map(d=>{const li=el('li',d.status),b=el('div','',d.text+' ');
     b.append(el('small','',d.status==='lead'?'The lead checks this.':d.status==='unlinked'?'No task is linked to this item in the plan.':(d.status==='built'?'Built in ':'Open: ')+d.tasks.join(', ')));
-    li.append(el('span','',mark[d.status]),b);return li}):[el('li','none','The goal and the done list are not agreed yet.')]));
+    li.append(el('span','',mark[d.status]),b);return li}):[el('li','none',S.solo?'Work without a team has no such list.'+(S.tasks.length?' The tasks above are the plan.':''):'The goal and the done list are not agreed yet.')]));
 }
 function log(){
   const title=id=>S.tasks.find(t=>t.id===id)?.title||id;
-  const say=e=>e.cmd==='step'?(e.answered?'You answered':(e.step?'Step: '+e.step:'')+(e.step&&e.ask?'. ':'')+(e.ask?'Asked you: '+e.ask:'')):e.cmd==='init'?'The run started':e.cmd==='add'?'Planned: '+title(e.id):e.cmd==='recover'?'Saved the work of a stopped developer: '+title(e.id):
+  const say=e=>e.text?'Committed: '+e.text:e.cmd==='step'?(e.answered?'You answered':(e.step?'Step: '+e.step:'')+(e.step&&e.ask?'. ':'')+(e.ask?'Asked you: '+e.ask:'')):e.cmd==='init'?'The run started':e.cmd==='add'?'Planned: '+title(e.id):e.cmd==='recover'?'Saved the work of a stopped developer: '+title(e.id):
     ({in_progress:'Started: ',review:'Ready for review: ',rework:'Sent back: ',done:'Merged: ',dropped:'Dropped: ',todo:'Back to planned: '}[e.status?.[1]]||'Changed: ')+title(e.id);
   $('log').replaceChildren(...S.log.slice().reverse().map(e=>{const li=el('li');li.append(el('time','',when(e.ts)),el('div','',say(e)));return li}));
 }
@@ -178,7 +179,7 @@ function details(){
   history.replaceState(null,'',picked?'#'+encodeURIComponent(picked):location.pathname);
   const t=S.tasks.find(x=>x.id===picked),box=$('side');box.hidden=!t;if(!t)return;
   const top=box.scrollTop,close=el('button','','Close');close.onclick=()=>{picked=null;details();tasks()};
-  const kids=[close,el('h2','',t.title),el('p','',`${t.id}, ${LABEL[t.status]||t.status}, ${t.mode} on ${t.model}`+(t.rework?`, sent back ${t.rework} time${t.rework>1?'s':''}`:''))];
+  const kids=[close,el('h2','',t.title),el('p','',(S.solo?`${step(t.id).replace(/^./,c=>c.toUpperCase())}, ${LABEL[t.status]||t.status}`:`${t.id}, ${LABEL[t.status]||t.status}, ${t.mode} on ${t.model}`)+(t.rework?`, sent back ${t.rework} time${t.rework>1?'s':''}`:''))];
   const add=(h,n)=>kids.push(el('h3','',h),n);
   if(t.why)add('Why it exists',el('p','',t.why));
   if(t.live){const u=el('ul');[`Phase: ${t.live.phase||'not started'}`+(t.live.phase_at?`, since ${when(t.live.phase_at)}`:''),`${t.live.changed} changed files not committed`,`${t.live.commits} commits on its branch`].forEach(x=>u.append(el('li','',x)));add('Right now',u)}
@@ -210,15 +211,23 @@ $('in').onclick=()=>zoom(1.25);$('out').onclick=()=>zoom(.8);$('fit').onclick=()
 window.addEventListener('resize',()=>{if(!touched)fit()});
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&picked){picked=null;details();tasks()}});
 $('runs').onchange=e=>{run=e.target.value;picked=null;last='';poll()};
-let timer;
+let timer,ended=false;  // ended keeps its value until the next answer, so a stopped server still says that the work ended
+const LINK={wait:'Waiting for the run files',ended:'The work has ended. This is the last picture.',finished:'The run is finished. The page server has stopped.',
+  stopped:'The work has ended. The page server has stopped.',lost:'Connection lost. This view may be old.'};
+const linkName=e=>e==='ended'||e==='wait'?e:S&&S.finished?'finished':ended?'stopped':'lost';
 async function poll(){
   clearTimeout(timer);
-  try{const r=await fetch('/state?run='+encodeURIComponent(run));if(!r.ok)throw 0;const d=await r.json();
+  const asked=run;
+  try{const r=await fetch('/state?run='+encodeURIComponent(asked)+'&shown='+encodeURIComponent(S&&S.run||''));if(!r.ok)throw 0;const d=await r.json();
+    if(asked!==run)return;  // the user picked another run meanwhile, and that poll goes on
+    ended=!!d.empty&&!!S&&!S.error;
+    if(ended){last='';$('ask').hidden=true;document.title=S.run||'bf:team';throw 'ended'}
     if(d.error&&S&&!S.error)throw 'wait';
     skew=new Date(d.now)-Date.now();delete d.now;const raw=JSON.stringify(d);
+    if(d.run&&asked&&d.run!==asked)run='';  // the run asked for has ended, so follow the default again
     if(raw!==last){last=raw;S=d;draw()}
     $('link').className='';$('link').textContent='Live';clock();
-  }catch(e){$('link').className='off';$('link').textContent=e==='wait'?'Waiting for the run files':S&&S.finished?'The run is finished. The page server has stopped.':'Connection lost. This view may be old.'}
+  }catch(e){$('link').className='off';$('link').textContent=LINK[linkName(e)]}
   timer=setTimeout(poll,2000);
 }
 poll();
