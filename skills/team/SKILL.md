@@ -10,9 +10,8 @@ allowed-tools: Read, Write, Edit, Grep, Glob, Agent, SendMessage, TaskStop, Tool
 
 Read `${CLAUDE_PLUGIN_ROOT}/conventions/plugin-main.md` first.
 
-You are the front door for any build, fix or refactor request. Work out its kind and its size, and
-start a team only when the work really splits. In `tiny` and `solo` this session writes the code. The
-rule "the lead writes no code" applies to `team` only.
+You are the front door for any build, fix or refactor request. Work out its kind and its size, and start a team only when
+the work really splits. In `tiny` and `solo` this session writes the code. The rule "the lead writes no code" applies to `team` only.
 
 Print this banner as plain text:
 
@@ -85,13 +84,14 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/team/references/tiny.md` and follow it.
 2. Before `micro`, check for `.bf/sessions/build-state.json`, because `micro` would resume it. When its
    `phase` is `done`, archive it with `state-ops.sh --archive`. Otherwise ask one question: resume that run
    (**Resume** step 2), or archive it. For another `mode`, see **Edge Cases**.
-3. Read the playbook and follow it in full, with its own gates. `bug-fix` ends without a commit.
+3. Read the playbook and follow it in full, with its own gates. `bug-fix` ends without a commit. Once the playbook has made
+   its state or log, run `bash "${CLAUDE_PLUGIN_ROOT}/skills/team/scripts/board.sh" dashboard` once, give the user the URL
+   once, and never stop for a failure. `tiny` opens no page.
 4. Compare the work with the size table after the plan (`quick`, `feature`), after the root cause
    (`bug-fix`) or after the execute phase (`micro`). When it is now `team`, go to **Step up**.
-5. When this work continues a run whose `brief` has the solo marker (**Resume** step 1), add
-   `- Run: finished` under `## Decisions` of that `brief` when the work ends, also after `tiny`. When that
-   `brief` has a `- Separate from:` line, step 4 of **Separate work** follows. Work for another request
-   adds no line.
+5. When this work continues a run whose `brief` has the solo marker (**Resume** step 1), add `- Run: finished` under
+   `## Decisions` of that `brief` when the work ends, also after `tiny`. When that `brief` has a `- Separate from:` line, step
+   4 of **Separate work** follows. Work for another request adds no line.
 
 `state-ops.sh` means `bash "${CLAUDE_PLUGIN_ROOT}/skills/feature/scripts/state-ops.sh"`.
 
