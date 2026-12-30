@@ -18,9 +18,10 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from team_git import default_base
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.append(HERE)  # Python leaves it out when PYTHONSAFEPATH is set
+from team_git import default_base  # noqa: E402
+
 CODE_MODES = ('micro', 'quick', 'bug-fix', 'poc')
 ACTIVE = ('in_progress', 'review', 'rework')
 FINISHED = ('done', 'dropped')
@@ -207,16 +208,17 @@ def _solo_build(tree):
     at = names.index(step) if step in names else -1
     md = text(os.path.join(sess, '%s-%s-session-log.md' % (stamp, slug))) if '\0' not in stamp else ''
     # The forms of a real log: 1. t, Step 1: t, Step 1 - t (also a long dash) and **1. t**, with or without text after it.
-    items = re.findall(r'^- \[([ xX])\] (?:\*\*)?(?:(\d+)\. |Step (\d+)(?:: | [\u2013\u2014-] ))?([^\n]*)', section(md, 'Todo'), re.M)
+    items = re.findall(r'^- \[([ xX])\] (?:\*\*)?(?:(\d+(?:\.\d+)?)\. |Step (\d+(?:\.\d+)?)(?:: | [\u2013\u2014-] ))?([^\n]*)', section(md, 'Todo'), re.M)
     numbered = any(dot or word for _, dot, word, _ in items)
-    plans = dict(re.findall(r'^#{3,4} (?:Step|Prompt) (\d+)[^\n]*\n(.*?)(?=^#{3,4} |\Z)', section(md, 'Plan'), re.S | re.M))
+    plans = dict(re.findall(r'^#{3,4} (?:Step|Prompt) (\d+(?:\.\d+)?)[^\n]*\n(.*?)(?=^#{3,4} |\Z)', section(md, 'Plan'), re.S | re.M))
     tasks, started, prev = [], False, None
     for i, (mark, dot, word, title) in enumerate(items, 1):
         n = dot or word or ('n%d' % i if numbered else str(i))  # an id that no numbered item has
+        title = re.sub(r'(`[^`]*`)|\*\*', lambda m: m[1] or '', title).replace('`', '')  # bold goes, a ** in code stays
         status = 'done' if mark != ' ' else 'todo'
         if status == 'todo' and not started and step == 'Build' and not ask:
             status, started = 'in_progress', True
-        tasks.append({'id': n, 'title': title.replace('`', '').replace('**', ''), 'mode': 'step', 'model': None, 'status': status,
+        tasks.append({'id': n, 'title': title, 'mode': 'step', 'model': None, 'status': status,
                       'rework': 0, 'deps': [prev] if prev else [], 'why': '', 'plan': plans.get(n, '').strip(),
                       'report': '', 'covers': [], 'history': []})
         prev = n
@@ -464,24 +466,28 @@ def _last(d):
     return _epoch(log[-1]['ts']) if log else 0.0
 
 
-def default_run(team_dir, names, solos, shown=''):
+def default_run(team_dir, names, solos, shown='', name=''):
     """What the page opens with when no run is asked for: (kind, value).
-    ('solo', entry), ('team', run name), ('unreadable', ''), ('none', '').
+    ('solo', entry), ('team', run name), ('unreadable', ''), ('ended', ''), ('none', '').
     The current run, or else the first of runs(), is compared with the newest solo entry. The newer one wins, but
     solo work replaces a live team run only when it is newer than its last event by more than SOLO_MARGIN seconds.
-    Between solo entries the one that the page shows now (shown) stays until another one is newer by more than SOLO_MARGIN."""
+    Between solo entries the one that the page shows now (shown) stays until another one is newer by more than SOLO_MARGIN.
+    'ended' means that the solo work asked for (name) or shown is over, and only a team run that is not live is left."""
     cur = text(os.path.join(team_dir, 'current')).strip()
     stuck = cur not in names and bool(cur) and os.path.isdir(os.path.join(team_dir, cur))
     team = cur if cur in names else names[0] if names and not stuck else None
+    d = os.path.join(team_dir, team or cur)
+    live_team = bool(team) and team == cur and run_mode(text(os.path.join(d, 'brief.md'))) == 'team'
     solo = next(iter(solos.values()), None)
     if solo:
-        d = os.path.join(team_dir, team or cur)
-        margin = SOLO_MARGIN if team and team == cur and run_mode(text(os.path.join(d, 'brief.md'))) == 'team' else 0
-        if not (team or stuck) or _epoch(solo['last']) - _last(d) > margin:
+        if not (team or stuck) or _epoch(solo['last']) - _last(d) > (SOLO_MARGIN if live_team else 0):
             held = solos.get(shown)
             return 'solo', held if held and _epoch(solo['last']) - _epoch(held['last']) <= SOLO_MARGIN else solo
     if stuck:
         return 'unreadable', ''
+    asked = name or shown
+    if team and not live_team and asked.startswith('solo: ') and asked not in solos:
+        return 'ended', ''
     return ('team', team) if team else ('none', '')
 
 
@@ -494,11 +500,10 @@ def _state(team_dir, name, shown=''):
     if name in solos:
         return dict(solos[name], runs=known)
     if name not in names:
-        kind, value = default_run(team_dir, names, solos, shown)
+        kind, value = default_run(team_dir, names, solos, shown, name)
         if kind == 'solo':
             return dict(value, runs=known)
-        asked = name or shown
-        if kind == 'team' and asked.startswith('solo: ') and asked not in solos and run_mode(text(os.path.join(team_dir, value, 'brief.md'))) != 'team':
+        if kind == 'ended':
             return {'empty': True, 'error': 'The solo work has ended.', 'runs': known}
         if kind == 'unreadable':
             return unreadable  # the current run has a folder but no readable board

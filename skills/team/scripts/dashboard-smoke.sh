@@ -431,6 +431,8 @@ for _ in $(seq 1 16); do
 done
 eq "solo work keeps the server beside a finished team run, with a tab open" "$alive_after" "yes"
 rm "$repo4/.bf/sessions/build-state.json"
+state=$(body "$(get "$sport" "127.0.0.1:$sport" '/state?run=&shown=solo%3A%20sol')")
+check "the server reads shown: the solo work on the page has ended" "d.get('empty')==True" "$state"
 gone_within "$sport" 20 || fail "the server did not stop after the solo work ended"
 pass=$((pass + 1))
 
@@ -550,11 +552,11 @@ const task = (id, status, deps, live) => ({id, title: 'T' + id, mode: 'step', mo
   next();
   await tick();
   said('quick work with no tasks yet', text(nodes.world), 'The plan has no tasks yet.');
-  answer = Object.assign({}, solo, {tasks: [task('1', 'done', []), task('2', 'in_progress', ['1'], {phase: 'execute', changed: 1}), task('3', 'todo', ['2'])]});
+  answer = Object.assign({}, solo, {tasks: [task('1', 'done', []), task('2', 'in_progress', ['1'], {phase: 'execute', changed: 1}), task('3', 'todo', ['2']), task('n4', 'done', ['3']), task('5', 'todo', ['n4'])]});
   next();
   await tick();
   const clocks = flat(nodes.world).filter(n => n.dataset.clock !== undefined).map(n => n.textContent).join('|');
-  said('solo clocks', clocks, 'step 1|1 file changed|after step 2');
+  said('solo clocks', clocks, 'step 1|1 file changed|after step 2|extra step|after extra step');
   said('solo done list beside tasks', text(nodes.dod), 'The tasks above are the plan.');
   nodes.runs.onchange({target: {value: 'solo: gone'}});
   await tick();

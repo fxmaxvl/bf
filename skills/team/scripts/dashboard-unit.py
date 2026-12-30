@@ -386,6 +386,10 @@ try:
     ids = [t["id"] for t in one(tmp, phase="execute")["tasks"]]
     check("solo tasks: an item with no number gets an id of its own", (len(set(ids)), ids[0], ids[2]), (3, "2", "3"))
     check("solo tasks: no item depends on itself", [t["id"] in t["deps"] for t in one(tmp, phase="execute")["tasks"]], [False] * 3)
+    put(log, "## Plan\n#### Step 3: C\nplan c\n#### Step 3.5: D\nplan d\n\n## Todo\n- [x] **3. C** `a/**/b`\n- [ ] **3.5. D**\n- [ ] extra\n")
+    check("solo tasks: a path keeps its **, and 3.5 is a number with its own plan",
+          [(t["id"], t["title"], t["plan"]) for t in one(tmp, phase="execute")["tasks"]],
+          [("3", "C a/**/b", "plan c"), ("3.5", "D", "plan d"), ("n3", "extra", "")])
     put(log, "## Plan\nx\n")
     check("solo tasks: no Todo list gives none", one(tmp, phase="execute")["tasks"], [])
     os.remove(log)

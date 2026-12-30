@@ -154,13 +154,14 @@ function tasks(){
   const n=s=>S.tasks.filter(t=>s.includes(t.status)).length;
   $('count').textContent=`${n(['done'])} done, ${n(['in_progress','review','rework'])} in progress, ${n(['todo'])} planned`+(n(['dropped'])?`, ${n(['dropped'])} dropped`:'');
 }
+const step=id=>id[0]==='n'?'extra step':'step '+id;  // n marks a solo task with no number of its own
 function clock(){
   if(!S?.tasks)return;
   document.querySelectorAll('[data-clock]').forEach(n=>{const t=S.tasks.find(x=>x.id===n.dataset.clock);if(!t)return;const at=since(t);
     if(t.live&&t.status!=='review')n.textContent=S.solo?`${t.live.changed} ${t.live.changed===1?'file':'files'} changed`:`${t.live.phase||'starting'}, ${at?ago(at):''}`;
     else if(['in_progress','review','rework'].includes(t.status))n.textContent=at?'for '+ago(at):t.id;
-    else if(t.status==='done')n.textContent=at?when(at):(S.solo?'step ':'')+t.id;
-    else n.textContent=t.deps?.length?(S.solo?'after step ':'after ')+t.deps.join(', '):'ready to start'});
+    else if(t.status==='done')n.textContent=at?when(at):(S.solo?step(t.id):t.id);
+    else n.textContent=t.deps?.length?'after '+t.deps.map(S.solo?step:String).join(', '):'ready to start'});
 }
 function dod(){
   const mark={built:'✓',open:'●',lead:'○',unlinked:'○'};
@@ -178,7 +179,7 @@ function details(){
   history.replaceState(null,'',picked?'#'+encodeURIComponent(picked):location.pathname);
   const t=S.tasks.find(x=>x.id===picked),box=$('side');box.hidden=!t;if(!t)return;
   const top=box.scrollTop,close=el('button','','Close');close.onclick=()=>{picked=null;details();tasks()};
-  const kids=[close,el('h2','',t.title),el('p','',(S.solo?`Step ${t.id}, ${LABEL[t.status]||t.status}`:`${t.id}, ${LABEL[t.status]||t.status}, ${t.mode} on ${t.model}`)+(t.rework?`, sent back ${t.rework} time${t.rework>1?'s':''}`:''))];
+  const kids=[close,el('h2','',t.title),el('p','',(S.solo?`${step(t.id).replace(/^./,c=>c.toUpperCase())}, ${LABEL[t.status]||t.status}`:`${t.id}, ${LABEL[t.status]||t.status}, ${t.mode} on ${t.model}`)+(t.rework?`, sent back ${t.rework} time${t.rework>1?'s':''}`:''))];
   const add=(h,n)=>kids.push(el('h3','',h),n);
   if(t.why)add('Why it exists',el('p','',t.why));
   if(t.live){const u=el('ul');[`Phase: ${t.live.phase||'not started'}`+(t.live.phase_at?`, since ${when(t.live.phase_at)}`:''),`${t.live.changed} changed files not committed`,`${t.live.commits} commits on its branch`].forEach(x=>u.append(el('li','',x)));add('Right now',u)}
