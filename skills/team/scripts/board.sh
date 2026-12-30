@@ -37,8 +37,10 @@
 #                                              # It uses no git, so it works in a poc run outside a repo.
 #   board.sh dashboard                          # starts or finds the live page of the team folder and prints
 #                                              # {dashboard: {url, opened, reason}}. init does the same after it saved and
-#                                              # logged. A failure gives an empty url and a reason, and the exit code stays 0.
-#                                              # BF_TEAM_DASHBOARD=off, or a headless session, starts nothing. It logs nothing.
+#                                              # logged. It works with no team run: the page then shows solo work, and the
+#                                              # call makes .bf/team when it is missing. A failure gives an empty url and a
+#                                              # reason, and the exit code stays 0. BF_TEAM_DASHBOARD=off, or a headless
+#                                              # session, starts nothing and makes nothing. It logs nothing.
 #   board.sh repo <name> --path <local checkout>   # another target repo: a lead worktree on feat/<slug> in the run folder,
 #                                              # cut from that repo's default branch. Error no_default_branch: the repo
 #                                              # has no origin/HEAD, main or master.
@@ -494,7 +496,15 @@ def live_page():
 
 
 def cmd_dashboard(args):
-    load()
+    if find_run():
+        load()
+    elif IN_GIT:  # solo work has no run. The folder is made as init makes it, but not when nothing may start
+        try:
+            import dashboard
+            if not dashboard.disabled(os.environ)[0]:
+                os.makedirs(TEAM_DIR, exist_ok=True)
+        except Exception:
+            pass  # live_page reports a broken dashboard.py
     emit({'dashboard': live_page()})
 
 

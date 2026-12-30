@@ -400,6 +400,57 @@ out=$(cd "$repo1" && printf 'not json' | bash "$HOOK"; echo "rc=$?")
 eq "input that is not JSON: exit 0 and no output" "$out" "rc=0"
 eq "input that is not JSON logs no event" "$(wc -l < "$events" | tr -d ' ')" "$before"
 
+echo "== solo work"
+solo_state() {  # solo_state <repo> <slug> [phase]: a build state like the playbooks write it
+  mkdir -p "$1/.bf/sessions"
+  printf '{"slug": "%s", "build_timestamp": "20260101T10", "mode": "micro", "phase": "%s", "phase_status": "in_progress", "idea": "solo idea", "updated_at": "2099-01-01T00:00:00+00:00"}\n' "$2" "${3:-execute}" > "$1/.bf/sessions/build-state.json"
+}
+repo4="$tmp/b4"
+mkrepo "$repo4"
+solo_state "$repo4" sol
+before=$(git -C "$repo4" status --porcelain)
+out=$(cd "$repo4" && bash "$BOARD" dashboard)
+check "dashboard with no team run gives a url" "d['dashboard']['url'].startswith('http://127.0.0.1:')" "$out"
+[ -d "$repo4/.bf/team" ] || fail "dashboard made no .bf/team"
+pass=$((pass + 1))
+eq "git status is the same as before" "$(git -C "$repo4" status --porcelain)" "$before"
+sport=$(port_of "$(python3 -c "import json,sys; print(json.load(sys.stdin)['dashboard']['url'])" <<<"$out")")
+state=$(body "$(get "$sport" "127.0.0.1:$sport" /state)")
+check "the page opens on the solo work" "d['run']=='solo: sol' and d['solo']==True and d['goal']=='solo idea'" "$state"
+mkdir -p "$repo4/.bf/team/old"
+echo '{"tasks": []}' > "$repo4/.bf/team/old/board.json"
+printf '{"ts": "2020-01-01T00:00:00Z", "cmd": "init", "id": null, "changes": {}}\n' > "$repo4/.bf/team/old/events.jsonl"
+echo old > "$repo4/.bf/team/current"
+state=$(body "$(get "$sport" "127.0.0.1:$sport" /state)")
+check "an older team run is listed, and the solo work stays the default" "d['run']=='solo: sol' and [r['name'] for r in d['runs']]==['solo: sol','old']" "$state"
+printf -- '- Run: finished\n' > "$repo4/.bf/team/old/brief.md"
+alive_after=yes
+for _ in $(seq 1 16); do
+  get "$sport" "127.0.0.1:$sport" /state > /dev/null 2>&1 || alive_after=no
+  sleep 0.5
+done
+eq "solo work keeps the server beside a finished team run, with a tab open" "$alive_after" "yes"
+rm "$repo4/.bf/sessions/build-state.json"
+gone_within "$sport" 20 || fail "the server did not stop after the solo work ended"
+pass=$((pass + 1))
+
+repo5="$tmp/b5"
+mkrepo "$repo5"
+solo_state "$repo5" off
+out=$(cd "$repo5" && BF_TEAM_DASHBOARD=off bash "$BOARD" dashboard)
+check "the off switch: no url" "d['dashboard']['url']==''" "$out"
+out=$(cd "$repo5" && CLAUDE_CODE_ENTRYPOINT=sdk-cli bash "$BOARD" dashboard)
+check "a headless session: no url" "d['dashboard']['url']==''" "$out"
+[ ! -e "$repo5/.bf/team" ] || fail "a disabled start made .bf/team"
+pass=$((pass + 1))
+mkdir -p "$tmp/nogit2"
+out=$(cd "$tmp/nogit2" && HOME="$tmp/home2" bash "$BOARD" dashboard)
+check "outside git: no url, no error" "d['dashboard']['url']==''" "$out"
+[ ! -e "$tmp/home2/.bf" ] || fail "a call outside git made a folder in HOME"
+pass=$((pass + 1))
+out=$(cd "$repo5" && bash "$bad/team/scripts/board.sh" dashboard)
+check "a broken dashboard.py still exits 0 with a reason" "d['dashboard']['url']=='' and d['dashboard']['reason']!=''" "$out"
+
 echo "== page script"
 if command -v node > /dev/null 2>&1; then
   cat > "$tmp/page.js" <<'JS'
