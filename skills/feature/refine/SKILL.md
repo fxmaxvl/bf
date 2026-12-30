@@ -12,7 +12,7 @@ Ask the user 2-5 focused questions to clarify scope and approach for a small cha
 
 ## Doc-sourced ideas
 
-When the idea ends with a `(Design doc: <path>)` or `(Requirements doc: <path>)` line, read `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/doc-handoff.md` and follow it before the first question.
+When the idea ends with a `(Design doc: <path>)`, `(Requirements doc: <path>)` or `(Idea note: <path>)` line, read `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/doc-handoff.md` and follow it before the first question.
 
 ## Questions to ask
 

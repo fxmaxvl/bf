@@ -32,7 +32,7 @@ If `github_issue.enabled` is `true`, you will receive the issue title and body a
 
 ## Doc-sourced ideas
 
-When the idea ends with a `(Design doc: <path>)` or `(Requirements doc: <path>)` line, read `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/doc-handoff.md` and follow it before the first question.
+When the idea ends with a `(Design doc: <path>)`, `(Requirements doc: <path>)` or `(Idea note: <path>)` line, read `${CLAUDE_PLUGIN_ROOT}/skills/feature/references/doc-handoff.md` and follow it before the first question.
 
 ## Knowing when to stop
 
