@@ -31,6 +31,20 @@ def default_branch(repo):
     return ''
 
 
+def default_base(repo):
+    """The ref to count the commits of a branch from, never raising. The order is the one of changed-packages.sh --print-base.
+
+    It gives a ref such as origin/main, because a count starts at the remote tip.
+    default_branch gives a bare name, because its callers check out or merge that branch.
+    The result is '' when none exist.
+    """
+    code, ref = git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD')
+    if code == 0 and ref:
+        return ref[len('refs/remotes/'):]
+    return next((b for b in ('origin/main', 'origin/master', 'main', 'master')
+                 if git(repo, 'rev-parse', '--verify', '--quiet', b)[0] == 0), '')
+
+
 def github_slug(repo):
     """The owner/repo of the origin URL of repo when it points at github.com, else ''. Never raises."""
     code, url = git(repo, 'remote', 'get-url', 'origin')

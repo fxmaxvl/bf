@@ -376,6 +376,16 @@ try:
     check("solo tasks: Step N items give the number and a clean title", [(t["id"], t["title"], t["status"]) for t in s["tasks"]],
           [("0", "Zero a", "done"), ("1", "One", "in_progress"), ("2", "Two", "todo")])
     check("solo tasks: a list that starts at Step 0 shows the plan of its own step", [t["plan"] for t in s["tasks"]], ["plan zero", "plan one", "plan two"])
+    put(log, "## Plan\n#### Step 0: Zero\nplan zero\n#### Step 1: One\nplan one\n#### Step 2: Two\nplan two\n\n## Todo\n"
+             "- [x] Step 0 \u2014 Zero\n- [ ] Step 1 - One\n- [ ] **2. Two** more text\n- [ ] **3. Three**\n")
+    s = one(tmp, phase="execute")
+    check("solo tasks: dash and bold forms give the number and a clean title", [(t["id"], t["title"]) for t in s["tasks"]],
+          [("0", "Zero"), ("1", "One"), ("2", "Two more text"), ("3", "Three")])
+    check("solo tasks: the dash forms show the plan of their own step", [t["plan"] for t in s["tasks"]], ["plan zero", "plan one", "plan two", ""])
+    put(log, "## Todo\n- [ ] 2. two\n- [ ] extra\n- [ ] 3. three\n")
+    ids = [t["id"] for t in one(tmp, phase="execute")["tasks"]]
+    check("solo tasks: an item with no number gets an id of its own", (len(set(ids)), ids[0], ids[2]), (3, "2", "3"))
+    check("solo tasks: no item depends on itself", [t["id"] in t["deps"] for t in one(tmp, phase="execute")["tasks"]], [False] * 3)
     put(log, "## Plan\nx\n")
     check("solo tasks: no Todo list gives none", one(tmp, phase="execute")["tasks"], [])
     os.remove(log)
@@ -434,6 +444,7 @@ try:
     dashboard.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", cwd=repo)
     s = solos(repo)[0]
     check("log: commits since the merge base, oldest first", [(e["cmd"], e["text"]) for e in s["log"]], [("commit", "late 1"), ("commit", "late 2")])
+    check("cache: a branch named log gets its own answer", type(dashboard.live(os.path.realpath(repo), "log")).__name__, "dict")
     dashboard.git("worktree", "add", "-q", "-b", "other", wt, cwd=repo)
     bstate(wt, slug="wt-work", updated_at="2026-01-01T11:00:00+00:00", phase="verify")
     got = solos(repo)
@@ -490,6 +501,14 @@ try:
     check("a newer current run opens", dashboard.state(team_dir, None)["run"], "old")
     check("a solo entry asked for", dashboard.state(team_dir, "solo: wt-work")["solo"], True)
     check("a solo entry that ended falls back to the default", dashboard.state(team_dir, "solo: gone")["run"], "old")
+    check("a solo entry shown that ended falls back to a live team run", dashboard.state(team_dir, "", "solo: gone")["run"], "old")
+    put(os.path.join(team_dir, "old", "brief.md"), "- Run: finished\n")
+    check("a solo entry that ended, a finished team run on disk: the empty answer",
+          [dashboard.state(team_dir, "solo: gone").get("empty"), dashboard.state(team_dir, "", "solo: gone").get("empty")], [True, True])
+    check("a fresh page still opens the finished team run", dashboard.state(team_dir, None)["run"], "old")
+    check("a team run asked for by name is still shown", dashboard.state(team_dir, "old")["run"], "old")
+    check("a solo entry shown that still exists is no ended work", dashboard.state(team_dir, "", "solo: wt-work").get("empty"), None)
+    os.remove(os.path.join(team_dir, "old", "brief.md"))
     put(os.path.join(team_dir, "current"), "bad\n")
     put(os.path.join(team_dir, "bad", "board.json"), "{nope")
     put(os.path.join(team_dir, "bad", "events.jsonl"), json.dumps({"ts": "2026-01-01T12:30:00Z", "cmd": "init", "changes": {}}) + "\n")
@@ -501,6 +520,24 @@ try:
     dashboard._live_cache.clear()
     put(os.path.join(team_dir, "current"), "old\n")
     check("no solo work: the team run as before", (dashboard.state(team_dir, None)["run"], "solo" in dashboard.state(team_dir, None)), ("old", False))
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+# The view does not jump between two solo entries.
+tmp = tempfile.mkdtemp()
+try:
+    def entry(name, last):
+        return {"run": name, "last": last}
+    two = lambda a, b: dict((e["run"], e) for e in sorted([a, b], key=lambda e: e["last"], reverse=True))
+    pick = lambda solos_, shown: dashboard.default_run(tmp, [], solos_, shown)[1]["run"]
+    a, b = entry("solo: a", "2026-01-01T10:00:00+00:00"), entry("solo: b", "2026-01-01T10:10:00+00:00")
+    check("two solo entries: the newest opens when nothing is shown", pick(two(a, b), ""), "solo: b")
+    check("two solo entries: the one shown stays when the other is newer by 10 minutes", pick(two(a, b), "solo: a"), "solo: a")
+    b["last"] = "2026-01-01T10:30:00+00:00"
+    check("two solo entries: the one shown stays at exactly 30 minutes", pick(two(a, b), "solo: a"), "solo: a")
+    b["last"] = "2026-01-01T10:31:00+00:00"
+    check("two solo entries: the newer one takes the page after more than 30 minutes", pick(two(a, b), "solo: a"), "solo: b")
+    check("two solo entries: a name that is not an entry changes nothing", pick(two(a, b), "solo: gone"), "solo: b")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

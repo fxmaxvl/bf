@@ -15,8 +15,8 @@
 #                                              # checks of the session repo run there. A board with no such field falls
 #                                              # back to the main checkout. A resume from another checkout fails with
 #                                              # wrong_checkout and names the recorded one, unless that directory is gone:
-#                                              # then init adopts the current checkout. Any other command fails with
-#                                              # lead_checkout_missing when it is gone, and with lead_checkout_unreadable when
+#                                              # then init adopts the current checkout. Any other command, except dashboard,
+#                                              # fails with lead_checkout_missing when it is gone, and with lead_checkout_unreadable when
 #                                              # a stat error other than not-found hides it (nothing changes). A moved directory
 #                                              # or an unmounted volume looks gone, so the lead asks the user before it runs
 #                                              # init to adopt. No command removes, detaches or

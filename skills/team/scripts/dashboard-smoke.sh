@@ -563,7 +563,7 @@ const task = (id, status, deps, live) => ({id, title: 'T' + id, mode: 'step', mo
   await tick();
   next();
   await tick();
-  if (fetched[fetched.length - 1] !== '/state?run=') bad.push('a run that ended is still asked for: ' + fetched[fetched.length - 1]);
+  if (fetched[fetched.length - 1] !== '/state?run=&shown=r') bad.push('a run that ended is still asked for: ' + fetched[fetched.length - 1]);
   // The user picks run B while a poll is in flight. The old answer must not send the page back to the default run.
   let release;
   gate = new Promise(r => { release = r; });
@@ -577,13 +577,26 @@ const task = (id, status, deps, live) => ({id, title: 'T' + id, mode: 'step', mo
   await tick();
   next();
   await tick();
-  if (fetched[fetched.length - 1] !== '/state?run=B') bad.push('a late answer cancelled the choice of the user: ' + fetched[fetched.length - 1]);
+  if (fetched[fetched.length - 1] !== '/state?run=B&shown=B') bad.push('a late answer cancelled the choice of the user: ' + fetched[fetched.length - 1]);
+  // The page names the run that it shows, so the server can keep it between two solo entries.
+  answer = Object.assign({}, solo, {run: 'solo: q', question: 'Your OK is needed in the chat.', runs: [{name: 'solo: q', finished: false}]});
+  next();
+  await tick();
+  next();
+  await tick();
+  if (fetched[fetched.length - 1] !== '/state?run=&shown=solo%3A%20q') bad.push('the page does not name the run it shows: ' + fetched[fetched.length - 1]);
+  if (nodes.ask.hidden || document.title !== '(waiting) solo: q') bad.push('the question is not shown before the end: ' + document.title);
   // The work ended and no run is left: the page keeps its picture and says so.
   answer = {empty: true, error: 'There is no team run or solo work in this project.', runs: []};
   next();
   await tick();
   said('the work ended: the link', nodes.link.textContent, 'The work has ended');
   if (nodes.goal.textContent !== 'g') bad.push('the work ended: the last picture is gone: ' + nodes.goal.textContent);
+  if (!nodes.ask.hidden || document.title.includes('waiting')) bad.push('the work ended: the question is still shown: ' + document.title);
+  answer = Object.assign({}, solo, {run: 'solo: q', question: 'Your OK is needed in the chat.', runs: [{name: 'solo: q', finished: false}]});
+  next();
+  await tick();
+  if (nodes.ask.hidden || nodes.link.textContent !== 'Live') bad.push('new work after the end does not take the page again');
   console.log(bad.length ? 'FAIL ' + bad.join('; ') : 'ok');
 })();
 JS

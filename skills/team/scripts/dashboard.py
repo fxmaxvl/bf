@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from team_git import default_base
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CODE_MODES = ('micro', 'quick', 'bug-fix', 'poc')
 ACTIVE = ('in_progress', 'review', 'rework')
@@ -37,7 +39,7 @@ BUG_BLOCKS = [('Investigate', 'Hypotheses'), ('Diagnose', 'Root Cause'), ('Desig
               ('Build', 'Execution'), ('Similar bugs', 'Siblings')]
 SOLO_ASK, SOLO_ANSWER, SOLO_HOURS, LOG_MAX = 'Your OK is needed in the chat.', 'Your answer is needed in the chat.', 12, 60
 SOLO_WAIT = {'awaiting_approval': SOLO_ASK, 'waiting_answer': SOLO_ANSWER}
-SOLO_LEAD = 1800  # seconds that solo work must be newer than a live team run, to replace it as the default
+SOLO_MARGIN = 1800  # seconds that solo work must be newer than a live team run, or than the solo entry shown, to replace it
 TEAM_BRANCH = re.compile(r'team/[^/]+/[^/]+\Z')  # the branch of a team developer
 LIVE_TTL = 10
 REOPEN_AFTER = 75
@@ -142,14 +144,14 @@ def cached(key, make):
 
 
 def live(tree, feature):
-    """The git part of a running task. It is kept for LIVE_TTL seconds per worktree, for all tabs."""
+    """The git part of a running task. It is kept for LIVE_TTL seconds per worktree and base branch, for all tabs."""
     def make():
         bs = load(os.path.join(tree, '.bf', 'sessions', 'build-state.json')) or {}
         dirty = [x for x in git('status', '--porcelain', cwd=tree).splitlines() if '.bf/' not in x]
         ahead = git('rev-list', '--count', '%s..HEAD' % feature, cwd=tree).strip()
         return {'phase': bs.get('phase'), 'phase_at': bs.get('updated_at'), 'changed': len(dirty),
                 'commits': int(ahead) if ahead.isdigit() else 0}
-    return cached((tree, feature), make)
+    return cached(('live', tree, feature), make)
 
 
 def _epoch(ts):
@@ -163,20 +165,11 @@ def _iso(epoch):
     return datetime.fromtimestamp(epoch, timezone.utc).isoformat()
 
 
-def default_base(tree):
-    """The branch to count commits from, in the order of changed-packages.sh --print-base. '' when there is none."""
-    ref = git('symbolic-ref', 'refs/remotes/origin/HEAD', cwd=tree).strip()
-    if ref:
-        return ref[len('refs/remotes/'):]
-    return next((b for b in ('origin/main', 'origin/master', 'main', 'master')
-                 if git('rev-parse', '--verify', '--quiet', b, cwd=tree).strip()), '')
-
-
 def _solo_state(run, tree, steps, at, goal, tasks, last, mode, ask=''):
     """An answer shaped like a team run. Step at is current, and a non-empty ask shows that it waits for the user."""
     marks = ['done' if i < at else 'planned' if i > at else 'waiting' if ask else 'now' for i in range(len(steps))]
-    base = cached((tree, 'base'), lambda: default_base(tree))
-    log = cached((tree, 'log'), lambda: git('log', '-n', '%d' % LOG_MAX, '--format=%cI\t%s', base + '..HEAD', cwd=tree)) if base else ''
+    base = cached(('base', tree), lambda: default_base(tree))
+    log = cached(('log', tree), lambda: git('log', '-n', '%d' % LOG_MAX, '--format=%cI\t%s', base + '..HEAD', cwd=tree)) if base else ''
     out_log = [{'ts': ts, 'cmd': 'commit', 'id': None, 'text': subject} for ts, _, subject in
                (x.partition('\t') for x in log.splitlines())]
     for t in tasks:
@@ -188,7 +181,7 @@ def _solo_state(run, tree, steps, at, goal, tasks, last, mode, ask=''):
             'last': last, 'now': datetime.now(timezone.utc).isoformat()}
 
 
-def _text(v):
+def _str_or_empty(v):
     """v when it is a string, else ''."""
     return v if isinstance(v, str) else ''
 
@@ -202,29 +195,32 @@ def _solo_build(tree):
     mode, phase, slug = bs.get('mode'), bs.get('phase'), bs.get('slug')
     if mode not in SOLO_CHAIN or not isinstance(phase, str) or not isinstance(slug, str) or re.search(r'[\0/\\]', slug):
         return None
-    stamp = _text(bs.get('build_timestamp'))
-    ask = SOLO_WAIT.get(_text(bs.get('phase_status')), '')
+    stamp = _str_or_empty(bs.get('build_timestamp'))
+    status = _str_or_empty(bs.get('phase_status'))
+    ask = SOLO_WAIT.get(status, '')
     if phase == 'verify' and bs.get('audit_started_at'):
         phase = 'review-impl'
-    elif phase == 'execute' and ask == SOLO_ASK and mode != 'micro':
+    elif phase == 'execute' and status == 'awaiting_approval' and mode != 'micro':
         phase = 'plan'  # the plan approval is saved as phase execute
     names = SOLO_CHAIN[mode]
     step = SOLO_PHASE.get('finalize' if phase == 'collect-todos' else phase)
     at = names.index(step) if step in names else -1
     md = text(os.path.join(sess, '%s-%s-session-log.md' % (stamp, slug))) if '\0' not in stamp else ''
-    items = re.findall(r'^- \[([ xX])\] (?:(?:(\d+)\. |Step (\d+): ))?([^\n]*)', section(md, 'Todo'), re.M)
+    # The forms of a real log: 1. t, Step 1: t, Step 1 - t (also a long dash) and **1. t**, with or without text after it.
+    items = re.findall(r'^- \[([ xX])\] (?:\*\*)?(?:(\d+)\. |Step (\d+)(?:: | [\u2013\u2014-] ))?([^\n]*)', section(md, 'Todo'), re.M)
+    numbered = any(dot or word for _, dot, word, _ in items)
     plans = dict(re.findall(r'^#{3,4} (?:Step|Prompt) (\d+)[^\n]*\n(.*?)(?=^#{3,4} |\Z)', section(md, 'Plan'), re.S | re.M))
     tasks, started, prev = [], False, None
     for i, (mark, dot, word, title) in enumerate(items, 1):
-        n = dot or word or str(i)
+        n = dot or word or ('n%d' % i if numbered else str(i))  # an id that no numbered item has
         status = 'done' if mark != ' ' else 'todo'
         if status == 'todo' and not started and step == 'Build' and not ask:
             status, started = 'in_progress', True
-        tasks.append({'id': n, 'title': title.replace('`', ''), 'mode': 'step', 'model': None, 'status': status,
+        tasks.append({'id': n, 'title': title.replace('`', '').replace('**', ''), 'mode': 'step', 'model': None, 'status': status,
                       'rework': 0, 'deps': [prev] if prev else [], 'why': '', 'plan': plans.get(n, '').strip(),
                       'report': '', 'covers': [], 'history': []})
         prev = n
-    return _solo_state('solo: ' + slug, tree, names, at, _text(bs.get('idea')), tasks, _text(bs.get('updated_at')), mode, ask)
+    return _solo_state('solo: ' + slug, tree, names, at, _str_or_empty(bs.get('idea')), tasks, _str_or_empty(bs.get('updated_at')), mode, ask)
 
 
 def _solo_fix(tree):
@@ -257,7 +253,7 @@ def solo_runs(root):
         linked = [path for branch, path in worktrees(root).items() if not TEAM_BRANCH.match(branch)]
         return list(dict.fromkeys(map(os.path.realpath, [root] + linked)))
     out, names = [], set()
-    for tree in cached((root, 'trees'), find):
+    for tree in cached(('trees', root), find):
         for read in (_solo_build, _solo_fix):
             try:
                 s = read(tree)
@@ -455,10 +451,12 @@ def _task_item(t, entries, log, trees, feature, poc):
     return item
 
 
-def state(team_dir, name):
-    """The full picture of one run. name None or unknown gives the current run."""
+def state(team_dir, name, shown=''):
+    """The full picture of one run. shown is the run that the page shows now. A name that is None or unknown gives
+    the choice of default_run. It gives the empty answer when the solo work that was asked for or shown has ended
+    and the choice is a team run that is not live."""
     with STATE_LOCK:
-        return _state(team_dir, name)
+        return _state(team_dir, name, shown)
 
 
 def _last(d):
@@ -466,26 +464,29 @@ def _last(d):
     return _epoch(log[-1]['ts']) if log else 0.0
 
 
-def default_run(team_dir, names, solos):
+def default_run(team_dir, names, solos, shown=''):
     """What the page opens with when no run is asked for: (kind, value).
     ('solo', entry), ('team', run name), ('unreadable', ''), ('none', '').
-    The current run, when it is a live team run, keeps the page until solo work is newer than its last event by more than SOLO_LEAD seconds.
-    In every other case the newest activity wins."""
+    The current run, or else the first of runs(), is compared with the newest solo entry. The solo entry wins when
+    there is no such run, when the run is not a live team run, or when it is newer than the last event of the run
+    by more than SOLO_MARGIN seconds. A live team run keeps the page until then.
+    Between solo entries the one that the page shows now (shown) stays until another one is newer by more than SOLO_MARGIN."""
     cur = text(os.path.join(team_dir, 'current')).strip()
     stuck = cur not in names and bool(cur) and os.path.isdir(os.path.join(team_dir, cur))
     team = cur if cur in names else names[0] if names and not stuck else None
-    solo = next(iter(solos.values()), None)  # a run asked for by name is never replaced
+    solo = next(iter(solos.values()), None)
     if solo:
         d = os.path.join(team_dir, team or cur)
-        lead = SOLO_LEAD if team and team == cur and run_mode(text(os.path.join(d, 'brief.md'))) == 'team' else 0
-        if not (team or stuck) or _epoch(solo['last']) - _last(d) > lead:
-            return 'solo', solo
+        margin = SOLO_MARGIN if team and team == cur and run_mode(text(os.path.join(d, 'brief.md'))) == 'team' else 0
+        if not (team or stuck) or _epoch(solo['last']) - _last(d) > margin:
+            held = solos.get(shown)
+            return 'solo', held if held and _epoch(solo['last']) - _epoch(held['last']) <= SOLO_MARGIN else solo
     if stuck:
         return 'unreadable', ''
     return ('team', team) if team else ('none', '')
 
 
-def _state(team_dir, name):
+def _state(team_dir, name, shown=''):
     root = os.path.dirname(os.path.dirname(team_dir))
     solos = {s['run']: s for s in solo_runs(root)}
     known = [{'name': n, 'last': s['last'], 'open': True, 'finished': False} for n, s in solos.items()] + runs(team_dir)
@@ -494,9 +495,12 @@ def _state(team_dir, name):
     if name in solos:
         return dict(solos[name], runs=known)
     if name not in names:
-        kind, value = default_run(team_dir, names, solos)
+        kind, value = default_run(team_dir, names, solos, shown)
         if kind == 'solo':
             return dict(value, runs=known)
+        asked = name or shown
+        if kind == 'team' and asked.startswith('solo: ') and asked not in solos and run_mode(text(os.path.join(team_dir, value, 'brief.md'))) != 'team':
+            return {'empty': True, 'error': 'The solo work has ended.', 'runs': known}
         if kind == 'unreadable':
             return unreadable  # the current run has a folder but no readable board
         if kind == 'none':
@@ -557,8 +561,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, 'text/html; charset=utf-8', self.server.page.encode())
         if url.path == '/state':
             self.server.last_seen, self.server.polled = time.time(), True
-            want = parse_qs(url.query).get('run', [''])[0]
-            return self.reply(200, 'application/json', json.dumps(state(self.server.team_dir, want)).encode())
+            query = parse_qs(url.query)
+            want, shown = query.get('run', [''])[0], query.get('shown', [''])[0]
+            return self.reply(200, 'application/json', json.dumps(state(self.server.team_dir, want, shown)).encode())
         if url.path == '/health':
             body = {'app': 'bf-team-dashboard', 'team_dir': os.path.realpath(self.server.team_dir),
                     'scripts': os.path.realpath(HERE), 'seen': int(time.time() - self.server.last_seen) if self.server.polled else None}
