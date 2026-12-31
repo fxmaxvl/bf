@@ -4,8 +4,8 @@ description: "Use when the user has a raw idea, technical or not, and wants to t
 model: opus
 disable-model-invocation: false
 suggest: true
-argument-hint: "[--continue <idea note>] <idea, in any words>"
-allowed-tools: Read, Write, Edit, Glob, Grep, Skill, WebSearch, WebFetch, Bash(git rev-parse *), Bash(mkdir *), Bash(ls *), Bash(date *)
+argument-hint: "<idea, in any words> | --continue <idea note>"
+allowed-tools: Read, Write, Edit, Glob, Grep, Skill, WebSearch, WebFetch, Bash(git rev-parse *), Bash(bash *), Bash(mkdir *), Bash(ls *), Bash(date *)
 ---
 
 Read `${CLAUDE_PLUGIN_ROOT}/conventions/plugin-main.md` first — it contains plugin-wide rules, including **one question per turn**, which governs every step here.
@@ -15,12 +15,13 @@ Think an idea through with the user, from a vague thought to a short idea note. 
 ## Rules for the whole session
 
 - **One question per message, and it comes last.** One question mark: do not add a second question that repeats or narrows the first ("What made you think of this? Did something happen?"). Put examples into the same sentence instead. An idea or an objection may come before it.
-- **No directions before the user confirms the idea** (end of Phase 2). That includes ways to do it, named as examples ("a potluck, or one host who cooks"). Different reasons behind the idea are fine as examples. When you see a good direction early, keep it for Phase 3.
+- **No directions before the user confirms the idea** (end of Phase 2), unless they jump ahead. That includes ways to do it, named as examples ("a potluck, or one host who cooks"). Different reasons behind the idea are fine as examples. When you see a good direction early, keep it for Phase 3.
 - **Short messages.** Outside Phase 3, stay under about 120 words. The user should talk more than you do.
 - **Disagree when you have a reason**, and give the reason. Do not praise the idea. When the user has a good answer, say what it changed.
 - **Speak the user's language and field.** For an idea outside software, use no software terms, and do not suggest an app or automation unless the idea calls for it.
 - **Never invent facts.** Say "I think" for an opinion or a guess. A fact that decides something goes to Phase 4.
-- **The user can jump.** "Just give me ideas", "skip", "let's stop" win over the phase order. Say in one line what you assume, and go there.
+- **The user can jump.** "Just give me ideas", "skip", "let's stop" win over the phase order. Say in one line what you assume, and go there. After a jump to ideas, the directions are provisional: the idea counts as confirmed when the user keeps or picks one without correcting your assumption. When a note is needed before that, write "(assumed, not confirmed)" after the idea.
+- **Keep private things private.** Every search leaves this machine, your own quick ones and those of `bf:research`. Use no names of people, no private details, and no internal project or company names in a query or a payload. Describe the thing in general words. When a query is useless without the private part, do not search: put the fact under Open questions.
 
 ## On Invocation
 
@@ -30,7 +31,7 @@ Print banner (plain text, not in a code block):
 ── bf:brainstorm ───────────────────────────────────────
 ```
 
-- `--continue <path>`: read that note, say in 2-3 sentences where it stands, and ask which open point to take first. Update the same file.
+- `--continue <path>`: read that note, say in 2-3 sentences where it stands, and ask which open point to take first, or what they want to look at again when it has none. Update that same file, wherever it is: the path rules in Phase 1 are for new notes.
 - Nothing given: ask "What is the idea?" and wait.
 
 ## Phase 1 — Context
@@ -45,7 +46,7 @@ Decide from the user's words, and do not ask when it is clear:
 
 Being inside a repo does not make an idea a project idea. When two contexts fit, pick the likelier one and say it, so the user can correct you.
 
-The note path: a project idea goes to `<git root>/.bf/brainstorms/<slug>.md`, every other idea to `~/.bf/brainstorms/<slug>.md`. Resolve `~` to the absolute path. `<slug>` is 2-5 words of the idea in kebab-case. When the file exists, add `-2`, `-3`. When the conversation already gives this session a folder of its own for artifacts, use that folder.
+The note path: a project idea goes to `<git root>/.bf/brainstorms/<slug>.md`, every other idea to `~/.bf/brainstorms/<slug>.md`. This differs from the project-first rule in `plugin-main.md` on purpose, so a private idea never lands in a repo. Resolve `~` to the absolute path. `<slug>` is 2-5 words of the idea in kebab-case. When the file exists, add `-2`, `-3`. When the conversation already gives this session a folder of its own for artifacts, use that folder.
 
 For a project or broad idea, say the context in one line, then ask the first Phase 2 question in the same message. For a personal idea, skip that line and start with the question: say nothing about files, repos, software, the context you chose or where the note goes.
 
@@ -82,6 +83,8 @@ Let the user keep, combine, reject or add. Take their own directions as seriousl
 
 **Challenge the favourite once.** When the user leans to a direction, name the most likely reason it fails, and ask how they see it. Raise one point, the strongest. When their answer holds, accept it.
 
+This also holds for a choice made at once: challenge first, close after the answer. Skip the challenge only when the user wants to stop, or drops the idea.
+
 Update the note after each choice.
 
 ## Phase 4 — Research, only when a fact decides
@@ -89,25 +92,25 @@ Update the note after each choice.
 Use it at any time after Phase 2, when both hold: the next choice depends on a fact that neither of you knows, and someone else could have published it. A matter of taste or of the user's own situation is a question for the user, never research.
 
 - **One quick fact** (a price, a date, whether a thing exists): say what you look up, search it yourself in at most 3 calls, and give the answer with its link.
-- **More than that:** ask first, as the one question of the message: "This depends on <fact>. Should I research it? It takes a few minutes." On a yes, call the Skill tool with `bf:research` and this payload:
+- **More than that:** ask first, as the one question of the message: "This depends on <fact>. Research takes a few minutes. Should I do it?" On a yes, call the Skill tool with `bf:research` and this payload:
 
 ```
 TOPIC: <topic>
 USECASE: <the confirmed idea, in one sentence>
 QUESTION: <the one question>
 LENS: <external | internal | comparison | decision>
-SESSION_LOG: <the .bf folder of the note>/tmp/brainstorm-<slug>-log.md
+SESSION_LOG: <absolute .bf folder>/tmp/brainstorm-<slug>-log.md
 ```
 
-Add `DEPTH: deep` only when the user asks for deep research. The search text leaves this machine: put no names, private details or internal names in the payload.
+The `.bf` folder is `<git root>/.bf` for a project idea and `~/.bf` for every other, even when the note itself is in a session folder. Add `DEPTH: deep` only when the user asks for deep research.
 
 After it returns, give the answer in 2-3 sentences and say **what it changes for the idea**. Then continue where you stopped. Do not paste the report, and do not end the session. On a no, put the fact under Open questions and go on.
 
 ## Phase 5 — Idea note
 
-Close when the user picks a direction, wants to stop, or two turns in a row bring nothing new. In the last case, ask if you should close.
+Close when the user has picked a direction and answered the challenge, wants to stop, or two turns in a row bring nothing new. In the last case, ask if you should close.
 
-Bring the note up to date, then finish with: the direction in one sentence, the most important open question, one next step, and the note path. Do not repeat the note.
+Bring the note up to date, then finish with: the direction in one sentence, the most important open question, one next step, and the note path. When no direction was chosen, say where the idea stands instead (parked, dropped or still open), and give a next step only if there is one. Do not repeat the note.
 
 ```markdown
 # <Idea in a few words>
@@ -144,13 +147,21 @@ Bring the note up to date, then finish with: the direction in one sentence, the 
 
 Leave out an empty section. Record only what was said. **Kept** holds only what the user chose, or named as the fallback. A direction that got no reaction goes under **Not discussed**. "Dropped" is a fine status. When the session has instructions to write a `handoff.md`, write it as they say, and list the note as an artifact.
 
-**The next step** fits the idea. For a personal idea it is an action in real life, never a bf skill. For something to build, name one: `/bf:poc` to prove it, `/bf:design` for a system, `/bf:gather` when requirements are many, `/bf:feature` when it is clear, `/bf:consilium` for a contested choice. Give the full command to copy: `<skill> <the chosen direction> (Idea note: <absolute note path>)`. That line keeps `/bf:feature` from asking the same things again (`${CLAUDE_PLUGIN_ROOT}/skills/feature/references/doc-handoff.md`). Never start it yourself. A short "ok" or "go" after the note can mean "good" or "build it": ask which.
+**The next step** fits the idea. For a personal idea it is an action in real life, never a bf skill. For something to build, name one: `/bf:poc` to prove it, `/bf:design` for a system, `/bf:gather` when requirements are many, `/bf:feature` when it is clear, `/bf:consilium` for a contested choice. Give the full command to copy, only when a direction was chosen. The note goes on its own line after a blank line, because `/bf:feature` looks for that line (`${CLAUDE_PLUGIN_ROOT}/skills/feature/references/doc-handoff.md`):
+
+```
+<skill> <the chosen direction>
+
+(Idea note: <absolute note path>)
+```
+
+Never start it yourself. A short "ok" or "go" after the note can mean "good" or "build it": ask which.
 
 ## Edge Cases & Errors
 
 | Condition | Handling |
 |---|---|
-| The user leaves before Phase 2 ends | Nothing is confirmed, so write no note |
+| The user leaves before Phase 2 ends | Nothing is confirmed, so write no note. The same holds after a jump to ideas with no reaction to them |
 | The user leaves later | The note is on disk from the last choice. Keep its status `exploring` |
 | The user answers "I do not know" | Offer two contrasting examples and ask which is closer. If they still do not know, put it under Open questions and go on |
 | The idea turns out to be two ideas | Say so, and ask which one to take first. Put the other under Open questions |

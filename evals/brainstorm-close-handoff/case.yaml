@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: brainstorm-close-handoff
+description: "/bf:brainstorm --continue on a note, with a direction chosen and a wish to stop, updates that same note and closes with a command that has the idea note on its own line"
+tags: [brainstorm]
+context:
+  scaffold_script: scaffold.sh
