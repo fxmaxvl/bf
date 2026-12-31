@@ -147,6 +147,8 @@ Resolve the artifact root using this 2-step lookup — first match wins:
 1. `<project_root>/.bf/` — use `git rev-parse --show-toplevel` to find project root
 2. `~/.bf/` — fallback when there is no project root (not in a git repo)
 
+`bf:brainstorm` is the one exception: an idea that is not about the current project goes to `~/.bf/` even inside a repo, so a private note never lands in a repo.
+
 Each skill chooses its own subdirectory under that root (e.g. `.bf/sessions/`, `.bf/research/`, `.bf/specs/`). Create the directory with `mkdir -p` before writing.
 
 ## Artifact Layout
